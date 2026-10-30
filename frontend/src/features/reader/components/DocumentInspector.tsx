@@ -321,7 +321,7 @@ export function Preview({
     return (
       <div className="preview-table-wrap">
         <p className="extracted-preview-label">
-          Preview · first {table.length - 1} data rows · up to 6 columns
+          Preview, first {table.length - 1} data rows, up to 6 columns
         </p>
         <table className="card-table">
           <tbody>
@@ -1259,7 +1259,7 @@ export default function DocumentInspector(p: {
                             {l.source_filename}{" "}
                             {["supports", "contradicts"].includes(l.relation)
                               ? "→"
-                              : "↔"}{" "}
+                              : "and"}{" "}
                             {l.target_filename}
                           </strong>
                           <small>
@@ -1278,7 +1278,7 @@ export default function DocumentInspector(p: {
                           {p.link.source_filename} ({p.link.source_version}){" "}
                           {["supports", "contradicts"].includes(p.link.relation)
                             ? "→"
-                            : "↔"}{" "}
+                            : "and"}{" "}
                           {p.link.target_filename} ({p.link.version})
                         </p>
                         {p.visibleIds &&

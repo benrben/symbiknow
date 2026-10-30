@@ -316,12 +316,12 @@ export default function FileList(p: {
   );
   const fileStatus = (d: Doc) => (
       <span className="file-description file-readiness-meta">
-        <small className="file-readiness" title={`Original saved · ${searchStatus(d)}`}>
+        <small className="file-readiness" data-state={searchStatus(d) === "Search ready" ? "ready" : "attention"} title={`Original saved · ${searchStatus(d)}`}>
           <span>Original saved</span>
           <span aria-hidden="true">·</span>
           <span>{searchStatus(d)}</span>
         </small>
-        {organizationStatus(d) && <small className="file-organization-status">{organizationStatus(d)}</small>}
+        {organizationStatus(d) && <small className="file-organization-status" data-state={d.organization_status?.includes("failed") ? "failed" : "waiting"}>{organizationStatus(d)}</small>}
         {!!d.freshness_labels?.length && <small className="freshness-badge" title="Open the file and choose Review freshness to inspect saved suggestions">{d.freshness_labels.join(" · ")}</small>}
       </span>
   );

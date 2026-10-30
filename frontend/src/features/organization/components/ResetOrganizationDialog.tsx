@@ -3,6 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ShieldCheck } from "lucide-react";
 import { Logo } from "../../library/components/Sidebar";
 import { folderCounts } from "../../../shared/api/client";
+const scopeOption = (name: string, count: number) => `${name} · ${count} files`;
 export default function ResetOrganizationDialog(p: {
   open: boolean;
   setOpen: (v: boolean) => void;
@@ -67,10 +68,10 @@ export default function ResetOrganizationDialog(p: {
               value={scope}
               onChange={(e) => setScope(e.target.value)}
             >
-              <option value="*">Entire library · {total} files</option>
+              <option value="*">{scopeOption("Entire library", total)}</option>
               {Object.entries(folderCounts(p.folders)).map(([f, n]) => (
                 <option key={f} value={f}>
-                  {f || "Unfiled"} · {n} files
+                  {scopeOption(f || "Unfiled", n)}
                 </option>
               ))}
             </select>

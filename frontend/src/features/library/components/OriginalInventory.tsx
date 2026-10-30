@@ -224,16 +224,16 @@ export default function OriginalInventory(p: {
                     >
                       <strong>{doc.filename}</strong>
                       <span>
-                        {doc.version} ·{" "}
+                        {doc.version},{" "}
                         {doc.indexing_status === "indexed" && !doc.searchable
                           ? "Stored · Current version not ready for search"
                           : indexingLabel(doc.indexing_status)}
                       </span>
                     </button>
-                    <p>
-                      Project: {doc.project?.name || "Unassigned"} · Folder:{" "}
-                      {doc.folder || "Unfiled"} · Topics:{" "}
-                      {doc.topics.join(", ") || "None"}
+                    <p className="inventory-meta">
+                      <span>Project: {doc.project?.name || "Unassigned"}</span>{" "}
+                      <span>Folder: {doc.folder || "Unfiled"}</span>{" "}
+                      <span>Topics: {doc.topics.join(", ") || "None"}</span>
                     </p>
                     {doc.indexing_error && <p>{doc.indexing_error}</p>}
                   </li>

@@ -20,15 +20,15 @@ export function ConnectedWorkspace(p: {
     </section>}
     {p.featured && <section className={`focus-document${previewExpanded ? " preview-expanded" : ""}`} aria-label="Featured file">
       <div className="focus-copy">
-        <span className="eyebrow"><span className="live-dot" />{p.selected ? "In focus" : "From your library"}</span>
+        <span className="focus-label">{p.selected ? "In focus" : "From your library"}</span>
         <h2>{title(p.featured)}</h2>
-        <p>{p.featured.folder || "Unfiled"} <span>· {kind(p.featured)} · {p.featured.version}</span></p>
+        <p className="focus-meta"><span>{p.featured.folder || "Unfiled"}</span> <span>{kind(p.featured)}</span> <span>{p.featured.version}</span></p>
         <div className="focus-actions"><button className="primary" onClick={() => p.onOpen(p.featured!)}>Open file <ArrowUpRight size={15}/></button><button title="Open the connections map around this file" onClick={p.onMap}><Network size={15} /> Map this file</button><button className="focus-preview-toggle" aria-expanded={previewExpanded} onClick={() => setPreviewExpanded(value => !value)}>{previewExpanded ? "Hide preview" : "Show preview"}</button></div>
       </div>
       {previewExpanded && <ContentCard key={p.featured.document_id + p.featured.version} doc={p.featured} />}
     </section>}
     <section className="working-files" aria-label="Files in this space">
-      <div className="section-caption"><h2>{p.group ? `Files about ${p.group}` : "Your files"}</h2><span>Select to explore · Double-click to read</span></div>
+      <div className="section-caption"><h2>{p.group ? `Files about ${p.group}` : "Your files"}</h2><span className="file-hint"><span>Select to explore</span> <span className="file-hint-pointer">Double-click to read</span></span></div>
       {p.files}
     </section>
   </div>;
@@ -64,7 +64,7 @@ export function KnowledgeRail(p: {
         return <article className="connection-note" key={[link.source_document_id, link.document_id, link.relation].join(":")}>
           <span className="relation-label">{link.relation === "related" ? "Related to this file" : `${outbound ? "This file" : "Connected file"} ${link.relation.replaceAll("_", " ")}`}</span>
           <button className="related-file" disabled={!doc} onClick={() => doc && p.onOpen(doc)}><FileText size={15}/><span>{name || "Connected document"}</span><ArrowUpRight size={13}/></button>
-          <button className="evidence-link" onClick={() => p.onLink(link)}>See connection evidence <span>↗</span></button>
+          <button className="evidence-link" onClick={() => p.onLink(link)}>See connection evidence <ArrowUpRight size={13} aria-hidden="true"/></button>
         </article>;
       })}{related.length > 3 && <button className="more-connections" onClick={() => setExpanded(v => !v)}>{expanded ? "Show fewer connections" : `Show all ${related.length} connections`}</button>}</div> : p.doc && <div className="rail-empty"><Network size={22}/><p>No recorded connections yet.</p><small>Use Review connections in Library actions to look for links.</small></div>}
     </section>

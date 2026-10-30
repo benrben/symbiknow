@@ -5,6 +5,7 @@ import { folderCounts } from "../../../shared/api/client";
 
 export type ReviewMode = "unfiled" | "links";
 
+const scopeOption = (name: string, count: number) => `${name} · ${count} files`;
 export default function JevReviewDialog(p: {
   mode: ReviewMode;
   folder?: string;
@@ -51,10 +52,10 @@ export default function JevReviewDialog(p: {
                 onChange={(e) => setScope(e.target.value)}
                 disabled={starting}
               >
-                <option value="*">Entire library · {total} files</option>
+                <option value="*">{scopeOption("Entire library", total)}</option>
                 {Object.entries(folderCounts(p.folders)).map(([f, n]) => (
                   <option key={f} value={f}>
-                    {f || "Unfiled"} · {n} files
+                    {scopeOption(f || "Unfiled", n)}
                   </option>
                 ))}
               </select>

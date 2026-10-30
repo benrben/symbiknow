@@ -1178,7 +1178,7 @@ export default function LibraryCanvas(p: {
             {selectedLink.source_filename}{" "}
             {["supports", "contradicts"].includes(selectedLink.relation)
               ? "→"
-              : "↔"}{" "}
+              : "and"}{" "}
             {selectedLink.target_filename}
           </span>
           <button onClick={() => p.onLink(selectedLink)}>View evidence</button>
@@ -1371,13 +1371,13 @@ export default function LibraryCanvas(p: {
       </div>
       <span className="canvas-hint">
         {overview
-          ? "Overview · Scroll to browse; open a folder to read · "
-          : "Space + drag to pan · "}
+          ? "Overview. Scroll to browse; open a folder to read. "
+          : "Space + drag to pan. "}
         {p.search
-          ? `${matched.length} results · ${p.docs.length - matched.length} related context`
+          ? `${matched.length} results, ${p.docs.length - matched.length} related context`
           : overview
-            ? `${nodes.filter((n) => n.type === "document").length} preview cards · ${p.total} files in this scope`
-            : `${nodes.filter((n) => n.type === "document").length} preview cards · ${p.total} files in this scope`}
+            ? `${nodes.filter((n) => n.type === "document").length} preview cards, ${p.total} files in this scope`
+            : `${nodes.filter((n) => n.type === "document").length} preview cards, ${p.total} files in this scope`}
       </span>
     </div>
   );

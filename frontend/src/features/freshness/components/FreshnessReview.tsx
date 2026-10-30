@@ -158,7 +158,7 @@ export default function FreshnessReview(p: {
           {scan && (
             <section className="freshness-progress" aria-live="polite">
               <strong>{scan.status === "partial" ? "Finished with gaps" : scan.status === "completed" ? "Scan finished" : scan.status.replaceAll("_", " ")}</strong>
-              <p>{scan.documents_read} / {scan.documents_total} files read · {scan.passages_matched} / {scan.passages_read} passages searched · {scan.pairs_checked} / {scan.pairs_total} candidate pairs processed</p>
+              <p>{scan.documents_read} / {scan.documents_total} files read, {scan.passages_matched} / {scan.passages_read} passages searched, {scan.pairs_checked} / {scan.pairs_total} candidate pairs processed</p>
               {active(scan.status) && <progress aria-label="Freshness scan progress" {...(scan.status === "comparing" && scan.passages_matched === scan.passages_read ? { max: Math.max(scan.pairs_total, 1), value: scan.pairs_checked } : {})} />}
               {active(scan.status) && <p>Results appear as each document is checked. Candidate pairs are checked for a shared subject before detailed review. The total grows while passages are still being searched.</p>}
               {!!scan.usage.freshness_screened_pairs && <p>{scan.usage.freshness_screened_out_pairs || 0} unrelated pairs skipped after the subject check · {scan.usage.freshness_detailed_pairs || 0} pairs given a detailed review</p>}
@@ -223,7 +223,7 @@ export default function FreshnessReview(p: {
                         <button disabled={working || f.validity !== "valid"} onClick={() => { setOpen(false); p.onUpdate(document(e)); }}>Upload corrected version</button>
                       </div>
                       <blockquote>{e.text}</blockquote>
-                      <small>{e.evidence_id} · Characters {e.start}–{e.end}</small>
+                      <small>{e.evidence_id}, characters {e.start} to {e.end}</small>
                     </section>
                   ))}
                 </div>

@@ -13,7 +13,7 @@ code, pre, kbd, samp { font-family: var(--font-mono); }
 /* Fields carry a visible edge, hairlines stay for structure. */
 input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea { border-color: var(--border-field); }
 .topbar form, .search-method-select { border: 1px solid var(--border-field); }
-.sidebar .folder-nav-row button { min-height: 32px; }
+@media (pointer: fine) { .sidebar .folder-nav-row button { min-height: 32px; } }
 
 /* The sidebar is one step off the page, its label a plain word. */
 .sidebar nav h2 { font-size: var(--text-sm); font-weight: 400; color: var(--text-secondary); }
@@ -133,3 +133,8 @@ input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea {
 /* The map shares the heading's edge and one rule. */
 .map-context-bar, .map-footer, .map-stage, .map-scroll, .map-workspace { padding-inline: 0; }
 .map-scroll, .map-workspace { border-top: 0; }
+
+/* Touch keeps its 44px targets: the dense 32px controls above are for a pointer. */
+@media (pointer: coarse) {
+  .space-tile, .focus-actions button { min-height: 44px; }
+}

@@ -58,7 +58,7 @@ def test_shared_http_clients_browser_and_one_worker(tmp_path, monkeypatch):
                 == {"upload", "download", "search", "ask", "resolve_jev_decision",
                     "upload_folder", "download_folder", "remove_file", "get_job",
                     "list_documents", "get_taxonomy", "list_jev_decisions",
-                    "get_organization_history", "list_jobs"}
+                    "get_organization_history", "list_jobs", "list_skills", "read_skill"}
                 for result in tool_lists
             )
             saved = await call(

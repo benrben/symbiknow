@@ -138,6 +138,24 @@ CI gates core read p95, index bytes, peak RSS and ANN recall, retaining distribu
 and profiles. These fixtures do not certify ten-million-document behavior, real
 model latency, or cold browser/device performance.
 
+## Agent skills
+
+The MCP server ships seven skills from `backend/symbiknow/skills/`: start, writing,
+storing, searching, organizing, transferring and removing. Clients that support the
+[MCP Skills extension](https://modelcontextprotocol.io/seps/2640-skills-extension) find
+them through `skills/list` and read `skill://<name>/SKILL.md`. Other clients and the
+in-app agents use the `list_skills` and `read_skill` tools. Server instructions stay
+short and point agents to `symbiknow-start` first. Hosts decide how they use
+instructions, so skills are guidance; version guards and approvals remain the protection.
+
+Skills ask agents to keep authored documents near 4,000 tokens and split them above
+8,000. Uploads over that size return an advisory `large_document` warning and are
+never blocked. Source originals stay whole.
+
+`uv run python benchmarks/skill_evals.py --label NAME` runs a real Claude CLI agent
+against a temporary library with Jev off. Its synthetic tasks are a regression signal,
+not a general quality measure.
+
 ## Agent knowledge
 
 Start with [AGENTS.md](AGENTS.md). Detailed guides live only in the Symbiknow MCP
@@ -151,7 +169,7 @@ uv run symbiknow-client --url http://127.0.0.1:8765/mcp \
 ```
 
 The guide maps setup, service ownership, contracts, storage, search, Jev,
-organization, freshness, UI, recovery, and reuse to 18 focused documents.
+organization, freshness, UI, recovery, and reuse to 43 focused documents and 10 area hubs.
 Search their content with `search(query="distinctive topic", mode="keyword")`.
 Guides are reference material, not authorization to run actions.
 
@@ -183,7 +201,7 @@ author-labeled cases are not independent accuracy certification.
 Review/fix evidence is under `artifacts/fixes-2026-10-23/` and
 `artifacts/review-2026-10-23/`; earlier performance distributions are under
 `artifacts/performance-after-2026-10-23/`.
-See MCP `9bf808a0-e1b9-5857-8873-ba2b1d72b59b` for exact coverage and historical
+See MCP `cb1ab9e9-13cd-53c6-a650-beb8deefc42f` for exact coverage and historical
 real-agent checks; older verification counts there describe their recorded worktree.
 Gemini, a full fresh-machine installation and ten-million-document
 end-to-end performance remain unverified.

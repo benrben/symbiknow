@@ -1,9 +1,11 @@
 """One upload/download command implementation for HTTP, MCP and folder jobs."""
 
 import base64
+import codecs
 import hashlib
 import json
 import os
+from pathlib import Path
 import uuid
 
 from typing import Any
@@ -11,6 +13,12 @@ from symbiknow.library import storage
 from symbiknow.transfers import staging
 
 _STAGING_LOCK = staging.LOCK
+# Advisory only: authored text above this is worth splitting by topic. Never blocks storage.
+LARGE_DOCUMENT_TOKENS = 8000
+# Longer files are estimated from this prefix, so a huge upload cannot stall its commit.
+TOKEN_SAMPLE_BYTES = 2 * 1024**2
+AUTHORED_SUFFIXES = {".md", ".markdown", ".txt", ".html", ".htm"}
+AUTHORED_MIMES = {"text/markdown", "text/x-markdown", "text/plain", "text/html", "application/xhtml+xml"}
 
 
 def purge_source(data_dir, document_id):
@@ -119,6 +127,46 @@ class TransferService:
             }
             for row in rows
         ]
+
+    def _token_estimate(self, saved: dict) -> int | None:
+        suffix = Path(saved.get("filename") or "").suffix.lower()
+        mime = (saved.get("mime_type") or "").split(";", 1)[0]
+        size = saved.get("size", 0)
+        # A suffix wins, so a .py file sent as text/plain is still code. One token
+        # covers at least one byte, so small files cannot pass the limit.
+        if (
+            self.context.STORAGE_ONLY
+            or size <= LARGE_DOCUMENT_TOKENS
+            or not (suffix in AUTHORED_SUFFIXES or (not suffix and mime in AUTHORED_MIMES))
+        ):
+            return None
+        with self.context.originals.verified_file(saved["document_id"], saved["version"]) as (path, _):
+            with path.open("rb") as handle:
+                raw = handle.read(TOKEN_SAMPLE_BYTES)
+        # The incremental decoder tolerates a sample cut inside one character.
+        text = codecs.getincrementaldecoder("utf-8")().decode(raw, final=len(raw) == size)
+        from symbiknow.embeddings.runtime import get_tokenizer
+
+        tokens = len(get_tokenizer().encode(text, add_special_tokens=False))
+        return round(tokens * size / len(raw))
+
+    def _add_size_warning(self, result: dict) -> dict:
+        """Warn about a large saved document. Advisory: a failed count just skips it."""
+        warnings = result.get("warnings", [])
+        if any(warning["code"] == "large_document" for warning in warnings):
+            return result
+        try:
+            tokens = self._token_estimate(result)
+        except Exception:
+            return result
+        if tokens is not None and tokens > LARGE_DOCUMENT_TOKENS:
+            result["warnings"] = [*warnings, {
+                "code": "large_document",
+                "tokens": tokens,
+                "message": f"The file was saved. It is about {tokens} tokens, and Symbiknow's "
+                "answer checking reads about 4,000 tokens per file. Consider splitting it by topic.",
+            }]
+        return result
 
     def _save(self, item: dict, *, background=False) -> dict:
         content = self._decode(item.get("content_base64"))
@@ -231,11 +279,12 @@ class TransferService:
             atomic(manifest, state)
             return {**self.context.jobs.start("upload-commit", {"request_id": request_id}, "upload-" + request_id),
                     "request_id": request_id, "stored": False, "indexing_status": "committing", "received_bytes": received}
-        return self.commit_upload(request_id)
+        return self._commit_upload(request_id)
 
     def commit_upload(self, request_id):
         with _STAGING_LOCK:
-            return self._commit_upload(request_id)
+            result = self._commit_upload(request_id)
+        return self._add_size_warning(result)
 
     def _commit_upload(self, request_id):
         request_id = self._request_id(request_id)
@@ -303,6 +352,8 @@ class TransferService:
                 if result.get("stored") and not item.get("document_id"):
                     if warnings := self._duplicates(result):
                         result["warnings"] = warnings
+                if result.get("stored"):
+                    self._add_size_warning(result)
                 results.append(dict(result, index=index))
             except Exception as exc:
                 results.append(self.failure(item, exc, index))

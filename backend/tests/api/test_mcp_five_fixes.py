@@ -227,7 +227,7 @@ def test_actual_mcp_discovery_schema_json_text_and_full_diagnostics(tmp_path, mo
                 "ask",
                 "list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs",
                 "resolve_jev_decision",
-                "get_job",
+                "get_job", "list_skills", "read_skill",
             }
             schema = next(t.input_schema for t in tools if t.name == "search")
             assert schema["properties"]["detail"]["default"] == "compact"

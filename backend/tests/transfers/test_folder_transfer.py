@@ -36,7 +36,7 @@ def test_folder_stdio_round_trip_restart_and_snapshot(tmp_path):
             assert set(tools) == {
                 "ask",
                 "list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs",
-                "resolve_jev_decision", "get_job",
+                "resolve_jev_decision", "get_job", "list_skills", "read_skill",
                 "upload",
                 "download",
                 "search",

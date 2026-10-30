@@ -207,6 +207,23 @@ def test_dependency_invalidation_callback_receives_only_affected_ids(context, op
     assert called == [(source["document_id"],)]
 
 
+def test_deleting_a_neighbor_keeps_the_dependents_own_placement(context):
+    root, _, _ = context
+    source, target = indexed(root), indexed(root, name="target.txt")
+    other = indexed(root, name="other.txt")
+    epochs = {document["document_id"]: search.get_document_status(root, document["document_id"])["evidence_revision"]
+              for document in (target, other)}
+    search.save_organization(root, source["document_id"], "v1", {
+        **decision("Neighbor context", ["Topic"]), "dependency_evidence_revisions": epochs,
+        "link_evaluations": [{"document_id": target["document_id"], "relation": "none"}]})
+    storage.delete_document(root, target["document_id"], "v1")
+    search.remove_document(root, target["document_id"])
+    row = search.get_document_status(root, source["document_id"])
+    assert (row["folder"], row["groups"], row["organization_status"]) == ("Neighbor context", ["Topic"], "evaluated")
+    assert json.loads(row["evidence_dependencies_json"]) == {other["document_id"]: epochs[other["document_id"]]}
+    assert json.loads(row["organization_json"])["link_evaluations"] == []
+
+
 def test_chunk_schema_upgrade_drops_filter_columns_without_copying_vector_files(context):
     from lancedb.index import BTree
     root, _, _ = context

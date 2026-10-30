@@ -76,6 +76,7 @@ async def run():
                 "get_job",
                 "resolve_jev_decision",
                 "list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs",
+                "list_skills", "read_skill",
             }
             original = b"France is in Europe. The capital of France is Paris."
             started = time.perf_counter()

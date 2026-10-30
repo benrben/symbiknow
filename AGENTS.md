@@ -33,6 +33,7 @@ HTTP/MCP adapters. `library/storage.py` owns originals; `search/index.py` owns e
 `organization/store.py` owns organization; `embeddings/runtime.py` owns models.
 Preserve version/evidence guards. `data/temp` includes durable records.
 Frontend reads use `shared/api/client.ts`; wire types come from `core/wire_contracts.py`.
+Agent skills ship from `skills/`; change them with `backend/tests/skills` and `benchmarks/skill_evals.py`.
 
 ```sh
 uv run python scripts/checks/architecture.py

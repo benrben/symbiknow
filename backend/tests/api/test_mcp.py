@@ -74,6 +74,7 @@ def test_real_stdio_bulk_versions_retry_and_bytes(tmp_path):
         async with Client(server_parameters(str(data), storage_only=True)) as session:
             tools = await session.list_tools()
             assert {tool.name for tool in tools.tools} == {
+            "list_skills", "read_skill",
                 "upload",
                 "download",
                 "search",

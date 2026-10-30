@@ -730,6 +730,34 @@ def register_document(data_dir, metadata, disabled=False):
         return row
 
 
+def _organization_dependents(data_dir, table, target_id):
+    """Published rows that cite target_id, read before the validating overlay."""
+    from symbiknow.organization import readmodel
+    if readmodel.ready(data_dir):
+        identities = set()
+        for dependencies in (False, True):
+            after = ""
+            while page := readmodel.related(data_dir, target_id, dependencies=dependencies, after=after, limit=256):
+                identities.update(page)
+                after = page[-1]
+        # Check membership on the published rows themselves. The validating
+        # overlay has already hidden a decision whose dependency moved, so
+        # reading through it found no dependents and none was ever reviewed again.
+        ordered, candidates = sorted(identities), []
+        for offset in range(0, len(ordered), 800):
+            batch = ordered[offset:offset + 800]
+            candidates += table.search().where(
+                "document_id IN (" + ",".join(_literal(identity) for identity in batch) + ")"
+            ).limit(len(batch)).to_list()
+    else:
+        pattern = "%" + json.dumps(target_id) + "%"
+        condition = f"links_json LIKE {_literal(pattern)}"
+        if "evidence_dependencies_json" in table.schema.names:
+            condition += f" OR evidence_dependencies_json LIKE {_literal(pattern)}"
+        candidates = table.search().where(condition).limit(max(1, table.count_rows())).to_list()
+    return candidates
+
+
 def invalidate_related_organization(data_dir, target_id):
     """Invalidate relationship decisions through the sole organization publisher."""
     from symbiknow.organization.store import published_table, publish
@@ -737,29 +765,7 @@ def invalidate_related_organization(data_dir, target_id):
         table = published_table(data_dir) or _table(data_dir, "documents")
         if table is None:
             return []
-        from symbiknow.organization import readmodel
-        if readmodel.ready(data_dir):
-            identities = set()
-            for dependencies in (False, True):
-                after = ""
-                while page := readmodel.related(data_dir, target_id, dependencies=dependencies, after=after, limit=256):
-                    identities.update(page)
-                    after = page[-1]
-            # Check membership on the published rows themselves. The validating
-            # overlay has already hidden a decision whose dependency moved, so
-            # reading through it found no dependents and none was ever reviewed again.
-            ordered, candidates = sorted(identities), []
-            for offset in range(0, len(ordered), 800):
-                batch = ordered[offset:offset + 800]
-                candidates += table.search().where(
-                    "document_id IN (" + ",".join(_literal(identity) for identity in batch) + ")"
-                ).limit(len(batch)).to_list()
-        else:
-            pattern = "%" + json.dumps(target_id) + "%"
-            condition = f"links_json LIKE {_literal(pattern)}"
-            if "evidence_dependencies_json" in table.schema.names:
-                condition += f" OR evidence_dependencies_json LIKE {_literal(pattern)}"
-            candidates = table.search().where(condition).limit(max(1, table.count_rows())).to_list()
+        candidates = _organization_dependents(data_dir, table, target_id)
         rows = []
         for candidate in candidates:
             row = get_document_status(data_dir, candidate["document_id"])
@@ -1596,6 +1602,19 @@ def relationship_rows(data_dir, document_id):
             document_id, *(row["document_id"] for row in candidates), *assignment_ids(data_dir)])))
 
 
+def _without_target(row, target_id):
+    cites = lambda item: target_id in (item.get("document_id"), item.get("target_document_id"))
+    decision = json.loads(row["organization_json"] or "{}")
+    for key in ("links", "link_evaluations"):
+        if key in decision:
+            decision[key] = [item for item in decision[key] if not cites(item)]
+    dependencies = json.loads(row.get("evidence_dependencies_json") or "{}")
+    dependencies.pop(target_id, None)
+    return {**row, "organization_json": json.dumps(decision),
+            "links_json": json.dumps([link for link in json.loads(row["links_json"]) if not cites(link)]),
+            "evidence_dependencies_json": json.dumps(dependencies)}
+
+
 def remove_document(data_dir, document_id):
     """Remove derived rows and incoming links after the original object is purged."""
     with INDEX_LOCK:
@@ -1603,29 +1622,14 @@ def remove_document(data_dir, document_id):
         FreshnessStore(data_dir).remove_document(document_id)
         table = _table(data_dir, "documents")
         if table is not None:
-            from symbiknow.organization.store import overlay, publish
-            from symbiknow.organization import readmodel
-            def incoming():
-                if readmodel.ready(data_dir):
-                    after = ""
-                    while page := readmodel.related(data_dir, document_id, after=after, limit=256):
-                        yield list(document_statuses(data_dir, page).values())
-                        after = page[-1]
-                else:
-                    for batch in table.search().limit(max(1, table.count_rows())).to_batches(batch_size=256):
-                        yield overlay(data_dir, batch.to_pylist())
-            # Arrow may consume generators on another native thread. Resolve
-            # each bounded batch before publication, while this thread owns the lock.
-            for batch in incoming():
-                changed = []
-                for row in batch:
-                    links = json.loads(row["links_json"])
-                    kept = [link for link in links if link.get("document_id") != document_id]
-                    if kept != links:
-                        row.update(links_json=json.dumps(kept), organization_json="{}")
-                        changed.append(row)
-                if changed:
-                    publish(data_dir, changed)
+            from symbiknow.organization.store import published_table, publish
+            # A deleted neighbor removes its links, not the document's own placement.
+            # The overlay would hide these rows now that the target has no head.
+            published = published_table(data_dir) or table
+            changed = [_without_target(row, document_id)
+                       for row in _organization_dependents(data_dir, published, document_id)]
+            if changed:
+                publish(data_dir, changed)
             publish(data_dir, [], remove=[document_id])
             table.delete(f"document_id = {_literal(document_id)}")
         chunks = _table(data_dir, "chunks")

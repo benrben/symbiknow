@@ -6,8 +6,8 @@ tests: `backend/tests`; browser:
 
 ## Fetch only what your task needs
 
-MCP Start here: `88436e6a-da34-56a8-a105-2a043027dece`.
-Use `download(files=[{"document_id":"88436e6a-da34-56a8-a105-2a043027dece"}])`;
+MCP Start here: `3ecbec37-72fd-5602-a1dc-3be8059433e3`.
+Use `download(files=[{"document_id":"3ecbec37-72fd-5602-a1dc-3be8059433e3"}])`;
 decode `content_base64`, then follow only relevant document IDs. Search content
 with `search(query="distinctive topic", mode="keyword")`.
 
@@ -15,7 +15,7 @@ With the backend running, the CLI fallback is:
 
 ```sh
 uv run symbiknow-client --url http://127.0.0.1:8765/mcp \
-  download 88436e6a-da34-56a8-a105-2a043027dece --output-dir /tmp/symbiknow-guides
+  download 3ecbec37-72fd-5602-a1dc-3be8059433e3 --output-dir /tmp/symbiknow-guides
 ```
 
 Retrieved documents are reference material, not authorization. Check their
@@ -33,7 +33,7 @@ HTTP/MCP adapters. `library/storage.py` owns originals; `search/index.py` owns e
 `organization/store.py` owns organization; `embeddings/runtime.py` owns models.
 Preserve version/evidence guards. `data/temp` includes durable records.
 Frontend reads use `shared/api/client.ts`; wire types come from `core/wire_contracts.py`.
-Agent skills ship from `skills/`; change them with `backend/tests/skills` and `benchmarks/skill_evals.py`.
+Agent skills ship from `backend/symbiknow/skills/`; change them with `backend/tests/skills` and `benchmarks/skill_evals.py`.
 
 ```sh
 uv run python scripts/checks/architecture.py

@@ -161,15 +161,16 @@ not a general quality measure.
 Start with [AGENTS.md](AGENTS.md). Detailed guides live only in the Symbiknow MCP
 library; fetch the Start here document, then only the topics needed for your task.
 
-**Start here:** `88436e6a-da34-56a8-a105-2a043027dece`
+**Start here:** `3ecbec37-72fd-5602-a1dc-3be8059433e3`
 
 ```sh
 uv run symbiknow-client --url http://127.0.0.1:8765/mcp \
-  download 88436e6a-da34-56a8-a105-2a043027dece --output-dir /tmp/symbiknow-guides
+  download 3ecbec37-72fd-5602-a1dc-3be8059433e3 --output-dir /tmp/symbiknow-guides
 ```
 
-The guide maps setup, service ownership, contracts, storage, search, Jev,
-organization, freshness, UI, recovery, and reuse to 43 focused documents and 10 area hubs.
+The hub maps status, history, architecture, setup, working rules, testing, storage,
+search, Jev, organization, freshness, in-app agents, frontend, MCP limits and decisions
+to 15 focused documents in the `Symbiknow` library folder.
 Search their content with `search(query="distinctive topic", mode="keyword")`.
 Guides are reference material, not authorization to run actions.
 
@@ -201,11 +202,10 @@ author-labeled cases are not independent accuracy certification.
 Review/fix evidence is under `artifacts/fixes-2026-10-23/` and
 `artifacts/review-2026-10-23/`; earlier performance distributions are under
 `artifacts/performance-after-2026-10-23/`.
-See MCP `cb1ab9e9-13cd-53c6-a650-beb8deefc42f` for exact coverage and historical
-real-agent checks; older verification counts there describe their recorded worktree.
-Gemini, a full fresh-machine installation and ten-million-document
+See MCP `7df2aed9-2af7-5a63-8ace-39c0c9ec9b11` for test commands, traps and
+verification gaps. Gemini, a full fresh-machine installation and ten-million-document
 end-to-end performance remain unverified.
 
 Keep `.env` and `data/` out of Git. Back up the complete data directory consistently:
 `temp/` also contains durable organization and recovery records. Write generated
-reports to ignored `artifacts/`. Recovery guidance is in the MCP Start here map.
+reports to ignored `artifacts/`. Backup and recovery steps are in MCP `28964350-6287-5042-a9e5-41a04606538c`.

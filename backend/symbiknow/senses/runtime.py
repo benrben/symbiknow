@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from functools import lru_cache
@@ -177,9 +178,49 @@ def passage_text(filename, text):
     return f"title: {filename or 'none'} | text: {text}"
 
 
+# CPU only: Pointer reads the stretch of each passage that shares the most words with the question. A CPU search is
+# bound by math, not code (2026-11-27: 20 passages x ~400 tokens = 2.4 trillion operations at 96% of the M5's float32
+# peak). 128 words, measured on Ben's 152 questions + 90 tricks: search 1.70 -> 1.18 s, Ask 5.0 -> 3.8 s; Ask right
+# passage 124 -> 125, tricks refused 72 -> 71, search right file first 143 -> 142 (96 words: 134; 64 words: 135).
+# The GPU keeps whole passages. SYMBIKNOW_POINTER_WINDOW_WORDS forces a size anywhere, 0 = whole.
+CPU_WINDOW_WORDS = 128
+_QUERY_WORD = re.compile(r"[a-z0-9]+")
+_COMMON = frozenset("the and for are was were what which when where who how does did with from that this into "
+                    "your you our has have not can".split())
+
+
+def _window_words():
+    raw = os.getenv("SYMBIKNOW_POINTER_WINDOW_WORDS", "")
+    if not raw.strip():
+        return CPU_WINDOW_WORDS if _device() == "cpu" else 0
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"SYMBIKNOW_POINTER_WINDOW_WORDS must be a whole number, got {raw!r}") from None
+    if value < 0:
+        raise ValueError(f"SYMBIKNOW_POINTER_WINDOW_WORDS must be at least 0, got {value}")
+    return value
+
+
+def best_window(query, text, words):
+    """The `words`-word stretch of text (half-overlapping steps) holding the most distinct question words."""
+    tokens = text.split()
+    if words <= 0 or len(tokens) <= words:
+        return text
+    wanted = {w for w in _QUERY_WORD.findall(query.lower()) if len(w) > 2 and w not in _COMMON}
+    step = max(1, words // 2)
+    best, best_found = 0, -1
+    for start in range(0, len(tokens) - words + step, step):
+        found = len(wanted & set(_QUERY_WORD.findall(" ".join(tokens[start:start + words]).lower())))
+        if found > best_found:
+            best, best_found = start, found
+    return " ".join(tokens[best:best + words])
+
+
 def pointer_scores(query, passages):
     """Higher = the passage better answers the query. passages: (filename, text) pairs."""
-    return _cross("pointer", [(query, passage_text(f, t)) for f, t in passages])
+    words = _window_words()
+    return _cross("pointer", [(query, passage_text(f, best_window(query, t, words))) for f, t in passages])
 
 
 def change_scores(pairs, filename=None):

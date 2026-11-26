@@ -72,6 +72,28 @@ def test_half_precision_on_gpu_full_on_cpu(monkeypatch):
         runtime._dtype("mps")
 
 
+def test_on_cpu_pointer_reads_the_stretch_that_matches_the_question(monkeypatch):
+    seen = []
+    monkeypatch.setattr(runtime, "_cross", lambda name, pairs: seen.extend(p for _, p in pairs) or [0.0] * len(pairs))
+    text = " ".join(f"w{i}" for i in range(300)) + " the backend listens on port 8765 " + " ".join(
+        f"x{i}" for i in range(300))
+    monkeypatch.setattr(runtime, "_device", lambda: "cpu")
+    runtime.pointer_scores("Which port does the backend listen on?", [("a.md", text)])
+    assert "port 8765" in seen[0] and len(seen[0].split("| text: ")[1].split()) == runtime.CPU_WINDOW_WORDS
+    seen.clear()
+    monkeypatch.setattr(runtime, "_device", lambda: "mps")  # a GPU reads whole passages
+    runtime.pointer_scores("Which port?", [("a.md", text)])
+    assert seen[0].endswith(text)
+    monkeypatch.setenv("SYMBIKNOW_POINTER_WINDOW_WORDS", "0")
+    monkeypatch.setattr(runtime, "_device", lambda: "cpu")
+    seen.clear()
+    runtime.pointer_scores("Which port?", [("a.md", text)])
+    assert seen[0].endswith(text)
+    monkeypatch.setenv("SYMBIKNOW_POINTER_WINDOW_WORDS", "-1")
+    with pytest.raises(ValueError, match="SYMBIKNOW_POINTER_WINDOW_WORDS"):
+        runtime.pointer_scores("q", [("a.md", text)])
+
+
 def test_bad_cap_is_loud(monkeypatch, fake_pointer):
     monkeypatch.setenv("SYMBIKNOW_POINTER_CAP", "lots")
     with pytest.raises(ValueError, match="SYMBIKNOW_POINTER_CAP"):

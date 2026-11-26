@@ -9,6 +9,7 @@ def _default_environment(monkeypatch):
     monkeypatch.delenv("SYMBIKNOW_POINTER_CAP", raising=False)
     monkeypatch.delenv("SYMBIKNOW_POINTER_PER_FILE", raising=False)
     monkeypatch.delenv("SYMBIKNOW_SENSES_DTYPE", raising=False)
+    monkeypatch.delenv("SYMBIKNOW_POINTER_WINDOW_WORDS", raising=False)
     monkeypatch.delenv("SYMBIKNOW_ANSWER_LOGIT", raising=False)
 
 

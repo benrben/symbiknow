@@ -259,6 +259,17 @@ def active_text_chunks(data_dir):
             for key, chunks in by_doc.items()}
 
 
+def stale_documents(data_dir, model_id):
+    """Document IDs whose active chunks were embedded by another model (e.g. EmbeddingGemma before Eyes)."""
+    with INDEX_LOCK:
+        table = _table(data_dir, "chunks")
+        if table is None:
+            return []
+        rows = (table.search().where(f"active = true AND embedding_model != {_literal(model_id)}")
+                .select(["document_id"]).limit(max(1, table.count_rows())).to_list())
+    return sorted({row["document_id"] for row in rows})
+
+
 def mark_pending(data_dir, metadata, *, on_invalidate=None):
     """Invalidate old representations immediately after the OCFL commit."""
     with INDEX_LOCK:
@@ -1110,10 +1121,6 @@ def find_documents(
     if mode not in {"keyword", "grep"}:
         with stage("embedding_model_load"):
             embedder = embedder or get_embedder()
-        if embedder.model_id == "google/embeddinggemma-2":
-            from symbiknow.embeddings.runtime import validate_index
-
-            validate_index(data_dir)
         with stage("embedding"):
             vector = embedder.embed_query(query)
 

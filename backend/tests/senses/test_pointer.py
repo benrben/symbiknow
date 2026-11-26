@@ -66,7 +66,8 @@ def test_manifest_rejects_changed_and_lfs_pointer_files(tmp_path, monkeypatch):
     (tmp_path / "change").mkdir()
     weights = tmp_path / "change" / "model.safetensors"
     weights.write_bytes(b"real bytes")
-    import hashlib, json
+    import hashlib
+    import json
     (tmp_path / "manifest.json").write_text(json.dumps(
         {"change": {"model.safetensors": hashlib.sha256(b"real bytes").hexdigest()}}))
     monkeypatch.setenv("SYMBIKNOW_SENSES_DIR", str(tmp_path))

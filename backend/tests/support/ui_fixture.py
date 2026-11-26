@@ -297,13 +297,14 @@ def main():
         draw.line([(150, 220), (230, 220), (230, 260)], fill="#7f899a", width=2)
         buf = BytesIO()
         picture.save(buf, format="PNG")
-        m = storage.save_file(temporary, buf.getvalue(), "system-overview.png")
+        overview = "System overview diagram: the browser and agents feed the library, which keeps storage and indexing."
+        m = storage.save_file(temporary, buf.getvalue(), "system-overview.png", description=overview)
         rows = [
             {
-                "chunk_id": f"{m['document_id']}:v1:v0",
-                "text": "",
-                "basis": "visual",
-                "provenance_json": json.dumps({"page": 1}),
+                "chunk_id": f"{m['document_id']}:v1:t0",
+                "text": overview,
+                "basis": "description",
+                "provenance_json": json.dumps({"pages": [], "headings": []}),
                 "vector": [1.0, 0.0, 0.1],
             }
         ]
@@ -313,7 +314,7 @@ def main():
             m,
             status="indexed",
             indexed_version="v1",
-            searchable_visual=True,
+            searchable_text=True,
             chunk_count=1,
         )
         search.save_organization(

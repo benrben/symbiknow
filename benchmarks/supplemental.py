@@ -88,9 +88,8 @@ with tempfile.TemporaryDirectory(prefix="symbiknow-supplemental-") as temporary:
         (storage, "_run", "ocfl_subprocess"),
         (ingest, "extract_units", "extract_and_chunk"),
         (ingest, "put_chunks", "index_write"),
-        (embeddings.EmbeddingGemma2, "__init__", "model_load"),
+        (embeddings.EyesRuntime, "__init__", "model_load"),
         (embeddings.ModelManager, "embed_documents", "text_embedding"),
-        (embeddings.ModelManager, "embed_images", "image_embedding"),
     ]:
         b.instrument(obj, attr, label)
     model = embeddings.get_embedder()

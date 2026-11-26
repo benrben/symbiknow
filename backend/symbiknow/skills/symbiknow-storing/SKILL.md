@@ -22,6 +22,17 @@ description: Gives the steps for uploading new files and updating existing files
 - Set `filename` with its extension, because it is used for type detection.
 - Set `source` to the original path or URL.
 
+## Images need a description
+
+Search reads text only. An image (PNG, JPG, WebP, GIF, BMP, TIFF) is found only through its `description`.
+
+- Send `description` with every image in `upload` or `upload_folder`: what it shows and what it is for, in one to
+  three sentences, at most 2,000 characters. Put the facts a reader needs into it, such as the values in a chart.
+- Example: `"Bar chart of monthly refunds, Jan–Jun 2026. Refunds peaked in February at 18. Used in the Q2 support review."`
+- An image without one is stored but shows `indexing_status: needs_description`. Add one with `describe`
+  (`document_id`, `expected_version`, `description`). That saves a new version with the same bytes.
+- Other files cannot carry a `description`; their own text is searched.
+
 ## Retries
 
 `request_id` must be a UUID. Make one per logical upload and reuse it on every retry. Retries never create duplicates.

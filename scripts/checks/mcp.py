@@ -1,4 +1,4 @@
-"""A live stdio MCP → OCFL → Docling → EmbeddingGemma 2 → Jev check."""
+"""A live stdio MCP → OCFL → Docling → Eyes → Jev check."""
 
 import argparse
 import asyncio
@@ -15,6 +15,7 @@ import uuid
 # scripts/checks first on sys.path; remove it before importing the real SDK.
 sys.path[:] = [entry for entry in sys.path if Path(entry).resolve() != Path(__file__).resolve().parent]
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+from symbiknow.embeddings.runtime import model_id  # noqa: E402
 from dotenv import load_dotenv  # noqa: E402
 from mcp import Client  # noqa: E402
 from symbiknow.cli.client import server_parameters  # noqa: E402
@@ -155,7 +156,7 @@ async def run():
             return {
                 "tools": sorted(t.name for t in tools.tools),
                 "real_bytes_verified": True,
-                "model": "google/embeddinggemma-2",
+                "model": model_id(),
                 "jev": answer["matches"][0]["jev"],
                 "organization": {
                     key: organization[key]

@@ -42,9 +42,6 @@ class FixtureEmbedder:
             0.1,
         ]
 
-    def embed_images(self, images):
-        return [[1.0, 0.0, 0.1] for _ in images]
-
 
 @pytest.fixture
 def corpus(tmp_path):

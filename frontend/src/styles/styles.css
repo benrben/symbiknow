@@ -2175,3 +2175,29 @@ summary {
    browsing thumbnails and image previews keep their existing dimensions. */
 .results-list.file-grid .content-card:not(:has(img)) { height: 96px; }
 .results-list.file-grid .card-prose p { margin: 0; }
+.image-description {
+  margin-bottom: var(--space-sm);
+  padding-bottom: var(--space-sm);
+  border-bottom: 1px solid var(--border);
+}
+.image-description h3 {
+  margin: 0 0 var(--space-2xs);
+}
+.image-description form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  max-width: 640px;
+}
+.image-description label {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.image-description textarea {
+  font: inherit;
+  resize: vertical;
+}
+.image-description-actions {
+  display: flex;
+  gap: var(--space-xs);
+}

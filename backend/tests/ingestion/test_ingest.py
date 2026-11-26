@@ -8,7 +8,7 @@ from tests.search.test_search import FixtureEmbedder
 
 from symbiknow.library import storage
 from symbiknow.ingestion.service import extract_units, index_document
-from symbiknow.search.index import document_evidence, get_document_status
+from symbiknow.search.index import get_document_status
 
 
 def _save(root, filename, content, **kwargs):
@@ -16,14 +16,13 @@ def _save(root, filename, content, **kwargs):
 
 
 def test_plain_text_is_literal_and_utf8():
-    units, visual, _ = extract_units(
+    units, _ = extract_units(
         {"filename": "literal.txt", "mime_type": "text/plain"},
         "# Heading syntax stays literal\nCafé cat".encode(),
         FixtureEmbedder(),
     )
     assert "# Heading syntax stays literal" in units[0]["text"]
     assert "Café" in units[0]["text"]
-    assert not visual
 
 
 def test_unsupported_is_stored_with_explicit_status(tmp_path):
@@ -52,30 +51,7 @@ def test_embedding_failure_keeps_bytes_and_can_retry(tmp_path):
     assert len(storage.list_versions(tmp_path, meta["document_id"])) == 1
 
 
-def test_native_image_survives_ocr_outage_and_labels_basis(tmp_path, monkeypatch):
-    from symbiknow.ingestion import service as ingest
-
-    storage.init_storage(tmp_path)
-    output = BytesIO()
-    Image.new("RGB", (16, 16), "red").save(output, format="PNG")
-    content = output.getvalue()
-    meta = _save(tmp_path, "red.png", content)
-
-    def unavailable():
-        raise RuntimeError("OCR test outage")
-
-    monkeypatch.setattr(ingest, "_converter", unavailable)
-    state = index_document(tmp_path, meta, content, FixtureEmbedder())
-    assert state["status"] == "indexed"
-    assert state["searchable_visual"] and not state["searchable_text"]
-    assert "OCR unavailable" in state["index_error"]
-    evidence = document_evidence(tmp_path, meta["document_id"], "v1")
-    assert evidence[0]["basis"] == "visual" and evidence[0]["text"] == ""
-
-
-@pytest.mark.parametrize(
-    "filename,mime", [("diagram.png", "image/png"), ("diagram.pdf", "application/pdf")]
-)
+@pytest.mark.parametrize("filename,mime", [("diagram.pdf", "application/pdf")])
 def test_diagram_headers_and_picture_text_reach_evidence(monkeypatch, filename, mime):
     from types import SimpleNamespace
     from docling.datamodel.base_models import ConversionStatus
@@ -122,7 +98,7 @@ def test_diagram_headers_and_picture_text_reach_evidence(monkeypatch, filename, 
     )
     data = BytesIO()
     Image.new("RGB", (16, 16), "blue").save(data, format="PNG")
-    units, _, warnings = extract_units(
+    units, warnings = extract_units(
         {"filename": filename, "mime_type": mime}, data.getvalue(), FixtureEmbedder()
     )
     text = "\n".join(unit["text"] for unit in units)
@@ -136,4 +112,4 @@ def test_diagram_headers_and_picture_text_reach_evidence(monkeypatch, filename, 
         assert expected in text
         assert any(expected in unit["text"] and unit["provenance"]["pages"] for unit in units)
     assert text.count("Original bytes survive reset") == 1
-    assert all(unit["basis"] == ("ocr" if mime.startswith("image/") else "text") for unit in units)
+    assert all(unit["basis"] == "text" for unit in units)

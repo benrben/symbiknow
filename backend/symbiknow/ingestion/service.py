@@ -12,6 +12,7 @@ from pathlib import Path
 from symbiknow.embeddings.runtime import get_embedder
 from symbiknow.search.index import INDEX_LOCK, mark_pending, put_chunks, set_document_status
 from symbiknow.ingestion.source_text import LITERAL_MIMES, LITERAL_SUFFIXES, OFFICE_MIMES
+from symbiknow.library.storage import clean_description
 
 
 def supported(metadata):
@@ -93,55 +94,20 @@ def _converter():
     )
 
 
-class VisualUnits:
-    """Compressed source only; one decoded RGB frame/page is owned by the iterator."""
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 
-    def __init__(self, source, image=False):
-        self.source, self.image, self.pages = source, image, []
-        if image:
-            from PIL import Image
 
-            with Image.open(source if isinstance(source, Path) else BytesIO(source)) as opened:
-                # Pillow exposes n_frames only for formats with frame support.
-                self.pages = range(1, getattr(opened, "n_frames", 1) + 1)
-
-    def __len__(self):
-        return len(self.pages)
-
-    def __iter__(self):
-        if self.image:
-            from PIL import Image
-
-            with Image.open(
-                self.source if isinstance(self.source, Path) else BytesIO(self.source)
-            ) as opened:
-                for page in self.pages:
-                    opened.seek(page - 1)
-                    image = opened.convert("RGB")
-                    try:
-                        yield {"image": image, "page": page}
-                    finally:
-                        image.close()
-        elif self.pages:
-            import pypdfium2 as pdfium
-
-            with pdfium.PdfDocument(
-                str(self.source) if isinstance(self.source, Path) else self.source
-            ) as document:
-                for number in self.pages:
-                    page = document[number - 1]
-                    bitmap = page.render(scale=1.0, may_draw_forms=False)
-                    image = bitmap.to_pil().convert("RGB")
-                    try:
-                        yield {"image": image, "page": number}
-                    finally:
-                        image.close()
-                        bitmap.close()
-                        page.close()
+def is_image(metadata):
+    """Raster images: stored and downloadable, searchable only through the description saved with them."""
+    mime = (metadata.get("mime_type") or "").split(";", 1)[0]
+    suffix = Path(metadata.get("filename") or "").suffix.lower()
+    if suffix == ".svg" or mime == "image/svg+xml":
+        return False  # SVG is text and is read as text
+    return mime.startswith("image/") or suffix in IMAGE_SUFFIXES
 
 
 def extract_units(metadata, content, embedder, *, isolated=False, artifact_store=None, source_digest=None):
-    """Text uses the model's own tokenizer; image representations never imply OCR evidence."""
+    """(text units, warnings). Text uses the embedder's own tokenizer. An image's only text is its description."""
     from docling.datamodel.base_models import ConversionStatus, DocumentStream
     from docling_core.transforms.chunker.hybrid_chunker import HybridChunker
     from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
@@ -151,18 +117,11 @@ def extract_units(metadata, content, embedder, *, isolated=False, artifact_store
     suffix = Path(filename).suffix.lower()
     mime = metadata.get("mime_type", "").split(";", 1)[0]
     svg = suffix == ".svg" or mime == "image/svg+xml"
-    image = not svg and (mime.startswith("image/") or suffix in {
-        ".png",
-        ".jpg",
-        ".jpeg",
-        ".webp",
-        ".gif",
-        ".bmp",
-        ".tif",
-        ".tiff",
-    })
-    visual = VisualUnits(content, image=image)
-    heavy = image or mime == "application/pdf" or suffix == ".pdf"
+    if is_image(metadata):
+        description = clean_description(metadata.get("description"))
+        units = [{"text": description, "basis": "description", "provenance": {"pages": [], "headings": []}}]
+        return (units if description else []), []
+    heavy = mime == "application/pdf" or suffix == ".pdf"
 
     def convert_document():
         from symbiknow.ingestion.source_text import literal_text, svg_text, validate_office
@@ -209,28 +168,19 @@ def extract_units(metadata, content, embedder, *, isolated=False, artifact_store
             doc = conversion.document
         return doc, warnings
 
-    try:
-        if artifact_store is not None:
-            from symbiknow.library.storage import _digest_path
+    if artifact_store is not None:
+        from symbiknow.library.storage import _digest_path
 
-            digest = source_digest or (_digest_path(content) if isinstance(content, Path) else hashlib.sha256(content).hexdigest())
-            doc, warnings = artifact_store.document(metadata, digest, convert_document)
-        else:
-            doc, warnings = convert_document()
-        if not image and (mime == "application/pdf" or suffix == ".pdf"):
-            visual.pages = sorted(doc.pages)
-    except Exception as exc:
-        if not image:
-            raise
-        # Native visual retrieval remains available if OCR dependencies/conversion fail.
-        warnings = [f"OCR unavailable: {type(exc).__name__}: {exc}"]
-        doc = DoclingDocument(name=filename)
+        digest = source_digest or (_digest_path(content) if isinstance(content, Path) else hashlib.sha256(content).hexdigest())
+        doc, warnings = artifact_store.document(metadata, digest, convert_document)
+    else:
+        doc, warnings = convert_document()
     tokenizer = getattr(embedder, "chunk_tokenizer", None)
     if tokenizer is None:
         tokenizer = HuggingFaceTokenizer(tokenizer=embedder.tokenizer, max_tokens=512)
     chunking = {}
     structured_table = suffix in {".docx", ".xlsx", ".csv"} or mime in set(OFFICE_MIMES) | {"text/csv"}
-    if image or mime == "application/pdf" or suffix == ".pdf" or structured_table:
+    if mime == "application/pdf" or suffix == ".pdf" or structured_table:
         from docling_core.transforms.chunker.hierarchical_chunker import (
             ChunkingDocSerializer,
             ChunkingSerializerProvider,
@@ -270,11 +220,11 @@ def extract_units(metadata, content, embedder, *, isolated=False, artifact_store
         text_units.append(
             {
                 "text": text,
-                "basis": "ocr" if image else "text",
+                "basis": "text",
                 "provenance": {"pages": provenance, "headings": chunk.meta.headings or []},
             }
         )
-    return text_units, visual, warnings
+    return text_units, warnings
 
 
 class ChunkSpool:
@@ -340,6 +290,13 @@ def index_document(data_dir, metadata, content: bytes | Path, embedder=None, *, 
                 status="unsupported",
                 index_error="Original stored; format is not supported for indexing",
             )
+        if is_image(metadata) and not clean_description(metadata.get("description")):
+            return set_document_status(
+                data_dir,
+                metadata,
+                status="needs_description",
+                index_error="Image stored; add a description of what it shows and what it is for to make it searchable",
+            )
     rows = None
     try:
         from symbiknow.library.storage import _digest_path
@@ -359,7 +316,7 @@ def index_document(data_dir, metadata, content: bytes | Path, embedder=None, *, 
             validate_index(data_dir)
         from symbiknow.ingestion.artifacts import ExtractionArtifacts
 
-        text_units, visual, warnings = extract_units(
+        text_units, warnings = extract_units(
             metadata, content, embedder, isolated=isolated,
             artifact_store=ExtractionArtifacts(data_dir), source_digest=digest,
         )
@@ -378,17 +335,6 @@ def index_document(data_dir, metadata, content: bytes | Path, embedder=None, *, 
                         "vector": vector,
                     }
                 )
-        for start, unit in enumerate(visual):
-            vector = embedder.embed_images([unit["image"]])[0]
-            rows.append(
-                {
-                    "chunk_id": f"{metadata['document_id']}:{metadata['version']}:v{start}",
-                    "text": "",
-                    "basis": "visual",
-                    "provenance_json": json.dumps({"page": unit["page"]}),
-                    "vector": vector,
-                }
-            )
         with INDEX_LOCK:
             if current_version(data_dir, metadata["document_id"]) != str(metadata["version"]):
                 return {**metadata, "status": "superseded", "indexed_version": ""}
@@ -397,7 +343,7 @@ def index_document(data_dir, metadata, content: bytes | Path, embedder=None, *, 
                     data_dir,
                     metadata,
                     status="empty",
-                    index_error="No textual or visual evidence extracted",
+                    index_error="No text extracted",
                 )
             put_chunks(data_dir, metadata, rows.reader(), embedder.model_id, on_invalidate=on_invalidate)
             from symbiknow.core.retry import clear
@@ -410,7 +356,7 @@ def index_document(data_dir, metadata, content: bytes | Path, embedder=None, *, 
                 indexed_version=str(metadata["version"]),
                 chunk_count=len(rows),
                 searchable_text=bool(text_units),
-                searchable_visual=bool(visual),
+                searchable_visual=False,
                 index_error="; ".join(warnings),
             )
         # Derived and outside INDEX_LOCK: what changed since the previous version (never fails indexing).

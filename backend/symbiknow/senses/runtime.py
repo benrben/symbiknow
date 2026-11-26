@@ -139,19 +139,21 @@ def change_scores_between(pairs):
     return _cross("change", [(passage_text(*a), passage_text(*b)) for a, b in pairs])
 
 
+def encode_eyes(inputs):
+    """Unit vectors for inputs already shaped "title: <file> | text: <text>" (a query uses title "none")."""
+    if not inputs:
+        return []
+    return _timed("eyes", len(inputs), lambda model: model.encode(
+        list(inputs), batch_size=16, normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False))
+
+
 def embed_query(query):
-    return _timed("eyes", 1, lambda model: model.encode(
-        [f"title: none | text: {query}"], normalize_embeddings=True, convert_to_numpy=True,
-        show_progress_bar=False))[0]
+    return encode_eyes([passage_text(None, query)])[0]
 
 
 def embed_passages(passages):
     """Unit vectors for (filename, text) passages."""
-    if not passages:
-        return []
-    return _timed("eyes", len(passages), lambda model: model.encode(
-        [passage_text(f, t) for f, t in passages], batch_size=16, normalize_embeddings=True,
-        convert_to_numpy=True, show_progress_bar=False))
+    return encode_eyes([passage_text(f, t) for f, t in passages])
 
 
 def stats():

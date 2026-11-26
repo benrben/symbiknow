@@ -197,11 +197,12 @@ def main():
     import platform
     import importlib.metadata
     import torch
+    from symbiknow.embeddings.runtime import model_id
 
     report["environment"] = {
         "platform": platform.platform(),
         "mps": torch.backends.mps.is_available(),
-        "quantization": os.getenv("SYMBIKNOW_TORCH_QUANTIZATION"),
+        "model": model_id(),
         "packages": {
             p: importlib.metadata.version(p)
             for p in ("torch", "lancedb", "docling", "typesafe-sdk")
@@ -230,11 +231,10 @@ def main():
             (ingest, "put_chunks", "index_write"),
             (ingest, "mark_pending", "mark_pending"),
             (ingest, "set_document_status", "status_write"),
-            (embeddings.EmbeddingGemma2, "__init__", "model_load"),
-            (embeddings.EmbeddingGemma2, "encode", "model_inference"),
+            (embeddings.EyesRuntime, "__init__", "model_load"),
+            (embeddings.EyesRuntime, "encode", "model_inference"),
             (embeddings.ModelManager, "embed_documents", "text_embedding"),
             (embeddings.ModelManager, "embed_query", "query_embedding"),
-            (embeddings.ModelManager, "embed_images", "image_embedding"),
             (embeddings.ModelManager, "job_boundary", "model_job_cleanup"),
             (embeddings.ModelManager, "conversion_boundary", "model_preconversion_unload"),
             (jev, "_call", "jev_api_call"),

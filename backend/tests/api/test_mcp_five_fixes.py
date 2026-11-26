@@ -224,6 +224,7 @@ def test_actual_mcp_discovery_schema_json_text_and_full_diagnostics(tmp_path, mo
                 "upload_folder",
                 "download_folder",
                 "remove_file",
+                "describe",
                 "ask",
                 "list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs",
                 "resolve_jev_decision",

@@ -5,7 +5,8 @@ understand, and maintain a collection of files. Its browser and MCP clients shar
 the same originals, version history, and searchable evidence.
 
 - **Keep the source:** save exact original bytes and retrieve earlier versions.
-- **Find the evidence:** search extracted text or visual content and follow cited passages.
+- **Find the evidence:** search the text of every file and follow cited passages. Search reads
+  text only: an image is found through the description saved with it.
 - **Work across tools:** upload, update, and download files or folders through MCP.
 - **Review the collection:** use manual organization and optional Jev suggestions for
   folders, relationships, checked answers, and potentially outdated documents.
@@ -29,10 +30,13 @@ sh scripts/setup/install_rocfl.sh
 sh scripts/setup/install_ocfl_reader.sh
 ```
 
-Review `.env` before indexing. The example uses Apple Silicon MPS INT8 embeddings;
-set `SYMBIKNOW_TORCH_QUANTIZATION=none` for CPU/CUDA. Existing indexes require
-compatible embedding settings. Set `TYPESAFE_API_KEY` to enable Jev.
-Model assets may download during startup warmup. `SYMBIKNOW_STORAGE_ONLY=1` enables original
+Review `.env` before indexing. Search runs on Symbiknow's own three small models in
+`models/senses` (Git LFS; run `git lfs pull` after cloning): Eyes makes the search vectors,
+Pointer puts the passage that answers first, and the change judge lists what changed between
+versions. They pick CUDA, then Apple MPS, then CPU (`SYMBIKNOW_SENSES_DEVICE`). An index built
+by an earlier model (EmbeddingGemma) is re-indexed automatically at startup; keyword search
+works meanwhile. Set `TYPESAFE_API_KEY` to enable Jev.
+Docling's document-reading models may download during the first conversion. `SYMBIKNOW_STORAGE_ONLY=1` enables original
 transfers without ingestion/search.
 
 ```sh
@@ -102,7 +106,12 @@ update. Indexing extracts text from DOCX, XLSX and CSV; spreadsheet formulas use
 saved calculated values. TXT, Python and shell files, Markdown, HTML and SVG text
 are read as text, and scripts never run. PowerPoint, older Office formats and
 other unsupported formats remain stored-only, with their originals available to
-download. PDF and image extraction depends on OCR and model availability. Exact
+download. Scanned PDF pages are read with OCR. Images (PNG, JPEG, WebP, GIF, BMP, TIFF)
+are stored as uploaded and are searchable only through a description of what they show and
+what they are for: the upload screen asks for it, MCP `upload` and `upload_folder` take a
+`description` per image, and an image saved without one shows "needs a description" until
+the reader or the MCP `describe` tool adds one. Changing a description saves a new version
+with the same bytes. Exact
 text search accepts ordinary text; command syntax is available under Advanced grep.
 
 Library and taxonomy reads use capped cursor pages. Cursors bind the view and

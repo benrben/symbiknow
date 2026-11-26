@@ -24,42 +24,7 @@ export function Judgment({
   unavailable?: boolean;
   onEvidence?: () => void;
 }) {
-  const j = doc.jev,
-    visual = doc.evidence?.length && !doc.evidence.some((e) => e.text);
-  if (visual)
-    return (
-      <span
-        className="judgment muted"
-        data-decision="visual_not_checked"
-        role={onEvidence ? "button" : undefined}
-        tabIndex={onEvidence ? 0 : undefined}
-        aria-label={
-          onEvidence ? `View evidence for ${doc.filename}` : undefined
-        }
-        onClick={
-          onEvidence
-            ? (e) => {
-                e.stopPropagation();
-                onEvidence();
-              }
-            : undefined
-        }
-        onKeyDown={
-          onEvidence
-            ? (e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onEvidence();
-                }
-              }
-            : undefined
-        }
-      >
-        <ImageIcon size={14} />
-        <span className="judgment-label">Visual match · Not checked</span>
-      </span>
-    );
+  const j = doc.jev;
   const supported =
     !!j?.supporting_chunk_ids?.length &&
     doc.evidence?.some(

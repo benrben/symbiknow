@@ -565,6 +565,21 @@ def read_file(
     return content, metadata
 
 
+MAX_DESCRIPTION = 2000  # characters; one image description stays one search passage
+
+
+def clean_description(value):
+    """None, or the description with whitespace collapsed. Raises ValueError for a wrong type or length."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("description must be text")
+    value = " ".join(value.split())
+    if len(value) > MAX_DESCRIPTION:
+        raise ValueError(f"description must be at most {MAX_DESCRIPTION} characters")
+    return value or None
+
+
 def save_file(
     data_dir: str | Path,
     content: bytes,
@@ -575,6 +590,7 @@ def save_file(
     request_id: str | None = None,
     expected_version: str | None = None,
     create_only: bool = False,
+    description: str | None = None,
 ) -> dict:
     """Commit bytes before returning. Retries with a request_id create no version.
 
@@ -614,6 +630,10 @@ def save_file(
         else hashlib.sha256(content).hexdigest(),
         "size": content.stat().st_size if isinstance(content, Path) else len(content),
     }
+    description = clean_description(description)
+    if description:
+        # Part of this version: an image is searchable only through it, and changing it is a new version.
+        fields["description"] = description
     init_storage(data_dir)
     with object_write(data_dir, document_id):
         with _write_lock(data_dir):

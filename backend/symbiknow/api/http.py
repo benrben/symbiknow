@@ -498,6 +498,11 @@ async def api(request: Request):
                 # loop from serving unrelated requests or streaming originals.
                 await run_in_threadpool(retry_index)
                 return JSONResponse({"queued": True})
+            if action == "describe":
+                result = await run_in_threadpool(
+                    server.application().transfers.describe, args["document_id"], args["expected_version"],
+                    args.get("description"), args.get("request_id"))
+                return JSONResponse({k: v for k, v in result.items() if k != "source"})
             if action == "upload":
                 result = await run_in_threadpool(server.submit_upload, args["files"])
                 result["files"] = [

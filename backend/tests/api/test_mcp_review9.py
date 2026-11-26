@@ -133,6 +133,7 @@ def test_actual_sdk_pages_and_bad_cursors(tmp_path, monkeypatch):
                 "upload_folder",
                 "download_folder",
                 "remove_file",
+                "describe",
                 "ask",
                 "list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs",
                 "resolve_jev_decision",

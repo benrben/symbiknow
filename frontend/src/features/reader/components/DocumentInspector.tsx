@@ -37,6 +37,7 @@ import {
   fileUrl,
   location,
   indexingLabel,
+  isImage,
   linkKey,
   type Doc,
   type Detail,
@@ -51,6 +52,7 @@ import { Judgment } from "../../library/components/FileList";
 import ConnectionProvenance from "../../connections/components/ConnectionProvenance";
 import OrganizationHistory from "../../organization/components/OrganizationHistory";
 import FactChanges from "./FactChanges";
+import ImageDescription from "./ImageDescription";
 import { readPreview } from "../preview";
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -371,11 +373,7 @@ export function EvidencePassage({
     <div className="passage" id={"evidence-" + e.evidence_id}>
       <a href={"#evidence-" + e.evidence_id}>{location(e)}</a>
       <small>
-        {e.basis === "ocr"
-          ? "OCR evidence"
-          : e.basis === "visual"
-            ? "Visual evidence"
-            : "Text evidence"}
+        {e.basis === "description" ? "Image description" : "Text evidence"}
       </small>
       {e.text && (
         <p>
@@ -833,6 +831,16 @@ export default function DocumentInspector(p: {
         <div className="inspector-content" ref={readingContent}>
           {/* The original is pinned by ID/version and does not depend on links or metadata. */}
           <Tabs.Content value="preview">
+            {detail && isImage(doc.filename, doc.mime_type) && (
+              <ImageDescription
+                doc={doc}
+                current={!historical}
+                onSaved={(saved) => {
+                  setVersion(saved);
+                  p.onVersion(saved);
+                }}
+              />
+            )}
             {matched && (
               <section className="search-context" aria-label="Search context">
                 <Judgment

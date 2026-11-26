@@ -6,18 +6,17 @@ import threading
 import numpy as np
 import pytest
 
+from symbiknow.embeddings import runtime
 from symbiknow.embeddings.runtime import EmbeddingUnavailable, ModelManager
 
 
 class Runtime:
-    def __init__(self, vision=False):
-        self.model = object()
-        self.vision = vision
+    def __init__(self):
         self.calls = 0
 
-    def encode(self, items, **kwargs):
+    def encode(self, items):
         self.calls += 1
-        return np.full((len(items), 3), 2 if self.vision else 1, dtype=np.float32)
+        return np.full((len(items), 3), 1, dtype=np.float32)
 
     def clear(self):
         pass
@@ -76,36 +75,16 @@ def test_duplicate_inflight_inputs_share_work_but_unrelated_cache_hit_progresses
         owner.unload(force=True)
 
 
-def test_actual_vision_precision_gets_its_own_text_vector_identity():
-    owner = ModelManager(factory=Runtime, timeout=0)
-    try:
-        assert np.all(owner.embed_query("cat") == 1)
-        owner.embed_images([object()])
-        assert owner.loads == 2 and owner.runtime.vision
-        assert np.all(owner.embed_query("cat") == 2)
-        assert np.all(owner.embed_query("cat") == 2)
-        assert owner.runtime.calls == 2  # image plus one text query on vision weights
-        owner.job_boundary()
-        assert owner.query_vectors.bytes > 0
-        owner.conversion_boundary()
-        assert np.all(owner.embed_query("cat") == 2)
-        assert owner.loads == 2
-    finally:
-        owner.unload(force=True)
-
-
 def test_runtime_configuration_changes_invalidate_and_reload(monkeypatch):
     owner = ModelManager(factory=Runtime, timeout=0)
     try:
         owner.embed_query("cat")
         owner.embed_query("cat")
         assert owner.loads == 1
-        monkeypatch.setenv("SYMBIKNOW_EMBEDDING_DIMENSION", "256")
+        # A different Eyes pack (another weights digest) is a new model: reload, never reuse old vectors.
+        monkeypatch.setattr(runtime, "model_id", lambda: "symbiknow-eyes-other")
         owner.embed_query("cat")
         assert owner.loads == 2
-        monkeypatch.setenv("SYMBIKNOW_EMBEDDING_DEVICE", "cpu")
-        owner.embed_query("cat")
-        assert owner.loads == 3
     finally:
         owner.unload(force=True)
 
@@ -160,33 +139,6 @@ def test_cache_eviction_is_count_and_byte_bounded():
         owner.embed_query("a")
         assert owner.runtime.calls == 7
     finally:
-        owner.unload(force=True)
-
-
-def test_queued_text_is_cached_under_actual_precision_after_vision_transition(monkeypatch):
-    owner = ModelManager(factory=Runtime, timeout=0)
-    entered, release = threading.Event(), threading.Event()
-    encode = owner._encode
-
-    def delayed(items, vision=False, **kwargs):
-        if not vision:
-            entered.set()
-            assert release.wait(5)
-        return encode(items, vision=vision, **kwargs)
-
-    monkeypatch.setattr(owner, "_encode", delayed)
-    try:
-        with ThreadPoolExecutor(1) as pool:
-            query = pool.submit(owner.embed_query, "cat")
-            assert entered.wait(3)
-            owner.embed_images([object()])
-            release.set()
-            assert np.all(query.result() == 2)
-        assert len(owner.query_vectors) == 1
-        assert np.all(owner.embed_query("cat") == 2)
-        assert owner.runtime.calls == 2
-    finally:
-        release.set()
         owner.unload(force=True)
 
 

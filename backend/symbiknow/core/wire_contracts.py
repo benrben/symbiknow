@@ -194,6 +194,7 @@ class Doc(IdentityFields):
     links: NotRequired[list[StoredLink]]
     jev: NotRequired[JevDecision]
     fact_changes: NotRequired[FactChangeCounts]
+    description: NotRequired[str]  # images only: what it shows and what it is for (its only searchable text)
 
 
 class OrganizationReset(TypedDict):

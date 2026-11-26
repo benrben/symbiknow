@@ -170,7 +170,6 @@ async function fixture(page: Page) {
     "unchecked",
     "possible",
     "conflict",
-    "visual",
     "outage",
     "context",
     "ocr",
@@ -181,12 +180,12 @@ async function fixture(page: Page) {
       support = ["direct", "partial", "unknown", "ocr"].includes(state);
     return {
       ...d,
-      evidence: [state === "visual" ? { ...e, text: "", basis: "visual" } : e],
+      evidence: [e],
       jev: {
         status:
           state === "outage"
             ? "unavailable"
-            : ["visual", "unchecked"].includes(state)
+            : state === "unchecked"
               ? "not_evaluated"
               : "evaluated",
         label: ["unknown", "context"].includes(state)
@@ -211,12 +210,7 @@ async function fixture(page: Page) {
           state === "possible" ? [e.evidence_id] : [],
         explanation:
           "Fixture decision: supporting facts are separate from coverage; possible conflicts require verification.",
-        basis:
-          state === "visual"
-            ? "visual_match"
-            : state === "ocr"
-              ? ["ocr"]
-              : ["text"],
+        basis: state === "ocr" ? ["ocr"] : ["text"],
       },
     };
   });
@@ -380,7 +374,6 @@ test("all search evidence meanings and presentation changes share one intent", a
     "Not checked",
     "Possible conflict",
     "Conflicts with premise",
-    "Visual match · Not checked",
   ]) {
     await expect(page.locator(".file-table")).toContainText(label);
   }

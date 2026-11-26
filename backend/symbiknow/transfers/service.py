@@ -21,6 +21,29 @@ AUTHORED_SUFFIXES = {".md", ".markdown", ".txt", ".html", ".htm"}
 AUTHORED_MIMES = {"text/markdown", "text/x-markdown", "text/plain", "text/html", "application/xhtml+xml"}
 
 
+NEEDS_DESCRIPTION = ("Image stored but not searchable: Symbiknow searches text only. Add a description of what it "
+                     "shows and what it is for (describe, with document_id and expected_version).")
+
+
+def _is_image(metadata):
+    from symbiknow.ingestion.service import is_image
+
+    return is_image(metadata)
+
+
+def _needs_description(metadata):
+    return _is_image(metadata) and not metadata.get("description")
+
+
+def _image_description(metadata, value):
+    """The cleaned description for an image upload; other files cannot carry one."""
+    description = storage.clean_description(value)
+    if description and not _is_image(metadata):
+        raise ValueError("description is only for images (png, jpg, webp, gif, bmp, tiff); "
+                         "other files are searched by their own text")
+    return description
+
+
 def purge_source(data_dir, document_id):
     staging.purge_source(data_dir, document_id)
 
@@ -60,6 +83,9 @@ class TransferService:
             result["searchable_visual"] = indexed.get("searchable_visual", False)
             if indexed.get("index_error"):
                 result["index_error"] = indexed["index_error"]
+        if head == metadata["version"] and _needs_description(metadata):
+            result["indexing_status"] = "needs_description"
+            result["index_error"] = NEEDS_DESCRIPTION
         return result
 
     def _register_metadata(self, metadata):
@@ -178,6 +204,8 @@ class TransferService:
         metadata["create_only"] = bool(metadata.get("document_id") and not metadata.get("expected_version"))
         if not isinstance(metadata["filename"], str) or not metadata["filename"]:
             raise ValueError("filename is required")
+        if description := _image_description(metadata, item.get("description")):
+            metadata["description"] = description  # absent otherwise, so older chunk receipts still match
         if item.get("offset") is None:
             if background:
                 return self._save(dict(item, request_id=request_id, offset=0, total_size=len(content),
@@ -297,7 +325,7 @@ class TransferService:
         digest = identity["sha256"]
         if part.stat().st_size != identity["total_size"]:
             raise ValueError("Staged upload size changed; retry the upload")
-        metadata = {key: identity.get(key) for key in ("filename", "mime_type", "source", "document_id", "expected_version", "create_only")}
+        metadata = {key: identity.get(key) for key in ("filename", "mime_type", "source", "document_id", "expected_version", "create_only", "description")}
         if storage._digest_path(part) != digest:
             raise ValueError("Whole-file SHA-256 mismatch")
         saved = self.context.originals.commit(part, request_id=request_id, **metadata)
@@ -339,6 +367,27 @@ class TransferService:
             f"No document with document_id {document_id!r}: it was deleted or never uploaded. "
             "Find current IDs with search."
         )
+
+    def describe(self, document_id, expected_version, description, request_id=None) -> dict[str, Any]:
+        """Save a new version of an image with the same bytes and this description (what it shows, what it is for)."""
+        description = storage.clean_description(description)
+        if not description:
+            raise ValueError("description is required: say what the image shows and what it is for")
+        if not isinstance(expected_version, str) or not expected_version:
+            raise ValueError("expected_version is required: the version you last saw")
+        current = self.context.originals.metadata(document_id)
+        if not _is_image(current):
+            raise ValueError("Descriptions are for images; to change this file, upload a new version of it")
+        if current["version"] != expected_version:
+            raise storage.VersionConflict(f"Expected {expected_version}, found {current['version']}")
+        with self.context.originals.verified_file(document_id, current["version"]) as (path, _):
+            saved = storage.save_file(
+                self.context.DATA_DIR, path, current["filename"], mime_type=current.get("mime_type"),
+                source=current.get("source"), document_id=document_id, expected_version=expected_version,
+                request_id=self._request_id(request_id), description=description)
+        self._register_metadata(saved)
+        self.context.schedule(saved["document_id"])
+        return self._status(saved)
 
     def upload(self, files: list[dict], *, background=False) -> dict[str, Any]:
         """Store 1-32 files. Without document_id each item creates a new document; with

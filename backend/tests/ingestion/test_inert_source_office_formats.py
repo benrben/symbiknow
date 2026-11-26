@@ -112,12 +112,12 @@ def test_real_office_conversion_uses_bounded_isolated_worker(suffix):
 
     manager = get_conversion_manager()
     try:
-        units, visual, warnings = extract_units(
+        units, warnings = extract_units(
             {"filename": f"owned.{suffix}", "mime_type": "application/octet-stream"},
             office_bytes(suffix), FixtureEmbedder(), isolated=True,
         )
         assert "Mira" in "\n".join(row["text"] for row in units)
-        assert not visual and not warnings
+        assert not warnings
     finally:
         manager.close()
 

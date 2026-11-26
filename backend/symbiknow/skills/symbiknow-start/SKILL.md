@@ -24,8 +24,9 @@ Call `read_skill` with the skill name. Read `symbiknow-writing` before creating 
 
 All file types can be stored and downloaded. Do not refuse a file because of its type.
 
-- **Searchable text:** TXT, PY, SH, MD, HTML, SVG, CSV, DOCX, XLSX.
-- **Searchable text and visual content:** PDF, PNG, JPG, WebP, GIF, BMP, TIFF.
+- **Searchable text:** TXT, PY, SH, MD, HTML, SVG, CSV, DOCX, XLSX, PDF (scanned pages are read with OCR).
+- **Images, searchable through their description:** PNG, JPG, WebP, GIF, BMP, TIFF. Search reads text only, so
+  upload each image with a `description` of what it shows and what it is for.
 - **Stored only:** PPTX, DOC, XLS and any other type. Search cannot read these.
 
 A file is matched by its extension or MIME type. Scripts are read as text and never run.

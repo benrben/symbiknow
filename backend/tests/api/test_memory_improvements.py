@@ -27,11 +27,7 @@ from tests.search.test_search import FixtureEmbedder
 
 
 class Runtime:
-    def __init__(self, vision=False):
-        self.vision = vision
-        self.model = object()
-
-    def encode(self, items, **kwargs):
+    def encode(self, items):
         return np.ones((len(items), 3), dtype=np.float32)
 
     def clear(self):
@@ -148,16 +144,10 @@ def test_heavy_conversion_releases_cached_embeddings_before_starting_child(monke
     assert events == ["weights_released", "child_started"]
 
 
-def test_vision_replaces_text_and_idle_releases_weights():
+def test_idle_releases_the_runtime():
     manager = embeddings.ModelManager(factory=Runtime, timeout=0.05)
     manager.embed_query("cat")
-    first = manager.runtime
-    manager.embed_images([object()])
-    assert not hasattr(first, "model")
-    assert manager.loads == 2 and manager.runtime.vision
-    manager.job_boundary()
-    assert not manager.stats()["loaded"]
-    manager.embed_query("cat")
+    assert manager.stats()["loaded"]
     deadline = time.monotonic() + 2
     while manager.runtime is not None and time.monotonic() < deadline:
         time.sleep(0.01)
@@ -172,7 +162,7 @@ def test_embedding_failure_does_not_load_second_runtime():
         raise RuntimeError("missing weights")
 
     manager = embeddings.ModelManager(factory=broken, timeout=0)
-    with pytest.raises(embeddings.EmbeddingUnavailable, match="No second fallback"):
+    with pytest.raises(embeddings.EmbeddingUnavailable, match="Eyes text search model failed"):
         manager.embed_query("cat")
     assert calls == [1]
 
@@ -192,15 +182,22 @@ def test_runtime_diagnostics_do_not_load_weights(monkeypatch):
     assert response.json()["model"]["loaded"] is False
 
 
-def test_runtime_migration_requires_matching_manifest(tmp_path, monkeypatch):
-    monkeypatch.setenv("SYMBIKNOW_EMBEDDING_RUNTIME", "torch")
-    embeddings.validate_index(tmp_path)
+def test_model_change_rewrites_the_manifest_and_lists_documents_to_reindex(tmp_path):
+    from symbiknow.search import index as search
+    from tests.search.test_search import FixtureEmbedder
+
+    assert embeddings.validate_index(tmp_path) is True
     record = tmp_path / "index/embedding-runtime.json"
-    value = json.loads(record.read_text())
-    value["dimensions"] = 512
-    record.write_text(json.dumps(value))
-    with pytest.raises(embeddings.EmbeddingUnavailable, match="manifest"):
-        embeddings.validate_index(tmp_path)
+    assert json.loads(record.read_text()) == embeddings.descriptor()
+    assert embeddings.validate_index(tmp_path) is False
+    record.write_text(json.dumps({"model": "google/embeddinggemma-2", "dimensions": 768}))
+    assert embeddings.validate_index(tmp_path) is True  # a model change is a re-index, never an error
+    assert json.loads(record.read_text())["model"] == embeddings.model_id()
+
+    meta = storage.save_file(tmp_path, b"The cat rests.", "cat.txt")
+    ingest.index_document(tmp_path, meta, b"The cat rests.", FixtureEmbedder())
+    assert search.stale_documents(tmp_path, FixtureEmbedder.model_id) == []
+    assert search.stale_documents(tmp_path, embeddings.model_id()) == [meta["document_id"]]
 
 
 def test_version_pinned_stream_is_extracted_once_and_leases_survive_eviction(tmp_path, monkeypatch):
@@ -410,20 +407,6 @@ def test_summary_and_history_are_lazy_and_history_head_is_stable(tmp_path, monke
         tmp_path, first["document_id"], offset=1, limit=1, head=page["head"]
     )
     assert older["versions"][0]["version"] == "v1"
-
-
-def test_multiframe_pixels_are_closed_after_each_iteration():
-    output = BytesIO()
-    frames = [Image.new("RGB", (32, 32), c) for c in ["red", "blue", "green"]]
-    frames[0].save(output, "TIFF", save_all=True, append_images=frames[1:])
-    units = ingest.VisualUnits(output.getvalue(), image=True)
-    iterator = iter(units)
-    previous = next(iterator)["image"]
-    assert next(iterator)["page"] == 2
-    with pytest.raises(ValueError):
-        previous.getpixel((0, 0))
-    iterator.close()
-    assert len(units) == 3
 
 
 def test_byte_cache_limits_and_replacement_accounting():

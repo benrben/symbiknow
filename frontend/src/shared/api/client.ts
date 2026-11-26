@@ -46,6 +46,7 @@ export function indexingLabel(status?: string) {
         unsupported: "Stored · Unsupported format · Download available",
         failed: "Stored · Indexing failed",
         disabled: "Stored · Indexing disabled",
+        needs_description: "Stored · Needs a description to be searchable",
       } as Record<string, string>
     )[status || ""] || "Stored · Search status not reported"
   );
@@ -306,10 +307,27 @@ export type UploadWarning = {
 };
 export type UploadReceipt = Doc & { stored: boolean; warnings?: UploadWarning[]; error?: string };
 
+const IMAGE_SUFFIX = /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i;
+/** Raster images are stored as uploaded and are searchable only through their description (text-only search). */
+export function isImage(filename: string, mime?: string) {
+  if (mime === "image/svg+xml" || /\.svg$/i.test(filename)) return false;
+  return (mime || "").startsWith("image/") || IMAGE_SUFFIX.test(filename);
+}
+export const MAX_DESCRIPTION = 2000;
+/** Saves a new version of an image with the same bytes and this description. */
+export function describeImage(doc: Pick<Doc, "document_id" | "version">, description: string) {
+  return api<UploadReceipt>("describe", {
+    document_id: doc.document_id,
+    expected_version: doc.version,
+    description,
+    request_id: crypto.randomUUID(),
+  });
+}
+
 export async function uploadFile(
   file: File,
   onProgress: (n: number) => void,
-  options: { id?: string; expected?: string; requestId?: string } = {},
+  options: { id?: string; expected?: string; requestId?: string; description?: string } = {},
   limits = { max_file_bytes: 268435456, max_chunk_bytes: 262144 },
 ) {
   if (file.size > limits.max_file_bytes)
@@ -336,6 +354,7 @@ export async function uploadFile(
       request_id,
       document_id: options.id,
       expected_version: options.expected,
+      description: options.description || undefined,
       content_base64: btoa(raw),
       offset,
       total_size: file.size,

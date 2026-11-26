@@ -1,6 +1,6 @@
 """Symbiknow's own small local models ("senses"), shipped in the repo under models/senses (Git LFS).
 
-  eyes     150M text embedder: finds text passages beside EmbeddingGemma (which keeps images)
+  eyes     150M text embedder: the search vectors of every passage (Symbiknow searches text only)
   pointer  150M cross-encoder: re-sorts retrieved passages so the one that answers comes first
   change   68M cross-encoder on (old line, new line): did a detail change, or is it the same fact?
 

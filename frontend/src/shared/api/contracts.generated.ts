@@ -224,6 +224,7 @@ export type Doc = {
   links?: Array<StoredLink>;
   jev?: JevDecision;
   fact_changes?: FactChangeCounts;
+  description?: string;
 };
 
 export type OrganizationReset = {

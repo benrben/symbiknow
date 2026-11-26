@@ -371,8 +371,9 @@ def _warmup_worker():
     try:
         if not stop.is_set():
             get_embedder().embed_query("Search ready")
+            _reembed_stale()
     except Exception:
-        log.exception("Embedding warmup unavailable; originals and lexical search remain available")
+        log.exception("Eyes text search unavailable; originals and keyword search remain available")
     try:
         _wake_senses()
     except Exception:
@@ -381,14 +382,32 @@ def _warmup_worker():
         BACKGROUND_WORK.reset(token)
 
 
+def _reembed_stale():
+    """Queue every document whose stored vectors came from another model (EmbeddingGemma before Eyes, or an older
+    Eyes pack). Search ignores those vectors until each document is indexed again; keyword search keeps working."""
+    from symbiknow.embeddings.runtime import model_id, validate_index
+    from symbiknow.search.index import stale_documents
+
+    context = application()
+    if context.STORAGE_ONLY:
+        return
+    validate_index(DATA_DIR)
+    stale = stale_documents(DATA_DIR, model_id())
+    for document_id in stale:
+        if stop.is_set():
+            return
+        context.schedule(document_id)
+    if stale:
+        log.info("Re-indexing %d documents with Eyes: their vectors came from another model", len(stale))
+
+
 def _wake_senses():
     """Load the shipped senses once and give existing documents a baseline for their next change list."""
     from symbiknow import senses
     from symbiknow.senses.changes import seed_from_index
 
     for name, call in (("pointer", lambda: senses.pointer_scores("ready", [("ready.md", "Search ready")])),
-                       ("change", lambda: senses.change_scores([("Search ready", "Search ready")])),
-                       ("eyes", lambda: senses.embed_query("Search ready"))):
+                       ("change", lambda: senses.change_scores([("Search ready", "Search ready")]))):
         if stop.is_set():
             return
         if senses.available(name):
@@ -526,6 +545,12 @@ class UploadItem(TypedDict, total=False):
         str | None, Field(description="Chunked upload: lowercase whole-file SHA-256.")
     ]
     final: Annotated[bool | None, Field(description="Chunked upload: true on the last chunk.")]
+    description: Annotated[
+        str | None,
+        Field(description="Required for images (png, jpg, webp, gif, bmp, tiff): what it shows and what it is for, "
+              "at most 2000 characters. Symbiknow searches text only, so an image without one is stored but not "
+              "searchable until described. Not allowed for other files."),
+    ]
 
 
 class FolderUploadItem(TypedDict, total=False):
@@ -557,6 +582,12 @@ class FolderUploadItem(TypedDict, total=False):
     total_size: Annotated[int | None, Field(description="Whole-file size for chunked uploads.")]
     sha256: Annotated[str | None, Field(description="Lowercase whole-file SHA-256 for chunks.")]
     final: Annotated[bool | None, Field(description="True on the last chunk.")]
+    description: Annotated[
+        str | None,
+        Field(description="Required for images (png, jpg, webp, gif, bmp, tiff): what it shows and what it is for, "
+              "at most 2000 characters. Symbiknow searches text only, so an image without one is stored but not "
+              "searchable until described. Not allowed for other files."),
+    ]
 
 
 def upload_folder(
@@ -716,6 +747,23 @@ def submit_upload(files: list[UploadItem]) -> dict[str, Any]:
 def download(files: list[DownloadItem]) -> dict[str, Any]:
     """Read original byte ranges with pinned versions and integrity metadata."""
     return application().transfers.download(files)
+
+
+@mcp.tool(structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
+def describe(
+    document_id: Annotated[str, Field(description="Exact document ID of the image.")],
+    expected_version: Annotated[str, Field(description="Current version last read, e.g. v1.")],
+    description: Annotated[str, Field(description="What the image shows and what it is for, at most 2000 characters.")],
+    request_id: Annotated[str | None, Field(description="UUID for this change; reuse it on retries.")] = None,
+) -> dict[str, Any]:
+    """Describe an image so it becomes searchable (Symbiknow searches text only). Saves a new version with the
+    same bytes and this description; images uploaded without one show indexing_status needs_description."""
+    try:
+        return application().transfers.describe(document_id, expected_version, description, request_id)
+    except (ValueError, FileNotFoundError) as exc:
+        raise ToolError(str(exc)) from exc
 
 
 @mcp.tool(structured_output=True, annotations=ToolAnnotations(

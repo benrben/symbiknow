@@ -56,7 +56,7 @@ def test_shared_http_clients_browser_and_one_worker(tmp_path, monkeypatch):
             assert all(
                 {t.name for t in result.tools}
                 == {"upload", "download", "search", "ask", "resolve_jev_decision",
-                    "upload_folder", "download_folder", "remove_file", "get_job",
+                    "upload_folder", "download_folder", "remove_file", "describe", "get_job",
                     "list_documents", "get_taxonomy", "list_jev_decisions",
                     "get_organization_history", "list_jobs", "list_skills", "read_skill"}
                 for result in tool_lists

@@ -13,8 +13,8 @@ All file types are allowed. Pick the one that suits the content.
 |---|---|---|
 | Notes, guides, decisions | Markdown | The reader hides images and does not make links clickable; Mermaid shows as code |
 | Finished reports with layout | PDF | Up to 1,000 pages are extracted; very large PDFs may not preview |
-| Diagrams, screenshots, charts | PNG, JPG, WebP | Write the facts as text too |
-| Vector diagrams | SVG | Text only, with no visual search; keep labels as real text |
+| Diagrams, screenshots, charts | PNG, JPG, WebP | Searchable only through the `description` you upload with it |
+| Vector diagrams | SVG | Searched by its text; keep labels as real text |
 | Web pages and rich reports | HTML | The reader strips scripts, styles, links and images; the original keeps them |
 | Tables and data | CSV, XLSX | Formulas use saved values; charts are not searched |
 | Word documents | DOCX | Charts are not searched |
@@ -68,15 +68,14 @@ Keep one current file per topic. Update it instead of adding `v2` files; old ver
 
 - Use a picture when it explains faster than words: flows, structures and trends.
 - Show one idea per picture, with about 5–9 boxes.
-- Make labels clear and large so OCR can read them.
 - Give charts a title that states the finding, with labeled axes, units and a date.
 - Save pictures as separate PNG or SVG files, or use a PDF to keep text and pictures together.
 - Refer to a picture by its name and `document_id`.
-- Add a short description that says what the picture is.
-- Add a long description that gives its scales, values, relationships and trends. State the main finding in one sentence, such as "Refunds peaked in February at 18."
+- Upload each image with a `description`: what it shows and what it is for, with its main finding, such as "Refunds peaked in February at 18." Search reads text only, so this is how the image is found.
+- Put longer details (scales, values, relationships and trends) in a text file next to it.
 - Save chart data as CSV or text.
 
-OCR reads labels, not meaning, and Jev checks text. A fact that exists only in a picture cannot be a checked answer.
+Search reads text only and Jev checks text. A fact that exists only in a picture's pixels cannot be found or checked.
 
 ## Before upload
 

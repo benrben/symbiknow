@@ -42,56 +42,6 @@ select {
 .topbar .import-button {
   margin-left: 0;
 }
-.jev-quick-toggle {
-  flex-shrink: 0;
-  height: 38px;
-  padding: 0 var(--space-sm);
-  gap: var(--space-xs);
-  border-radius: var(--radius-pill);
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
-  white-space: nowrap;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-.jev-quick-toggle[data-state="checked"] {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--selection);
-}
-.jev-quick-state {
-  min-width: 18px;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-.jev-quick-track {
-  display: flex;
-  align-items: center;
-  width: 26px;
-  height: 16px;
-  border-radius: var(--radius-pill);
-  background: var(--text-secondary);
-}
-.jev-quick-toggle[data-state="checked"] .jev-quick-track {
-  background: var(--accent);
-}
-.jev-quick-thumb {
-  width: 12px;
-  height: 12px;
-  margin-left: var(--space-3xs);
-  border-radius: 50%;
-  background: var(--surface);
-  transition: transform 140ms ease;
-}
-.jev-quick-thumb[data-state="checked"] {
-  transform: translateX(10px);
-  background: var(--accent-foreground);
-}
-@media (max-width: 480px) {
-  .jev-quick-label { display: none; }
-}
-@media (pointer: coarse) {
-  .jev-quick-toggle { min-height: 44px; }
-}
 .filter-count {
   border-radius: var(--radius-sm);
   color: var(--accent);
@@ -392,16 +342,6 @@ button.text-action:hover {
   align-self: flex-end;
   margin: var(--space-sm) var(--space-lg) 0;
 }
-.jev-progress {
-  margin: var(--space-md) var(--space-lg) 0;
-  border-radius: var(--radius-control);
-}
-.jev-progress.needs-attention {
-  border-color: var(--warning);
-}
-.jev-progress.needs-attention .jev-progress-heading > svg {
-  color: var(--warning);
-}
 .search-options-dialog {
   width: min(460px, calc(100% - 32px));
   max-height: calc(100dvh - 48px);
@@ -493,14 +433,6 @@ button.text-action:hover {
 }
 .advanced-search > summary::-webkit-details-marker {
   display: none;
-}
-.advanced-search .jev-control {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  white-space: normal;
-  gap: var(--space-md);
-  margin-top: var(--space-md);
 }
 .search-options-footer {
   display: flex;

@@ -84,14 +84,14 @@ export default function SearchBar(p: {
           ) : (
             <kbd>⌘ K</kbd>
           )}
-          <button className="search-submit" type="submit" aria-label={p.evaluate ? "Ask Jev" : "Run search"}>↵</button>
+          <button className="search-submit" type="submit" aria-label={p.evaluate ? "Ask" : "Run search"}>↵</button>
         </form>
         {!p.evaluate ? <select className="search-method-select" aria-label="Search mode" title="Search mode" value={searchStyle} onChange={e => {
           const next = e.target.value as SearchStyle;
           setSearchStyle(next);
           p.onMode(next === "semantic" ? "semantic" : "grep");
         }}><option value="semantic">Semantic</option><option value="exact">Exact text</option><option value="grep">Advanced grep</option></select>
-          : <span className="ask-method" role="status" title="Ask always uses semantic retrieval plus evidence checking. Selected passages are sent to the configured hosted judge. Switch to Search to change the mode.">Semantic + checking</span>}
+          : <span className="ask-method" role="status" title="Ask finds the best passages by meaning and checks them on this computer. Nothing is sent anywhere. Switch to Search to change the mode.">Semantic + local check</span>}
         {!p.evaluate && searchStyle === "exact" && <div className="exact-search-options" role="group" aria-label="Exact text options">
           <label><input type="checkbox" checked={matchCase} onChange={e => setMatchCase(e.target.checked)} /> Match case</label>
           <label><input type="checkbox" checked={wholeWord} onChange={e => setWholeWord(e.target.checked)} /> Whole word</label>
@@ -187,7 +187,7 @@ export default function SearchBar(p: {
               <p className="field-help">
                 Topics describe subjects across folders. A folder is placement, not project ownership.
               </p>
-              <p className="field-help">Search finds passages by meaning, exact text, or advanced grep. Ask uses semantic search and sends selected passages to the configured hosted judge for answer checking.</p>
+              <p className="field-help">Search finds passages by meaning, exact text, or advanced grep. Ask finds passages by meaning and checks on this computer whether one of them answers your question.</p>
               <div className="search-options-footer">
                 <button
                   onClick={() => {
@@ -212,7 +212,7 @@ export default function SearchBar(p: {
         {p.actions}
       </header>
       {(p.evaluate || searchStyle === "grep") && <div className="tool-explanation" role="note"><span>{p.evaluate
-        ? "Ask checks up to 3 files by meaning. Selected passages are sent to the configured hosted judge."
+        ? "Ask reads the best matching files on this computer and shows the passage that answers your question, if there is one."
         : 'Advanced grep searches extracted text in the current scope. Example: grep -in "cache" · Supports -i, -F, -E, -w, -x, -v, -n and -e. No file paths or shell operators.'}</span></div>}
       {(p.folder !== undefined || p.group) && (
         <div className="scope-chips" aria-label="Current search scope">

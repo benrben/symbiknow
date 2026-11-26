@@ -1,0 +1,27 @@
+/* Notes on lines. Ink on the page, teal only for the open count; the check form is plain fields and one primary action. */
+.notes { margin-bottom: var(--space-sm); padding-bottom: var(--space-sm); border-bottom: 1px solid var(--border); }
+.notes h3 { display: flex; align-items: center; gap: var(--space-xs); margin: 0 0 var(--space-2xs); }
+.notes-count { display: inline-flex; padding: var(--space-4xs) var(--space-xs); border-radius: var(--radius-pill); background: var(--selection); color: var(--accent); font-size: var(--text-sm); font-weight: 600; line-height: 16px; }
+.note-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.note { padding: var(--space-xs) 0; border-top: 1px solid var(--border); }
+.note-message { margin: 0 0 var(--space-xs); font-size: var(--text-ui); }
+.note-line { margin: 0 0 var(--space-xs); padding: 0 0 0 var(--space-sm); border-left: 3px solid var(--border-strong); font-size: var(--text-ui); white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-line small { display: block; color: var(--text-secondary); font-size: var(--text-sm); }
+.note-proof { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-sm); margin: 0 0 var(--space-xs); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.note-proof del { color: var(--text-secondary); }
+.note-proof ins { text-decoration: none; font-weight: 600; }
+.note-author { display: block; margin-bottom: var(--space-xs); color: var(--text-secondary); }
+.note-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.note-check { display: flex; flex-direction: column; gap: var(--space-2xs); max-width: 640px; }
+.note-check label { font-size: var(--text-sm); color: var(--text-secondary); }
+.note-check textarea { font: inherit; resize: vertical; }
+.note-closed .note-message { color: var(--text-secondary); }
+.notes-dialog { width: min(720px, calc(100% - 32px)); }
+.note-group { margin-top: var(--space-md); }
+.note-group h3 { margin: 0 0 var(--space-2xs); font-size: var(--text-ui); font-weight: 600; overflow-wrap: anywhere; }
+.note-group ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-strong); }
+.note-group li { border-bottom: 1px solid var(--border); }
+.note-open { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-4xs); width: 100%; height: auto; padding: var(--space-xs) 0; text-align: left; white-space: normal; background: none; border: 0; font-size: var(--text-ui); }
+.note-open small { color: var(--text-secondary); font-size: var(--text-sm); }
+.note-open:hover span { color: var(--accent); }
+@media (pointer: coarse) { .note-open, .notes-trigger { min-height: 44px; } }

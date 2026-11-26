@@ -4,7 +4,6 @@ import type { ToolState } from "./core/state";
 import {
   DocumentCard,
   ReadCard,
-  JevCard,
   SearchCard,
   type OpenDocument,
 } from "./cards/ToolCards";
@@ -15,8 +14,10 @@ export const toolLabels: Record<string, string> = {
   read_document: "Read document text",
   download: "Read original bytes",
   download_folder: "Read folder",
-  list_jev_decisions: "Review Jev suggestions",
-  get_freshness_scan: "Check freshness review",
+  notes: "Read notes on lines",
+  imagine: "Find lines an edit would affect",
+  changed_since: "Read what changed",
+  focus: "Find related files and notes",
   get_ui_context: "Read current view",
   await_approval: "Read approval receipt",
   open_document: "Open document",
@@ -35,10 +36,6 @@ export const toolLabels: Record<string, string> = {
   move_documents: "Move documents",
   rename_folder: "Rename folder",
   move_folder: "Move folder",
-  resolve_jev_decision: "Resolve Jev suggestion",
-  scan_freshness: "Review freshness",
-  cancel_freshness_scan: "Cancel freshness review",
-  review_freshness_finding: "Review finding",
 };
 export const toolRegistry: ToolRegistry<ComponentType<CardProps>> = {
   search: { kind: "server", card: SearchCard },
@@ -46,8 +43,10 @@ export const toolRegistry: ToolRegistry<ComponentType<CardProps>> = {
   read_document: { kind: "server", card: ReadCard },
   download: { kind: "server" },
   download_folder: { kind: "server" },
-  list_jev_decisions: { kind: "server", card: JevCard },
-  get_freshness_scan: { kind: "server" },
+  notes: { kind: "server" },
+  imagine: { kind: "server" },
+  changed_since: { kind: "server" },
+  focus: { kind: "server" },
   get_ui_context: { kind: "server" },
   await_approval: { kind: "server" },
   open_document: { kind: "browser", card: DocumentCard },
@@ -66,8 +65,4 @@ export const toolRegistry: ToolRegistry<ComponentType<CardProps>> = {
   move_documents: { kind: "approval" },
   rename_folder: { kind: "approval" },
   move_folder: { kind: "approval" },
-  resolve_jev_decision: { kind: "approval" },
-  scan_freshness: { kind: "approval" },
-  cancel_freshness_scan: { kind: "approval" },
-  review_freshness_finding: { kind: "approval" },
 };

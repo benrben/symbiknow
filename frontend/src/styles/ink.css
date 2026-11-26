@@ -92,7 +92,7 @@ input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea {
 @media (max-width: 760px) {
   .file-hint-pointer { display: none; }
   .connected-app .heading-tools .library-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-xs); width: 100%; }
-  .connected-app .library-actions > *, .connected-app .library-actions > .freshness-trigger, .connected-app .library-actions > .workspace-map-toggle { flex: none; width: auto; min-width: 0; grid-column: auto; }
+  .connected-app .library-actions > *, .connected-app .library-actions > .workspace-map-toggle { flex: none; width: auto; min-width: 0; grid-column: auto; }
   .file-table .actions-cell { display: block; text-align: left; }
 }
 
@@ -109,10 +109,9 @@ input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea {
 .grid-file .file-description > .file-readiness:not([data-state="ready"]) { display: flex; gap: var(--space-2xs); }
 
 /* Teal means ready or selected; at rest, links and quiet actions are ink, underlined, and only hover turns them teal. */
-.link-button, button.text-action, .card-preview-action, .frame-more, .map-cluster footer button, .more-connections, .open-file, .inspector-heading .reader-expand, .back-to-overview, .map-back-links, .jev-presence, .jev-quiet svg { color: var(--text); }
+.link-button, button.text-action, .card-preview-action, .frame-more, .map-cluster footer button, .more-connections, .open-file, .inspector-heading .reader-expand, .back-to-overview, .map-back-links { color: var(--text); }
 .link-button, button.text-action, .card-preview-action, .frame-more, .map-cluster footer button, .more-connections { font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
-.link-button:hover, button.text-action:hover, .card-preview-action:hover, .frame-more:hover, .map-cluster footer button:hover, .more-connections:hover, .open-file:hover, .inspector-heading .reader-expand:hover, .back-to-overview:hover, .jev-presence:hover { color: var(--accent); }
-.jev-presence.has-decisions { color: var(--accent); }
+.link-button:hover, button.text-action:hover, .card-preview-action:hover, .frame-more:hover, .map-cluster footer button:hover, .more-connections:hover, .open-file:hover, .inspector-heading .reader-expand:hover, .back-to-overview:hover { color: var(--accent); }
 
 /* Data reads at twelve, names at weight, every toolbar control at one size. */
 .connected-app .file-table.file-list td { font-size: var(--text-sm); }

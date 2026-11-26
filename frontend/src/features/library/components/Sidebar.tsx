@@ -27,7 +27,6 @@ export default function Sidebar(p: {
   libraryId?: string;
   total: number;
   status: string;
-  busy: boolean;
   onChoose: (folder?: string, recent?: boolean) => void;
   onDelete: (folder: string, count: number) => void;
   onEdit: (action: "rename-folder" | "move-folder", folder: string) => void;
@@ -285,13 +284,11 @@ export default function Sidebar(p: {
                       }}
                     >
                       <Menu.Item
-                        disabled={p.busy}
                         onSelect={() => p.onEdit("rename-folder", f)}
                       >
                         <Pencil size={14} aria-hidden="true" /> Rename…
                       </Menu.Item>
                       <Menu.Item
-                        disabled={p.busy}
                         onSelect={() => p.onEdit("move-folder", f)}
                       >
                         <FolderInput size={14} aria-hidden="true" /> Move to…
@@ -299,7 +296,6 @@ export default function Sidebar(p: {
                       <Menu.Separator className="menu-separator" />
                       <Menu.Item
                         className="menu-danger"
-                        disabled={p.busy}
                         onSelect={() => p.onDelete(f, counts[f])}
                       >
                         <Trash2 size={14} aria-hidden="true" /> Remove folder…

@@ -1,9 +1,9 @@
 import type { JobResponse } from "./contracts.generated";
 import { useSyncExternalStore } from "react";
-import type { Doc, Evidence, Link, Library, CardPreview } from "./contracts.generated.ts";
+import type { Doc, Evidence, Link, Library, CardPreview, LineNote, NotesPage } from "./contracts.generated.ts";
 export type {
-  OrganizationDecision, JevDecisionQueue, DocumentReference, EvidenceReference, ProcessingDescriptor, RevisionToken,
-  Evidence, SearchAnswer, Link, Doc, Library, Detail, Rebuild, CardPreview,
+  DocumentReference, EvidenceReference, ProcessingDescriptor, RevisionToken,
+  Evidence, SearchAnswer, AnswerCheck, LineNote, NotesPage, Link, Doc, Library, Detail, CardPreview,
   SearchResponse, VersionsPage, LinkEvidence, FactChange, FactChangeCounts, FactChanges,
   InventoryDocument, InventoryPage, TaxonomyFacet, TaxonomyPage, OrganizationHistoryPage,
 } from "./contracts.generated.ts";
@@ -176,7 +176,7 @@ export async function api<T>(
   const post = args !== undefined;
   const read = !post || ["search", "ask", "statuses"].includes(operation);
   const files = (args as { files?: { final?: boolean; total_size?: number }[] } | undefined)?.files;
-  const mayPublish = post && !["search", "statuses", "bulk-download", "rebuild", "agent-models", "agent-sessions"].includes(operation)
+  const mayPublish = post && !["search", "statuses", "bulk-download", "agent-models", "agent-sessions"].includes(operation)
     && (operation !== "upload" || !!files?.some((file) => file.total_size === undefined || file.final === true));
   if (mayPublish) invalidateResponses();
   const key = JSON.stringify([readRevision, action, canonicalRequest(args)]);
@@ -322,6 +322,18 @@ export function describeImage(doc: Pick<Doc, "document_id" | "version">, descrip
     description,
     request_id: crypto.randomUUID(),
   });
+}
+
+export type NoteStatus = "open" | "applied" | "rejected" | "orphan" | "all";
+/** Notes on lines for one file, or for the whole library when no id is given. */
+export function fetchNotes(id: string | undefined, status: NoteStatus = "open", signal?: AbortSignal) {
+  const params = new URLSearchParams({ status, limit: "200" });
+  if (id) params.set("id", id);
+  return api<NotesPage>("notes?" + params, undefined, signal);
+}
+/** Records a person's check of one note. The reason is required. */
+export function checkNote(noteId: string, outcome: "applied" | "rejected", reason: string) {
+  return api<LineNote>("check-note", { note_id: noteId, outcome, reason });
 }
 
 export async function uploadFile(

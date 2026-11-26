@@ -49,7 +49,7 @@ test("version history lists the facts that changed since the previous version", 
       organization_revision: library.organization_revision,
       processing: false,
     } });
-    if (action === "jev-decisions") return route.fulfill({ json: { decisions: [], has_more: false } });
+    if (action === "notes") return route.fulfill({ json: { notes: [], count: 0 } });
     if (action === "document") return route.fulfill({ json: {
       document: current,
       current_version: "v2",

@@ -143,13 +143,8 @@ async function readerFixture(
             processing: false,
           },
         });
-      if (action === "rebuild") return route.fulfill({ json: null });
-      if (action === "jev-decisions")
-        return route.fulfill({ json: { decisions: [], has_more: false } });
-      if (action === "freshness")
-        return route.fulfill({
-          json: { scan: null, findings: [], recent_scans: [] },
-        });
+      if (action === "notes")
+        return route.fulfill({ json: { notes: [], count: 0 } });
       return route.fulfill({ json: {} });
     },
   );

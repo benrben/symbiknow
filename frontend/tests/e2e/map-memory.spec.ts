@@ -35,7 +35,7 @@ test("100-document map pan and zoom measurement", async ({ page }) => {
       json: {
         matches: docs,
         status: "ok",
-        evaluation: { status: "not_evaluated" },
+        answer: { status: "not_requested" },
       },
     }),
   );

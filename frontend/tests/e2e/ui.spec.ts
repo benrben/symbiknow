@@ -50,33 +50,6 @@ test("reference screens, canvas links, history, keyboard and responsive layouts"
   await expect(page.getByText("Source passage", { exact: true })).toBeVisible();
   await expect(page.getByText("Target passage", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Document", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Library actions", exact: true })
-    .click();
-  await page
-    .getByRole("menuitem", {
-      name: "Reset organization…",
-      exact: true,
-    })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "Cancel", exact: true }),
-  ).toBeFocused();
-  await expect(page.getByLabel("Reset scope")).toHaveValue("*");
-  await page.screenshot({
-    path: path.join(screenshots, "03-reset-confirmation-1440.png"),
-  });
-  await page
-    .getByRole("checkbox", { name: "Folders & groups", exact: true })
-    .uncheck();
-  await page
-    .getByRole("checkbox", { name: "Document links", exact: true })
-    .uncheck();
-  await expect(
-    page.getByRole("button", { name: "Reset & rebuild", exact: true }),
-  ).toBeDisabled();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Meta+k");
   await expect(
     page.getByRole("textbox", { name: "Search your knowledge" }),
@@ -95,7 +68,7 @@ test("reference screens, canvas links, history, keyboard and responsive layouts"
   await expectAnswerChecking(page, false);
   await setAnswerChecking(page);
   await expect(
-    page.getByText("Supports answer", { exact: true }).first(),
+    page.getByText("Answers the question", { exact: true }).first(),
   ).toBeVisible();
   await page
     .locator(".results-list .file-row")
@@ -124,7 +97,7 @@ test("reference screens, canvas links, history, keyboard and responsive layouts"
     path: path.join(screenshots, "02-search-evidence-1280.png"),
   });
   await setAnswerChecking(page);
-  await expect(page.getByText("Supports answer", { exact: true })).toHaveCount(
+  await expect(page.getByText("Answers the question", { exact: true })).toHaveCount(
     0,
   );
   for (const mode of ["Semantic", "Exact", "Grep"]) {
@@ -265,7 +238,7 @@ test("obsolete search responses cannot replace current results", async ({
               mime_type: "text/plain",
             },
           ],
-          evaluation: { status: "not_requested" },
+          answer: { status: "not_requested" },
         },
       });
     } else await route.continue();
@@ -315,7 +288,7 @@ test("HTML preview is sandboxed and cannot execute scripts or fetch remote asset
   ).toBeVisible();
 });
 
-test("search failure can retry the same query; Jev outage keeps retrieval usable", async ({
+test("search failure can retry the same query; unavailable answer checking keeps retrieval usable", async ({
   page,
 }) => {
   await page.goto("/");
@@ -353,70 +326,21 @@ test("search failure can retry the same query; Jev outage keeps retrieval usable
         await page.request.get(`/api/job?id=${encodeURIComponent(body.job_id)}`)
       ).json();
     }
-    body.evaluation = { status: "unavailable" };
-    body.answer = {
-      status: "unavailable",
-      candidate_count: body.matches.length,
-      evaluated_count: 0,
-    };
+    body.answer = { status: "unavailable", reason: "Answer checking is switched off" };
     body.matches = body.matches.map((d: Record<string, unknown>) => {
-      delete d.jev;
+      delete d.answer_check;
       return d;
     });
     await route.fulfill({ json: body });
   });
   await setAnswerChecking(page);
   await expect(
-    page.getByText(
-      "Answer checking is unavailable. Retry, or switch to Search to browse related files.",
-    ),
-  ).toBeVisible();
+    page.getByRole("region", { name: "Answer", exact: true }),
+  ).toContainText("Answer checking unavailable");
   await expect(page.locator(".results-list .file-row").first()).toBeVisible();
-  await expect(page.getByText("Supports answer", { exact: true })).toHaveCount(
+  await expect(page.getByText("Answers the question", { exact: true })).toHaveCount(
     0,
   );
-});
-
-test("selective reset uses actual folder count and leaves unchecked grouping intact", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Library actions" }).click();
-  await page.getByRole("menuitem", { name: "Reset organization…" }).click();
-  await page.getByLabel("Reset scope").selectOption("Engineering");
-  await expect(page.getByLabel("Reset scope")).toContainText(
-    "Engineering · 3 files",
-  );
-  await page
-    .getByRole("checkbox", { name: "Folders & groups", exact: true })
-    .uncheck();
-  const responsePromise = page.waitForResponse(
-    (r) => r.url().endsWith("/api/rebuild") && r.request().method() === "POST",
-  );
-  await page
-    .getByRole("button", { name: "Reset & rebuild", exact: true })
-    .click();
-  const response = await responsePromise;
-  expect(response.request().postDataJSON()).toEqual({
-    folder: "Engineering",
-    grouping: false,
-    links: true,
-  });
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(
-    page.getByRole("region", { name: "Jev activity" }),
-  ).toContainText("Rebuilding organization");
-  await expect
-    .poll(
-      async () => {
-        const r = await page.request.get("/api/rebuild");
-        return (await r.json()).status;
-      },
-      { timeout: 20000 },
-    )
-    .toMatch(/completed|partial_failure/);
-  const library = await (await page.request.get("/api/library")).json();
-  expect(library.folders.Engineering).toBe(3);
 });
 
 test("dev proxy preserves same-origin uploads and rejects foreign origins", async ({
@@ -586,7 +510,7 @@ test("delete options confirm, cancel, preserve folder documents and purge all do
   }
 });
 
-test("query, verdicts and selection survive Files and Map switches", async ({
+test("query, answer marks and selection survive Files and Map switches", async ({
   page,
 }) => {
   await page.goto("/");
@@ -602,7 +526,7 @@ test("query, verdicts and selection survive Files and Map switches", async ({
   await page.locator(".results-list .file-select").first().press("Enter");
   const selected = await page.locator(".inspector-heading h2").textContent();
   const verdicts = await page
-    .locator(".results-list .judgment")
+    .locator(".results-list .answer-mark")
     .allTextContents();
   await chooseView(page, "Canvas");
   await expect(page.getByLabel("Folder canvas")).toBeVisible();
@@ -619,7 +543,7 @@ test("query, verdicts and selection survive Files and Map switches", async ({
       .allTextContents(),
   ).toEqual(names);
   expect(
-    await page.locator(".results-list .judgment").allTextContents(),
+    await page.locator(".results-list .answer-mark").allTextContents(),
   ).toEqual(verdicts);
   await expect(page.locator(".inspector-heading h2")).toHaveText(selected!);
   await expect(page.getByLabel("Search your knowledge")).toHaveValue(
@@ -817,7 +741,7 @@ test("scoped counts, representative cards, matched snippets and symmetric edge f
     route.fulfill({
       json: {
         status: "completed",
-        evaluation: { status: "evaluated" },
+        answer: { status: "not_requested" },
         matches: [
           {
             ...docs[0],
@@ -836,11 +760,7 @@ test("scoped counts, representative cards, matched snippets and symmetric edge f
               },
             ],
             excerpt: "Refund requests are accepted within fourteen days.",
-            jev: {
-              status: "evaluated",
-              label: "direct",
-              supporting_chunk_ids: ["card-a:v1:t1"],
-            },
+            answer_check: { status: "answers", score: 5, evidence_id: "card-a:v1:t1" },
           },
         ],
       },

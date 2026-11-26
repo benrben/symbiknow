@@ -971,10 +971,7 @@ test("read receipts show text coverage and answer checking does not claim the li
     id: "ask",
     result: {
       matches: [],
-      answer: {
-        status: "no_answer_in_evaluated_candidates",
-        evaluated_count: 3,
-      },
+      answer: { status: "not_found", score: 0.8 },
     },
   });
   agent.emit("run_finished", { status: "completed" });
@@ -982,7 +979,7 @@ test("read receipts show text coverage and answer checking does not claim the li
     "12000 characters read · More text available",
   );
   await expect(page.locator(".assistant-tool").last()).toContainText(
-    "No verified answer in the checked passages.",
+    "Not found in your files.",
   );
   await expect(page.locator(".assistant-tool").last()).not.toContainText(
     "No matching documents.",

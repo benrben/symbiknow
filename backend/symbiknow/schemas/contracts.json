@@ -404,6 +404,12 @@
         },
         "reason": {
           "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "mime_type": {
+          "type": "string"
         }
       },
       "required": [

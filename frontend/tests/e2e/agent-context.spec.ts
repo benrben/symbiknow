@@ -433,22 +433,32 @@ test("agent evidence navigation keeps exact file/version/evidence IDs and report
   await page.getByRole("button", { name: "Send", exact: true }).click();
   agent.emit("tool_call_started", {
     id: "citation",
-    name: "list_jev_decisions",
+    name: "ask",
     kind: "server",
   });
   agent.emit("tool_call_result", {
     id: "citation",
     result: {
-      decisions: [
+      matches: [
         {
-          id: "decision",
           document_id: "quality-0",
           version: "v2",
           filename: "Guide.md",
-          evidence_ids: ["quality-0:v2:t0"],
           excerpt: "Original source evidence",
+          answer_check: {
+            status: "answers",
+            score: 5,
+            evidence_id: "quality-0:v2:t0",
+          },
         },
       ],
+      answer: {
+        status: "answered",
+        document_id: "quality-0",
+        version: "v2",
+        evidence_id: "quality-0:v2:t0",
+        score: 5,
+      },
     },
   });
   agent.emit("run_finished", { status: "completed" });

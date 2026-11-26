@@ -27,7 +27,7 @@ test("UI-01/02: search headers reverse their own order and retain saved dates", 
     route.fulfill({
       json: {
         matches: hits,
-        evaluation: { status: "not_requested" },
+        answer: { status: "not_requested" },
         answer: { status: "not_requested" },
       },
     }),

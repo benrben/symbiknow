@@ -46,7 +46,7 @@ async function installBase(page: import("@playwright/test").Page) {
       organization_revision: library.organization_revision,
       processing: false,
     } });
-    if (action === "jev-decisions") return route.fulfill({ json: { decisions: [], has_more: false } });
+    if (action === "notes") return route.fulfill({ json: { notes: [], count: 0 } });
     return route.fulfill({ status: 404, json: { error: `Unexpected fixture request: ${action}` } });
   });
 }
@@ -62,7 +62,7 @@ test("search counts stay scoped and Show all keeps folder and topic", async ({ p
   });
   await page.route("**/api/search", async (route) => {
     searchRequests.push(route.request().postDataJSON() as Record<string, unknown>);
-    return route.fulfill({ json: { matches: [], evaluation: { status: "not_requested" } } });
+    return route.fulfill({ json: { matches: [], answer: { status: "not_requested" } } });
   });
 
   await page.goto("/");

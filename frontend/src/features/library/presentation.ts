@@ -57,27 +57,6 @@ export function browseExcerpt(evidence: Evidence[]) {
   );
 }
 
-export function reviewMetrics(job: {
-  completed: number;
-  failed: number;
-  skipped: number;
-  grouping: boolean;
-  grouped?: number | null;
-  unfiled?: number | null;
-  links_added?: number | null;
-}) {
-  const parts = [`${job.completed} reviewed`];
-  const known = (n: unknown): n is number =>
-    typeof n === "number" && Number.isFinite(n);
-  if (job.grouping && known(job.grouped)) parts.push(`${job.grouped} grouped`);
-  if (known(job.unfiled) && job.unfiled > 0)
-    parts.push(`${job.unfiled} need a folder`);
-  if (known(job.links_added)) parts.push(`${job.links_added} links added`);
-  if (job.skipped > 0) parts.push(`${job.skipped} skipped`);
-  if (job.failed > 0) parts.push(`${job.failed} failed`);
-  return parts.join(" · ");
-}
-
 /** Omit a repeated project prefix in UI titles when the folder already supplies it. */
 export function contextualTitle(filename: string, folder?: string) {
   const name = filename.replace(/\.[^.]+$/, "");

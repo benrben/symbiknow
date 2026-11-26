@@ -9,7 +9,7 @@
 /* Hallmark · dismissed 28a · a lazy preview image sits in a Cards view row, never the first paint of the file table */
 /* Hallmark · dismissed 49 · these are sentence links and buttons in panels, none wrapped at the widths rendered */
 /* Hallmark · answered F7 · one control and panel recipe across many selectors is what a dense app shell wants */
-/* Hallmark · answered F24 · the Jev decision panel floats over the page, so its edge and shadow are both earned */
+/* Hallmark · answered F24 · a floating panel earns its edge and shadow */
 @import "./tokens.css";
 * {
   box-sizing: border-box;
@@ -357,13 +357,6 @@ h4 {
   flex-shrink: 0;
   height: 30px;
 }
-.jev-control {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font: 500 12px/16px var(--font-ui);
-  flex-shrink: 0;
-}
 .switch {
   border: 0;
   border-radius: var(--radius-card);
@@ -631,7 +624,7 @@ main {
   background: var(--surface);
   padding: 0 var(--space-3xs);
 }
-.judgment {
+.answer-mark {
   display: flex;
   align-items: center;
   gap: var(--space-2xs);
@@ -640,22 +633,22 @@ main {
   margin: 0;
   min-width: 0;
 }
-.file-table .judgment {
+.file-table .answer-mark {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.file-table .judgment svg {
+.file-table .answer-mark svg {
   flex-shrink: 0;
 }
-.file-table .judgment-label {
+.file-table .answer-mark-label {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.canvas-judgment .judgment svg {
+.canvas-answer .answer-mark svg {
   flex-shrink: 0;
 }
-.canvas-judgment .judgment-label {
+.canvas-answer .answer-mark-label {
   min-width: 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -672,14 +665,6 @@ main {
   border-bottom: 1px solid var(--border);
   padding: var(--space-2xs) 0;
 }
-.judgment.direct {
-  color: var(--success);
-}
-.judgment.partial {
-  color: var(--warning);
-}
-.judgment.related,
-.judgment.uncertain,
 .muted {
   color: var(--text-secondary);
 }
@@ -1001,7 +986,7 @@ main {
   font-size: var(--text-sm);
   line-height: 15px;
 }
-.canvas-judgment {
+.canvas-answer {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2xs);
@@ -1013,22 +998,22 @@ main {
   background: var(--surface);
   padding-top: var(--space-3xs);
 }
-.canvas-judgment .judgment {
+.canvas-answer .answer-mark {
   font-size: clamp(12px, calc(12px / var(--canvas-zoom)), 24px);
   line-height: 16px;
   margin: 0;
 }
-.canvas-judgment > small {
+.canvas-answer > small {
   font-size: var(--text-sm);
   color: var(--text-secondary);
   line-height: 16px;
 }
-.canvas-judgment .judgment svg {
+.canvas-answer .answer-mark svg {
   width: 12px;
   height: 12px;
   flex-shrink: 0;
 }
-.canvas-document:has(.canvas-judgment) .content-card {
+.canvas-document:has(.canvas-answer) .content-card {
   height: 15px;
 }
 .context-label {
@@ -1556,62 +1541,6 @@ summary {
   font-size: var(--text-ui);
   margin-bottom: var(--space-lg);
 }
-.scope-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  color: var(--text-secondary);
-  margin-bottom: var(--space-md);
-  font-size: var(--text-sm);
-}
-.scope-row select {
-  flex: 1;
-  min-width: 0;
-  max-width: 100%;
-  color: var(--text);
-}
-.reset-options {
-  border: 1px solid var(--border);
-  background: var(--surface-subtle);
-  border-radius: var(--radius-control);
-  padding: var(--space-sm) var(--space-md);
-}
-.reset-options label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: 36px;
-  cursor: pointer;
-  font-size: var(--text-ui);
-}
-.reset-options input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-  margin: 0;
-}
-.reset-options p {
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  margin: var(--space-xs) 0 var(--space-3xs);
-}
-.reset-assurance {
-  display: flex;
-  gap: var(--space-sm);
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-md);
-  margin-top: var(--space-md);
-  font-size: var(--text-ui);
-}
-.reset-assurance > svg {
-  flex-shrink: 0;
-  color: var(--text-secondary);
-}
-.reset-assurance p {
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-  margin: var(--space-xs) 0 0;
-}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -1871,9 +1800,6 @@ summary {
 .file-table .version-column {
   width: 54px;
 }
-.file-table .evidence-column {
-  width: 172px;
-}
 .selected .file-description > strong {
   font-weight: 500;
 }
@@ -1945,7 +1871,7 @@ summary {
   display: none;
 }
 .zoom-markers .canvas-meta,
-.zoom-markers .canvas-judgment {
+.zoom-markers .canvas-answer {
   visibility: hidden;
 }
 .zoom-markers .canvas-document {
@@ -1954,10 +1880,6 @@ summary {
 }
 .zoom-markers .canvas-document.selected {
   background: var(--selection);
-}
-.search-table.checked-search .date-column,
-.search-table.checked-search .date-cell {
-  display: none;
 }
 
 @container panes (max-width: 680px) {
@@ -2101,7 +2023,7 @@ summary {
   font-size: calc(11px / var(--canvas-zoom));
   line-height: calc(15px / var(--canvas-zoom));
 }
-.zoom-summary .canvas-judgment .judgment-label {
+.zoom-summary .canvas-answer .answer-mark-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -2120,18 +2042,16 @@ summary {
 .search-card .canvas-title { font: 500 12px/16px var(--font-ui); max-height: 32px; }
 .search-card .canvas-meta { margin: 0 0 0 var(--space-lg); font: 400 11px/15px var(--font-ui); }
 .search-card .content-card { height: 30px; margin: 0; }
-.canvas-document:has(.canvas-judgment) .content-card { height: 30px; }
-.canvas-judgment {
+.canvas-document:has(.canvas-answer) .content-card { height: 30px; }
+.canvas-answer {
   position: static;
   margin: 0;
   padding: 0;
   min-width: 0;
   overflow: hidden;
 }
-.canvas-judgment .judgment { font-size: var(--text-sm); line-height: 15px; min-width: 0; }
-.canvas-judgment .judgment-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.judgment[role="button"] { cursor: pointer; }
-.judgment[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.canvas-answer .answer-mark { font-size: var(--text-sm); line-height: 15px; min-width: 0; }
+.canvas-answer .answer-mark-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .search-context { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); padding: var(--space-xs); border: 1px solid var(--border); border-radius: var(--radius-control); margin-bottom: var(--space-sm); }
 .search-context small { color: var(--text-secondary); font-size: var(--text-sm); }
 .search-context button { margin-left: auto; }
@@ -2140,7 +2060,6 @@ summary {
 .zoom-summary .search-card { grid-template-rows: 32px 15px 0 32px; }
 .zoom-markers .search-card { grid-template-rows: 32px 15px 0 32px; }
 
-.grid-file > .judgment { margin-top: var(--space-xs); }
 /* The search overview keeps every identity as a small selectable node;
    folder navigation provides readable counts and a local path back to detail. */
 .canvas-document.search-card.overview-card { grid-template-rows: 16px 0 0 30px; gap: var(--space-3xs); }
@@ -2154,8 +2073,8 @@ summary {
 .search-card .card-prose > h2 { display: none; }
 .search-card .card-prose p { margin: 0; }
 .canvas-document.search-card .content-card,
-.canvas-document.search-card:has(.canvas-judgment) .content-card { height: 45px; }
-.search-card .canvas-judgment .judgment-label {
+.canvas-document.search-card:has(.canvas-answer) .content-card { height: 45px; }
+.search-card .canvas-answer .answer-mark-label {
   display: block;
   white-space: nowrap;
   overflow: hidden;

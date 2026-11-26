@@ -78,18 +78,13 @@ export function immediateFolders(
   return Object.entries(counts).sort(([a], [b]) => a.localeCompare(b));
 }
 
-// Reconcile bounded presentation state from server-published reset/edit revisions.
-// Partial resets remove only affected identities, including within an ancestor canvas.
+// Reconcile bounded presentation state from server-published edit revisions.
 export function reconcilePresentation(library: import("../api/client").Library) {
   const id = library.library_id;
   if (!id) return false;
   const revision = library.organization_revision || "";
   if (readSaved(preferenceKey(id, "organizationRevision"), "") === revision)
     return false;
-  const reset = library.organization_reset;
-  const resetChanged =
-    !!reset?.revision &&
-    readSaved(preferenceKey(id, "resetRevision"), "") !== reset.revision;
   const manualChanged =
     !!library.manual_revision &&
     readSaved(preferenceKey(id, "manualRevision"), "") !==
@@ -120,35 +115,7 @@ export function reconcilePresentation(library: import("../api/client").Library) 
       state.folderById && typeof state.folderById === "object"
         ? (state.folderById as Record<string, string>)
         : {};
-    if (resetChanged && reset) {
-      if (reset.scope === null || inside(scope, reset.scope)) {
-        localStorage.removeItem(name);
-        continue;
-      }
-      const removed = new Set<string>();
-      for (const map of [positions, overviewPositions])
-        for (const key of Object.keys(map))
-          if (
-            key.startsWith("folder:")
-              ? inside(key.slice(7), reset.scope)
-              : typeof folderById[key] === "string" &&
-                inside(folderById[key], reset.scope)
-          ) {
-            delete map[key];
-            removed.add(key);
-          }
-      for (const key of removed) {
-        delete folderById[key];
-        for (const field of ["positionOrigins", "overviewPositionOrigins"])
-          if (state[field] && typeof state[field] === "object")
-            delete (state[field] as Record<string, unknown>)[key];
-      }
-      if (Array.isArray(state.collapsed))
-        state.collapsed = state.collapsed.filter(
-          (f) => typeof f === "string" && !inside(f, reset.scope!),
-        );
-    }
-    if (resetChanged || manualChanged) delete state.previous;
+    if (manualChanged) delete state.previous;
     const change = library.organization_change;
     if (manualChanged && change?.kind === "rename" && change.paths) {
       const { from, to } = change.paths;
@@ -212,7 +179,6 @@ export function reconcilePresentation(library: import("../api/client").Library) 
           .map((f) => (inside(f, from) ? to + f.slice(from.length) : f)),
       );
   }
-  // Reset revisions describe folder organization only (links-only preserves them).
   // Prune tree state alongside canvas state, including ancestors with no files.
   const expandedKey = preferenceKey(id, "expanded");
   const expanded = readSaved<string[]>(expandedKey, []);
@@ -223,17 +189,11 @@ export function reconcilePresentation(library: import("../api/client").Library) 
       expanded.filter(
         (path) =>
           typeof path === "string" &&
-          !(
-            resetChanged &&
-            reset &&
-            (reset.scope === null || inside(path, reset.scope))
-          ) &&
           paths.some((leaf) => inside(leaf, path)),
       ),
     );
   }
   save(preferenceKey(id, "organizationRevision"), revision);
-  if (reset?.revision) save(preferenceKey(id, "resetRevision"), reset.revision);
   if (library.manual_revision)
     save(preferenceKey(id, "manualRevision"), library.manual_revision);
   return true;

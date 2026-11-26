@@ -27,7 +27,8 @@ import {
   type Link,
 } from "../../../shared/api/client";
 import { preferenceKey, readSaved, save, usePreference } from "../../../shared/presentation/format";
-import { Judgment, type SelectionEvent } from "./FileList";
+import type { SelectionEvent } from "./FileList";
+import { AnswerMark } from "../../search/components/AnswerMark";
 import ContentCard from "./ContentCard";
 function FolderNode({ data }: NodeProps) {
   return (
@@ -143,14 +144,9 @@ function DocumentNode({ data }: NodeProps) {
       </div>
       {data.search ? (
         data.matched ? (
-          <div className="canvas-judgment">
+          <div className="canvas-answer">
             <small>#{Number(data.rank)}</small>
-            <Judgment
-              doc={d}
-              evaluate={!!data.evaluate}
-              unavailable={!!data.unavailable}
-              onEvidence={data.evidence as () => void}
-            />
+            {!!data.evaluate && <AnswerMark doc={d} onEvidence={data.evidence as () => void} />}
           </div>
         ) : (
           <small className="context-label">Related context</small>

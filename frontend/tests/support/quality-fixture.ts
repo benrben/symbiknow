@@ -38,16 +38,7 @@ export async function fixture(page: Page) {
         endpoint = url.pathname.split("/").at(-1);
       const i = Number((q.get("id") || "quality-0").split("-").at(-1)),
         doc = documents[i] || documents[0];
-      if (endpoint === "freshness")
-        return route.fulfill({
-          json: {
-            scan: null,
-            findings: [],
-            has_more: false,
-            next_after: "",
-            recent_scans: [],
-          },
-        });
+      if (endpoint === "notes") return route.fulfill({ json: { notes: [], count: 0 } });
       if (endpoint === "library") {
         const offset = Number(q.get("cursor") || q.get("offset") || 0),
           limit = Number(q.get("limit") || 60);
@@ -111,24 +102,6 @@ export async function fixture(page: Page) {
               json: { source: [evidence(0)], target: [evidence(1)], link },
             });
       }
-      if (endpoint === "rebuild")
-        return route.fulfill({
-          json: {
-            request_id: "quality-job",
-            status: "completed",
-            mode: "links",
-            total: 70,
-            completed: 70,
-            failed: 0,
-            skipped: 0,
-            links_added: 1,
-            details: [],
-            failures: {},
-            folder: null,
-            grouping: false,
-            links: true,
-          },
-        });
       if (endpoint === "history")
         return route.fulfill({
           json: {
@@ -139,7 +112,7 @@ export async function fixture(page: Page) {
         });
       if (endpoint === "search")
         return route.fulfill({
-          json: { matches: [], evaluation: { status: "not_requested" } },
+          json: { matches: [], answer: { status: "not_requested" } },
         });
       return route.fulfill({ json: {} });
     },

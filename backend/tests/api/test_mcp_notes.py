@@ -48,6 +48,7 @@ def test_brain_tools_over_mcp(library):
 
     [note] = server.list_notes()["notes"]
     assert note["document_id"] == docs["setup.md"]["document_id"] and note["kind"] == "may_be_outdated"
+    assert note["filename"] == "setup.md" and note["mime_type"].startswith("text/")
     assert server.list_notes(document_id=readme["document_id"])["count"] == 0
 
     focus = server.focus("cat backend port")

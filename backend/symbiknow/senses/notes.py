@@ -185,15 +185,16 @@ def check(data_dir, note_id, outcome, reason, by):
 
 def listing(data_dir, document_id=None, status="open", limit=100):
     """Notes on current documents (a deleted document's notes are hidden), newest first."""
-    from symbiknow.library.storage import heads_many
+    from symbiknow.library.storage import metadata_many
 
     if status is not None and status not in STATUSES:
         raise ValueError(f"status must be one of {', '.join(STATUSES)}")
     if not 1 <= int(limit) <= 500:
         raise ValueError("limit must be between 1 and 500")
     found = store.notes(data_dir, document_id=document_id, status=status, limit=int(limit))
-    heads = heads_many(data_dir, sorted({n["document_id"] for n in found})) if found else {}
-    found = [n for n in found if heads.get(n["document_id"])]
+    heads = metadata_many(data_dir, sorted({n["document_id"] for n in found})) if found else {}
+    found = [dict(n, filename=head.get("filename", ""), mime_type=head.get("mime_type", "text/plain"))
+             for n in found if (head := heads.get(n["document_id"]))]  # current name: renames show at once
     return {"notes": found, "count": len(found)}
 
 

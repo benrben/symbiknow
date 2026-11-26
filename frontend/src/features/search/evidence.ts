@@ -2,47 +2,19 @@ import type { Doc, Evidence } from "../../shared/api/client";
 
 // Presentation consumes backend decisions and their supplied, versioned windows.
 // It neither classifies passages nor promotes unknown references to citations.
+// The best passage of an Ask result is named by answer_check.evidence_id.
 export function searchEvidence(doc: Doc, evaluate = true) {
-  const j = evaluate && doc.jev?.status === "evaluated" ? doc.jev : undefined;
-  const role = (id: string) =>
-    j?.disagreement_chunk_ids?.includes(id)
-      ? "Evidence disagreement"
-      : j?.conflicting_chunk_ids?.includes(id)
-        ? "Premise correction"
-        : j?.supporting_chunk_ids?.includes(id)
-          ? "Supporting evidence"
-          : j?.possible_conflicting_chunk_ids?.includes(id)
-            ? "Possible correction"
-            : "Retrieved passage";
-  const priority = (id: string) =>
-    j?.conflicting_chunk_ids?.includes(id) ||
-    j?.supporting_chunk_ids?.includes(id)
-      ? 0
-      : j?.disagreement_chunk_ids?.includes(id)
-        ? 1
-        : j?.possible_conflicting_chunk_ids?.includes(id)
-          ? 2
-          : 3;
+  const best = evaluate ? doc.answer_check?.evidence_id : undefined;
+  const answers = doc.answer_check?.status === "answers";
   return (doc.evidence || [])
     .filter((e) =>
       e.evidence_id.startsWith(`${doc.document_id}:${doc.version}:`),
     )
-    .map((e) => {
-      const window = j?.evaluated_evidence?.find(
-        (w) => w.chunk_id === e.evidence_id,
-      );
-      return {
-        evidence: window
-          ? {
-              ...e,
-              text: window.text,
-              provenance: window.location || e.provenance,
-            }
-          : e,
-        role: role(e.evidence_id),
-        priority: priority(e.evidence_id),
-      };
-    })
+    .map((e) => ({
+      evidence: e,
+      role: best === e.evidence_id && answers ? "Answers the question" : "Retrieved passage",
+      priority: best === e.evidence_id ? 0 : 3,
+    }))
     .sort((a, b) => a.priority - b.priority);
 }
 

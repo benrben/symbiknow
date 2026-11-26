@@ -91,6 +91,8 @@ class LineNote(TypedDict):
     resolved_by: NotRequired[str]
     resolved_version: NotRequired[str]
     reason: NotRequired[str]
+    filename: NotRequired[str]
+    mime_type: NotRequired[str]
 
 
 class NotesPage(TypedDict):

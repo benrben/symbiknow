@@ -93,7 +93,7 @@ export default function ContentCard({
     search,
     doc.excerpt,
     doc.evidence,
-    doc.jev,
+    doc.answer_check,
     evaluate,
     query,
     compactPreview,

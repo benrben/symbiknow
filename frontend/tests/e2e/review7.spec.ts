@@ -95,7 +95,7 @@ for (const search of [false, true]) {
       document_id: "desktop-" + i,
       filename: `Useful document ${i}.md`,
       folder: `Project ${String(search ? Math.floor(i / 4) : i).padStart(2, "0")} / Storage`,
-      jev: { status: "evaluated", label: "related" },
+      answer_check: { status: "related", score: -1, evidence_id: "desktop:v1:t0" },
       evidence: [],
     }));
     const folders: Record<string, number> = {};
@@ -129,7 +129,7 @@ for (const search of [false, true]) {
         json: {
           matches: docs,
           status: "ok",
-          evaluation: { status: "evaluated" },
+          answer: { status: "not_requested" },
         },
       }),
     );
@@ -138,6 +138,7 @@ for (const search of [false, true]) {
     if (search) {
       await page.getByLabel("Search your knowledge").fill("keep every version");
       await page.getByLabel("Search your knowledge").press("Enter");
+      await expect(page.locator(".react-flow__node-document")).toHaveCount(8);
     }
     await page
       .getByRole("button", {
@@ -146,7 +147,8 @@ for (const search of [false, true]) {
       })
       .click();
     if (!search) await expect(page.locator(".canvas-overview")).toBeVisible();
-    const effective = await page
+    const measure = () =>
+      page
       .locator(".frame-label")
       .first()
       .evaluate((el) => {
@@ -162,6 +164,9 @@ for (const search of [false, true]) {
           inset: b.top,
         };
       });
+    // Fitting finishes on the next frames; wait for it rather than measuring mid-fit.
+    await expect.poll(async () => (await measure()).font).toBeGreaterThanOrEqual(11.5);
+    const effective = await measure();
     expect(effective.font).toBeGreaterThanOrEqual(11.5);
     expect(effective.top).toBeGreaterThan(effective.inset + 40);
     await screenshot(page, search ? "02-search-canvas" : "03-project-overview");

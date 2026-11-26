@@ -95,6 +95,32 @@ export type AnswerCheck = {
   evidence_id: string;
 };
 
+export type LineNote = {
+  id: string;
+  document_id: string;
+  version: string;
+  line: string;
+  line_number: number;
+  kind: "may_be_outdated" | "agent";
+  status: "open" | "applied" | "rejected" | "orphan";
+  author: string;
+  message: string;
+  supporters: number;
+  details: Array<string>;
+  proof: Record<string, unknown>;
+  similarity?: number | null;
+  resolved_by?: string;
+  resolved_version?: string;
+  reason?: string;
+  filename?: string;
+  mime_type?: string;
+};
+
+export type NotesPage = {
+  notes: Array<LineNote>;
+  count: number;
+};
+
 export type FactChangeCounts = {
   changed: number;
   same_fact: number;

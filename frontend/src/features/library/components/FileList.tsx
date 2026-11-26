@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { FileCheck2, CircleDashed, TriangleAlert, CircleHelp, Image as ImageIcon, MoreHorizontal, ArrowUp, ArrowDown, CheckSquare, Eye, ExternalLink, Download, FilePlus2, FolderInput, History, Trash2 } from "lucide-react";
+import { Image as ImageIcon, MoreHorizontal, ArrowUp, ArrowDown, CheckSquare, Eye, ExternalLink, Download, FilePlus2, FolderInput, History, Trash2 } from "lucide-react";
 import { DocumentIcon as FileText } from "../../../shared/components/KnowledgeIcons";
 import {
   api,
@@ -12,131 +12,8 @@ import {
   type Doc,
 } from "../../../shared/api/client";
 import ContentCard from "./ContentCard";
+import { AnswerMark } from "../../search/components/AnswerMark";
 import "./file-list.css";
-export function Judgment({
-  doc,
-  evaluate,
-  unavailable,
-  onEvidence,
-}: {
-  doc: Doc;
-  evaluate: boolean;
-  unavailable?: boolean;
-  onEvidence?: () => void;
-}) {
-  const j = doc.jev;
-  const supported =
-    !!j?.supporting_chunk_ids?.length &&
-    doc.evidence?.some(
-      (e) => j.supporting_chunk_ids?.includes(e.evidence_id) && e.text,
-    );
-  const label =
-    evaluate &&
-    j?.status === "evaluated" &&
-    (!["direct", "partial"].includes(j.label || "") || supported)
-      ? j.label
-      : undefined;
-  const labels: Record<string, string> = {
-    direct: "Supports answer",
-    partial: "Partially supports",
-    related: "Related",
-    uncertain: "Needs context",
-    unrelated: "Not relevant",
-  };
-  const unknownCoverage =
-    evaluate &&
-    j?.status === "evaluated" &&
-    supported &&
-    j.coverage === "unknown";
-  const possibleConflict =
-    evaluate &&
-    j?.status === "evaluated" &&
-    !!j.possible_conflicting_chunk_ids?.length;
-  const disagreement =
-    evaluate &&
-    j?.status === "evaluated" &&
-    ["accepted", "possible"].includes(j.evidence_disagreement || "");
-  const conflict =
-    evaluate && j?.status === "evaluated" && !!j.conflicting_chunk_ids?.length;
-  return (
-    <span
-      role={onEvidence ? "button" : undefined}
-      tabIndex={onEvidence ? 0 : undefined}
-      aria-label={onEvidence ? `View evidence for ${doc.filename}` : undefined}
-      aria-description={j?.explanation}
-      onClick={
-        onEvidence
-          ? (e) => {
-              e.stopPropagation();
-              onEvidence();
-            }
-          : undefined
-      }
-      onKeyDown={
-        onEvidence
-          ? (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                e.stopPropagation();
-                onEvidence();
-              }
-            }
-          : undefined
-      }
-      title={j?.explanation}
-      data-decision={
-        disagreement
-          ? "evidence_disagreement"
-          : conflict
-            ? "conflict"
-            : possibleConflict
-              ? "possible_conflict"
-              : unknownCoverage
-                ? "supported_unknown"
-                : label || "not_checked"
-      }
-      className={
-        "judgment " +
-        (disagreement || conflict || possibleConflict
-          ? "uncertain"
-          : label || "muted")
-      }
-    >
-      {evaluate && (j?.status === "unavailable" || (unavailable && !j?.status)) ? (
-        <CircleDashed size={14} aria-hidden="true" />
-      ) : disagreement || conflict || possibleConflict ? (
-        <TriangleAlert size={14} aria-hidden="true" />
-      ) : unknownCoverage ? (
-        <CircleHelp size={14} aria-hidden="true" />
-      ) : label === "direct" ? (
-        <FileCheck2 size={14} aria-hidden="true" />
-      ) : label ? (
-        <CircleHelp size={14} aria-hidden="true" />
-      ) : (
-        <CircleDashed size={14} aria-hidden="true" />
-      )}
-      <span className="judgment-label">
-        {evaluate &&
-        (j?.status === "unavailable" || (unavailable && !j?.status))
-          ? "Not checked · Provider unavailable"
-          : disagreement
-            ? "Evidence disagrees"
-            : conflict
-              ? "Conflicts with premise"
-              : possibleConflict
-                ? "Possible conflict"
-                : unknownCoverage
-                  ? "Supports · Coverage unknown"
-                  : label
-                    ? labels[label]
-                    : "Not checked"}
-        {Array.isArray(j?.basis) && j.basis.includes("ocr")
-          ? " · OCR evidence"
-          : ""}
-      </span>
-    </span>
-  );
-}
 export type SelectionEvent = Pick<
   MouseEvent,
   "metaKey" | "ctrlKey" | "shiftKey"
@@ -151,7 +28,6 @@ export default function FileList(p: {
   search?: boolean;
   query?: string;
   evaluate?: boolean;
-  unavailable?: boolean;
   layout: "list" | "grid";
   scope?: string;
   sort: string;
@@ -161,7 +37,6 @@ export default function FileList(p: {
   onUpdate: (d: Doc) => void;
   onVersions: (d: Doc) => void;
   onDelete: (d: Doc) => void;
-  busy: boolean;
 }) {
   const [context, setContext] = useState("");
   const hoverRead = useRef<{ timer: ReturnType<typeof setTimeout>; controller: AbortController } | undefined>(undefined);
@@ -196,12 +71,12 @@ export default function FileList(p: {
           </Menu.Item>
           <Menu.Separator className="menu-separator" />
           <Menu.Item onSelect={() => p.onUpdate(d)}><FilePlus2 size={14} aria-hidden="true" /> Update version…</Menu.Item>
-          <Menu.Item disabled={p.busy} onSelect={() => p.onMove([d])}>
+          <Menu.Item onSelect={() => p.onMove([d])}>
             <FolderInput size={14} aria-hidden="true" /> Move to…
           </Menu.Item>
           <Menu.Item onSelect={() => p.onVersions(d)}><History size={14} aria-hidden="true" /> View versions</Menu.Item>
           <Menu.Separator className="menu-separator" />
-          <Menu.Item className="menu-danger" disabled={p.busy} onSelect={() => p.onDelete(d)}>
+          <Menu.Item className="menu-danger" onSelect={() => p.onDelete(d)}>
             <Trash2 size={14} aria-hidden="true" /> Delete document…
           </Menu.Item>
         </Menu.Content>
@@ -209,7 +84,6 @@ export default function FileList(p: {
     </Menu.Root>
   );
   const table = p.layout === "list";
-  const checkedSearch = !!p.search && !!p.evaluate;
   const folderLabel = (d: Doc) => {
     const path = d.folder || "";
     if (!path) return "Unfiled";
@@ -239,18 +113,16 @@ export default function FileList(p: {
       case undefined:
       case "":
       case "evaluated": return "";
-      case "not_evaluated": return "Jev needs extracted text";
-      case "pending": return "Waiting for Jev to organize";
-      case "reset_failed": return "Jev couldn’t organize this during reset";
-      case "reset_skipped": return "Skipped during organization reset";
+      case "not_evaluated": return "Not placed in a folder yet";
       default: return `Organization ${d.organization_status.replaceAll("_", " ")}`;
     }
   };
+  const answers = (d: Doc) => p.search && p.evaluate && d.answer_check?.status === "answers" ? "Answers the question" : "";
   const fileButton = (d: Doc) => (
     <button
       className="file-select"
       aria-label={"Select " + d.filename}
-      aria-description={["Original saved", searchStatus(d), organizationStatus(d), ...(d.freshness_labels || [])].filter(Boolean).join(" · ")}
+      aria-description={["Original saved", searchStatus(d), organizationStatus(d), answers(d)].filter(Boolean).join(" · ")}
       title={d.filename}
       aria-pressed={p.selectedIds.includes(d.document_id)}
       onClick={(e) => p.onSelect(d, e)}
@@ -286,8 +158,8 @@ export default function FileList(p: {
           <span aria-hidden="true">·</span>
           <span>{searchStatus(d)}</span>
         </small>
-        {organizationStatus(d) && <small className="file-organization-status" data-state={d.organization_status?.includes("failed") ? "failed" : "waiting"}>{organizationStatus(d)}</small>}
-        {!!d.freshness_labels?.length && <small className="freshness-badge" title="Open the file and choose Review freshness to inspect saved suggestions">{d.freshness_labels.join(" · ")}</small>}
+        {organizationStatus(d) && <small className="file-organization-status" data-state="waiting">{organizationStatus(d)}</small>}
+        {p.search && p.evaluate && <AnswerMark doc={d} onEvidence={() => p.onEvidence(d)} />}
       </span>
   );
   const date = (d: Doc) => (
@@ -335,8 +207,7 @@ export default function FileList(p: {
       <table
         className={
           "file-list file-table " +
-          (p.search ? "results-list search-table " : "") +
-          (checkedSearch ? "checked-search" : "")
+          (p.search ? "results-list search-table" : "")
         }
         aria-label={p.search ? "Search results" : "Files"}
       >
@@ -345,7 +216,6 @@ export default function FileList(p: {
           <col className="folder-column" />
           <col className="type-column" />
           <col className="version-column" />
-          {checkedSearch && <col className="evidence-column" />}
           <col className="date-column" />
           <col className="actions-column" />
         </colgroup>
@@ -356,7 +226,6 @@ export default function FileList(p: {
               ["folder", "Folder"],
               ["type", "Type"],
               ["version", "Version"],
-              ...(checkedSearch ? [["evidence", "Evidence"]] : []),
               ["date", "Modified"],
             ].map(([field, name]) => {
               const sortable = ["filename", "type", "date"].includes(field);
@@ -422,16 +291,6 @@ export default function FileList(p: {
                 {kind(d) === "Markdown" ? "MD" : kind(d)}
               </td>
               <td className="version-cell">{d.version}</td>
-              {checkedSearch && (
-                <td className="evidence-cell">
-                  <Judgment
-                    doc={d}
-                    evaluate
-                    unavailable={p.unavailable}
-                    onEvidence={() => p.onEvidence(d)}
-                  />
-                </td>
-              )}
               <td className="date-cell">{date(d)}</td>
               <td className="actions-cell">
                 <button className="row-open" aria-label={"Open " + d.filename} title="Open" onClick={(e) => p.onOpen(d, e.currentTarget)}>Open</button>
@@ -475,14 +334,6 @@ export default function FileList(p: {
               <span>{d.version}</span>
             </span>
           </>
-          {p.search && (
-            <Judgment
-              doc={d}
-              evaluate={!!p.evaluate}
-              unavailable={p.unavailable}
-              onEvidence={() => p.onEvidence(d)}
-            />
-          )}
           <button
             className="card-preview-action"
             aria-label={`Preview ${title(d)}`}

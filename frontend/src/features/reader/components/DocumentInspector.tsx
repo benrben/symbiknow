@@ -29,7 +29,7 @@ import {
   DocumentIcon as FileText,
   ConnectionsIcon as Link2,
 } from "../../../shared/components/KnowledgeIcons";
-import FreshnessReview from "../../freshness/components/FreshnessReview";
+import DocumentNotes from "../../notes/DocumentNotes";
 import {
   api,
   title,
@@ -48,7 +48,7 @@ import {
 } from "../../../shared/api/client";
 import { contextualTitle } from "../../library/presentation";
 import { searchEvidence, passagePreview } from "../../search/evidence";
-import { Judgment } from "../../library/components/FileList";
+import { AnswerMark } from "../../search/components/AnswerMark";
 import ConnectionProvenance from "../../connections/components/ConnectionProvenance";
 import OrganizationHistory from "../../organization/components/OrganizationHistory";
 import FactChanges from "./FactChanges";
@@ -410,7 +410,6 @@ export default function DocumentInspector(p: {
   };
   onVersion: (v: string) => void;
   onMove: (d: Doc) => void;
-  busy: boolean;
   refreshKey?: string;
   match?: Doc;
   evaluate: boolean;
@@ -739,7 +738,6 @@ export default function DocumentInspector(p: {
         </button>
       </div>
       <div className="inspector-meta">
-        <FreshnessReview doc={doc} onOpen={p.onSelect} onUpdate={p.onUpdate} />
         <span title={doc.filename}>
           {kind(doc)} · {version}
           {doc.created_at
@@ -765,7 +763,7 @@ export default function DocumentInspector(p: {
                 <FilePlus2 size={14} aria-hidden="true" /> Update file…
               </Menu.Item>
               <Menu.Item
-                disabled={p.busy || !!historical}
+                disabled={!!historical}
                 onSelect={() =>
                   p.onMove({
                     ...p.doc,
@@ -781,7 +779,6 @@ export default function DocumentInspector(p: {
               <Menu.Separator className="menu-separator" />
               <Menu.Item
                 className="menu-danger"
-                disabled={p.busy}
                 onSelect={() =>
                   p.onDelete({
                     ...p.doc,
@@ -843,39 +840,29 @@ export default function DocumentInspector(p: {
             )}
             {matched && (
               <section className="search-context" aria-label="Search context">
-                <Judgment
-                  doc={matched}
-                  evaluate={p.evaluate}
-                  unavailable={p.unavailable}
-                />
+                {p.evaluate && <AnswerMark doc={matched} />}
                 <small>
                   {version} ·{" "}
-                  {rows.filter((r) => r.priority < 3).length
-                    ? "Evaluated evidence available"
+                  {p.evaluate && matched.answer_check
+                    ? matched.answer_check.status === "answers"
+                      ? "This file has the answer"
+                      : "Related to the question"
                     : "Retrieved passages"}
+                  {p.evaluate && p.unavailable ? " · Answer checking unavailable" : ""}
                 </small>
-                {p.evaluate &&
-                  matched.jev?.cross_document_assessment_status ===
-                    "unavailable" && (
-                    <small>
-                      Supporting passages retained · Source comparison
-                      unavailable
-                    </small>
-                  )}
                 <details className="result-explanation">
                   <summary>Why this result?</summary>
                   <p>
-                    {p.evaluate &&
-                    matched.jev?.status === "evaluated" &&
-                    matched.jev.explanation
-                      ? matched.jev.explanation
-                      : `Search returned ${rows.length} passage${rows.length === 1 ? "" : "s"} from this saved version. Open Evidence to inspect the matching text and its source location.`}
+                    {`Search returned ${rows.length} passage${rows.length === 1 ? "" : "s"} from this saved version. Open Evidence to inspect the matching text and its source location.`}
                   </p>
                 </details>
                 <button onClick={() => setTab("evidence")}>
                   View evidence
                 </button>
               </section>
+            )}
+            {!historical && !p.hidden && (
+              <DocumentNotes doc={doc} onOpenFile={p.onSelect} />
             )}
             {renderPreview && (
               <Preview
@@ -884,13 +871,9 @@ export default function DocumentInspector(p: {
                 active={!p.hidden}
                 doc={doc}
                 highlights={
-                  p.evaluate && !historical
-                    ? matched?.evidence
-                        ?.filter((e) =>
-                          matched.jev?.supporting_chunk_ids?.includes(
-                            e.evidence_id,
-                          ),
-                        )
+                  p.evaluate && !historical && matched?.answer_check?.status === "answers"
+                    ? matched.evidence
+                        ?.filter((e) => e.evidence_id === matched.answer_check?.evidence_id)
                         .map((e) => e.text)
                     : []
                 }
@@ -969,24 +952,14 @@ export default function DocumentInspector(p: {
                       <FileText size={20} />
                       Why this file? · {version}
                     </h3>
-                    <Judgment
-                      doc={matched}
-                      evaluate={p.evaluate}
-                      unavailable={p.unavailable}
-                    />
+                    {p.evaluate && <AnswerMark doc={matched} />}
                     <p className="secondary">
-                      {p.evaluate && matched.jev?.status === "evaluated"
-                        ? matched.jev.explanation
-                        : "Retrieved passages from this version. Answer checking is off or unavailable."}
+                      {p.evaluate && matched.answer_check
+                        ? matched.answer_check.status === "answers"
+                          ? "The highlighted passage answers the question."
+                          : "These passages are related to the question but do not answer it."
+                        : "Retrieved passages from this version."}
                     </p>
-                    {p.evaluate &&
-                      matched.jev?.cross_document_assessment_status ===
-                        "unavailable" && (
-                        <p className="secondary">
-                          Source comparison unavailable; accepted local support
-                          does not establish agreement across documents.
-                        </p>
-                      )}
                     {rows
                       .filter((r, i) => r.priority < 3 || i === 0)
                       .map((r) => (
@@ -1152,15 +1125,15 @@ export default function DocumentInspector(p: {
                     {historical
                       ? "Organization not recorded for this historical version"
                       : detail.organization_review?.origin === "manual"
-                        ? "Manual correction"
+                        ? "Placed by you"
                         : detail.organization?.organization_status ===
                             "not_evaluated"
-                          ? "Jev needs extracted text"
+                          ? "Not placed in a folder yet"
                           : detail.organization?.organization_status ===
                               "evaluated"
-                            ? "Reviewed"
+                            ? "Placed earlier"
                             : detail.organization?.organization_status ||
-                              "Pending"}
+                              "Not placed in a folder yet"}
                   </dd>
                 </dl>
                 <OrganizationHistory
@@ -1172,13 +1145,11 @@ export default function DocumentInspector(p: {
                     <summary>Why this folder?</summary>
                     <p className="secondary">
                       {detail.organization_review?.origin === "manual"
-                        ? "The folder was assigned manually. Routine indexing preserves this correction."
+                        ? "You placed this file in its folder. Saving a new version keeps it there."
                         : typeof detail.organization_review
                               ?.organization_reason === "string"
                           ? detail.organization_review.organization_reason
-                          : detail.organization_review?.evidence_ids
-                            ? "Jev selected this folder from content candidates using the passages below."
-                            : "No assignment passage IDs were recorded for this older organization result. Current extracted passages are shown for reference."}
+                          : "This folder was set earlier. No reason was recorded."}
                     </p>
                     {namedValue(
                       detail.organization_review?.effective_owner,

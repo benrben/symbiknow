@@ -335,6 +335,112 @@
       ],
       "additionalProperties": true
     },
+    "LineNote": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "document_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "line": {
+          "type": "string"
+        },
+        "line_number": {
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "may_be_outdated",
+            "agent"
+          ]
+        },
+        "status": {
+          "enum": [
+            "open",
+            "applied",
+            "rejected",
+            "orphan"
+          ]
+        },
+        "author": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "supporters": {
+          "type": "integer"
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "proof": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "similarity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolved_by": {
+          "type": "string"
+        },
+        "resolved_version": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "document_id",
+        "version",
+        "line",
+        "line_number",
+        "kind",
+        "status",
+        "author",
+        "message",
+        "supporters",
+        "details",
+        "proof"
+      ],
+      "additionalProperties": true
+    },
+    "NotesPage": {
+      "type": "object",
+      "properties": {
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LineNote"
+          }
+        },
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "notes",
+        "count"
+      ],
+      "additionalProperties": true
+    },
     "FactChangeCounts": {
       "type": "object",
       "properties": {

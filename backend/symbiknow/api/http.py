@@ -364,6 +364,13 @@ async def api(request: Request):
                     if version.get("version") in counts:
                         version["fact_changes"] = counts[version["version"]]
                 return JSONResponse(result)
+            if action == "notes":
+                from symbiknow.senses.notes import listing
+
+                status = p.get("status", "open")
+                return JSONResponse(await run_in_threadpool(
+                    listing, server.DATA_DIR, p.get("id"), None if status == "all" else status,
+                    int(p.get("limit", 100))))
             if action == "changes":
                 from symbiknow.senses.changes import changes
 
@@ -472,6 +479,11 @@ async def api(request: Request):
                 # loop from serving unrelated requests or streaming originals.
                 await run_in_threadpool(retry_index)
                 return JSONResponse({"queued": True})
+            if action == "check-note":
+                from symbiknow.senses.notes import check
+
+                return JSONResponse(await run_in_threadpool(
+                    check, server.DATA_DIR, args["note_id"], args.get("outcome"), args.get("reason"), "person"))
             if action == "describe":
                 result = await run_in_threadpool(
                     server.application().transfers.describe, args["document_id"], args["expected_version"],

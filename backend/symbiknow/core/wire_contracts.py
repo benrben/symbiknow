@@ -73,6 +73,31 @@ class AnswerCheck(TypedDict):
     evidence_id: str
 
 
+class LineNote(TypedDict):
+    """A note pinned to one exact line (the brain's memory); files are never changed by notes."""
+    id: str
+    document_id: str
+    version: str
+    line: str
+    line_number: int
+    kind: Literal["may_be_outdated", "agent"]
+    status: Literal["open", "applied", "rejected", "orphan"]
+    author: str
+    message: str
+    supporters: int
+    details: list[str]
+    proof: dict[str, Any]
+    similarity: NotRequired[float | None]
+    resolved_by: NotRequired[str]
+    resolved_version: NotRequired[str]
+    reason: NotRequired[str]
+
+
+class NotesPage(TypedDict):
+    notes: list[LineNote]
+    count: int
+
+
 class FactChangeCounts(TypedDict):
     changed: int
     same_fact: int

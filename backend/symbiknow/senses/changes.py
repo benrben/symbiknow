@@ -103,6 +103,13 @@ def _record(data_dir, metadata, texts):
                "counts": {k: sum(1 for i in items if i["kind"] == k)
                           for k in ("changed", "same_fact", "added", "removed", "unjudged")},
                "items": items}
+    try:
+        from symbiknow.senses import notes
+
+        notes.follow(data_dir, document_id, version, old, new, found)
+        payload["notes_created"] = notes.ripple(data_dir, payload)
+    except Exception:  # noqa: BLE001 - notes are derived; the change list is still saved
+        LOG.exception("notes for %s %s failed", document_id, version)
     store.save_changes(data_dir, payload)
     return payload
 

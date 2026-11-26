@@ -429,6 +429,21 @@ class ProductTools:
              lambda a: self.app.catalog.jobs(**a))
         read("get_job", "Read an inventory/taxonomy preparation job. Other job types are available through MCP get_job.",
              obj({"job_id": ID}, "job_id"), self.catalog_job)
+        from symbiknow.senses import notes as line_notes
+
+        read("notes", "Open notes pinned to exact lines: what may be outdated or needs a check. Optional document_id.",
+             obj({"document_id": ID, "status": choice("open", "applied", "rejected", "orphan"), "limit": number(500, 1)}),
+             lambda a: line_notes.listing(self.app.DATA_DIR, a.get("document_id"), a.get("status", "open"),
+                                          a.get("limit", 100)))
+        read("imagine", "Before an edit: every current line that still states what `old` says and `new` would not.",
+             obj({"old": TEXT, "new": TEXT}, "old", "new"),
+             lambda a: {"lines": line_notes.affected_lines(self.app.DATA_DIR, a["old"], a["new"])})
+        read("changed_since", "Saved versions since an ISO-8601 time, with the facts that changed (old -> new).",
+             obj({"since": TEXT, "limit": number(200, 1)}, "since"),
+             lambda a: line_notes.changed_since(self.app.DATA_DIR, a["since"], a.get("limit", 50)))
+        read("focus", "Start of a task: the most related files and passages, with their open notes.",
+             obj({"task": TEXT, "limit": number(20, 1)}, "task"),
+             lambda a: line_notes.focus(self.app.DATA_DIR, a["task"], a.get("limit", 5)))
         write(
             "upload",
             "Create or update up to four complete files of at most 256 KiB each.",

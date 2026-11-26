@@ -680,6 +680,102 @@ def list_documents(
                               folder=folder, topic=topic, project=project, status=status)
 
 
+def _notes_call(operation, *args, **kwargs):
+    try:
+        return operation(DATA_DIR, *args, **kwargs)
+    except (ValueError, FileNotFoundError) as error:
+        raise ToolError(str(error)) from None
+
+
+@mcp.tool(name="notes", structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
+def list_notes(
+    document_id: Annotated[str | None, Field(description="Only notes on this document; omit for the whole library.")] = None,
+    status: Annotated[Literal["open", "applied", "rejected", "orphan"] | None, Field(description="Default open; null for all.")] = "open",
+    limit: Annotated[int, Field(ge=1, le=500)] = 100,
+) -> dict[str, Any]:
+    """Notes pinned to exact lines: the library's memory of what may need attention. A "may_be_outdated" note means
+    another file changed a fact this line still states (its proof shows old and new). Check each before editing:
+    download the line's file, decide, edit it (a fixed line closes the note) or call check_note."""
+    from symbiknow.senses import notes
+
+    return _notes_call(notes.listing, document_id=document_id, status=status, limit=limit)
+
+
+@mcp.tool(structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False,
+))
+def check_note(
+    note_id: str,
+    outcome: Literal["applied", "rejected"],
+    reason: Annotated[str, Field(description="Why: what you checked and decided.")],
+    by: Annotated[str, Field(description="Who checked: your agent/session name. You cannot check your own note.")],
+) -> dict[str, Any]:
+    """Close an open note after checking it. Editing the line so it no longer states the old detail also closes a
+    may_be_outdated note by itself."""
+    from symbiknow.senses import notes
+
+    return _notes_call(notes.check, note_id, outcome, reason, by)
+
+
+@mcp.tool(structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
+def conclude(
+    document_id: str,
+    version: Annotated[str, Field(description="The current version you read, e.g. v3.")],
+    line: Annotated[str, Field(description="One exact line of that version (copy it from search evidence or the file).")],
+    message: Annotated[str, Field(description="Your thought for others to check, at most 2000 characters.")],
+    author: Annotated[str, Field(description="Your agent/session name.")],
+) -> dict[str, Any]:
+    """Leave a note on a line for other agents or people to check (a thought, a doubt, a needed fix). Notes never
+    change files; the file stays the truth until someone edits it."""
+    from symbiknow.senses import notes
+
+    return _notes_call(notes.conclude, document_id, version, line, message, author)
+
+
+@mcp.tool(structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
+def imagine(
+    old: Annotated[str, Field(description="A line as it is now, e.g. 'The backend listens on port 8765.'")],
+    new: Annotated[str, Field(description="The line as you plan to change it.")],
+) -> dict[str, Any]:
+    """Before an edit: every current line in the library that still states what `old` says and `new` would not
+    (the places to update too). Saves nothing."""
+    from symbiknow.senses import notes
+
+    return {"lines": _notes_call(notes.affected_lines, old, new)}
+
+
+@mcp.tool(structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
+def changed_since(
+    since: Annotated[str, Field(description="ISO-8601 time, e.g. the start of your last session.")],
+    limit: Annotated[int, Field(ge=1, le=200)] = 50,
+) -> dict[str, Any]:
+    """Saved versions since a time, each with the facts that changed (old -> new) and notes it created."""
+    from symbiknow.senses import notes
+
+    return _notes_call(notes.changed_since, since, limit)
+
+
+@mcp.tool(structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
+def focus(
+    task: Annotated[str, Field(description="What you are working on, in a sentence.")],
+    limit: Annotated[int, Field(ge=1, le=20)] = 5,
+) -> dict[str, Any]:
+    """Start of a task: the most related files and passages, with the open notes on them."""
+    from symbiknow.senses import notes
+
+    return _notes_call(notes.focus, task, limit)
+
+
 @mcp.tool(structured_output=True, annotations=ToolAnnotations(
     readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
 ))

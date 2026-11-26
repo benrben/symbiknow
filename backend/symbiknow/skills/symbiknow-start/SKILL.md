@@ -20,6 +20,25 @@ Symbiknow is the user's local file library. It keeps exact originals with perman
 
 Call `read_skill` with the skill name. Read `symbiknow-writing` before creating any file.
 
+## Think with the library
+
+The library remembers what changed and pins notes to exact lines. Files stay the only truth: notes never change a
+file. Use these tools while you work:
+
+| When | Tool | What you get |
+|---|---|---|
+| Starting a task | `focus` | The most related files and passages, with their open notes |
+| Starting a session | `changed_since` | Every version saved since a time, with the facts that changed (old -> new) |
+| Before editing a fact | `imagine` | Every other current line that still states the old fact: update those too |
+| Before relying on a file | `notes` | Open notes on it, e.g. "may be outdated: README v4 now says 9000" |
+| After checking a note | `check_note` | Close it as applied or rejected, with your reason |
+| You found something others should check | `conclude` | Your own note on one exact line |
+
+- When a saved version changes a fact, the library notes every other line that still says the old value.
+- Editing such a line so it no longer says the old value closes its note by itself.
+- Nobody checks their own note. Give `check_note` and `conclude` your agent or session name.
+- `ask` answers from one exact passage, with its score, or says the answer is not in the library.
+
 ## File types
 
 All file types can be stored and downloaded. Do not refuse a file because of its type.

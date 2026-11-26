@@ -151,6 +151,32 @@ class JevDecision(TypedDict):
     explanation: NotRequired[str]
 
 
+class FactChangeCounts(TypedDict):
+    changed: int
+    same_fact: int
+    added: int
+    removed: int
+    unjudged: int
+
+
+class FactChange(TypedDict):
+    kind: Literal["changed", "same_fact", "added", "removed", "unjudged"]
+    old: NotRequired[str]
+    new: NotRequired[str]
+    score: NotRequired[float]
+
+
+class FactChanges(TypedDict):
+    """What changed since the previous indexed version, judged line by line by the local change sense."""
+    document_id: str
+    version: str | None
+    previous: NotRequired[str]
+    filename: NotRequired[str]
+    counts: NotRequired[FactChangeCounts]
+    items: list[FactChange]
+    status: NotRequired[Literal["not_recorded"]]
+
+
 class Doc(IdentityFields):
     freshness_labels: NotRequired[list[str]]
     evidence_revision: NotRequired[str]
@@ -167,6 +193,7 @@ class Doc(IdentityFields):
     excerpt: NotRequired[str]
     links: NotRequired[list[StoredLink]]
     jev: NotRequired[JevDecision]
+    fact_changes: NotRequired[FactChangeCounts]
 
 
 class OrganizationReset(TypedDict):

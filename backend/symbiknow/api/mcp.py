@@ -373,8 +373,30 @@ def _warmup_worker():
             get_embedder().embed_query("Search ready")
     except Exception:
         log.exception("Embedding warmup unavailable; originals and lexical search remain available")
+    try:
+        _wake_senses()
+    except Exception:
+        log.exception("Senses warmup failed; search keeps its plain order and no change lists are made")
     finally:
         BACKGROUND_WORK.reset(token)
+
+
+def _wake_senses():
+    """Load the shipped senses once and give existing documents a baseline for their next change list."""
+    from symbiknow import senses
+    from symbiknow.senses.changes import seed_from_index
+
+    for name, call in (("pointer", lambda: senses.pointer_scores("ready", [("ready.md", "Search ready")])),
+                       ("change", lambda: senses.change_scores([("Search ready", "Search ready")])),
+                       ("eyes", lambda: senses.embed_query("Search ready"))):
+        if stop.is_set():
+            return
+        if senses.available(name):
+            call()
+        else:
+            log.warning("Sense %s unavailable: %s", name, senses.stats()[name]["reason"])
+    if senses.available("change") and not stop.is_set():
+        log.info("Change lists: baseline stored for %d documents", seed_from_index(DATA_DIR))
 
 
 @asynccontextmanager

@@ -327,6 +327,10 @@ class FreshnessService:
                     answers[identity] = json.loads(row[0])
         add("freshness_cached_pairs", len(answers))
         pending = [p for p in pairs if p["id"] not in answers]
+        # Same-fact pairs the local change judge is sure about skip Jev. They are not cached, so turning
+        # senses off later gives exactly the behaviour without senses.
+        answers.update(judgments.sense_screen(pending))
+        pending = [p for p in pending if p["id"] not in answers]
         def save(values):
             if set(values) - keys.keys():
                 raise ValueError("Unexpected comparison identity")

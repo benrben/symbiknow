@@ -243,6 +243,22 @@ def document_statuses(data_dir, document_ids, columns=None):
                 for row in overlay(data_dir, rows)}
 
 
+def active_text_chunks(data_dir):
+    """{(document_id, version): [text chunk texts in document order]} for every active text chunk."""
+    with INDEX_LOCK:
+        table = _table(data_dir, "chunks")
+        if table is None:
+            return {}
+        rows = table.search().where("active = true").select(["document_id", "version", "chunk_id", "text"]) \
+            .limit(max(1, table.count_rows())).to_list()
+    by_doc = {}
+    for row in rows:
+        if ":t" in row["chunk_id"]:
+            by_doc.setdefault((row["document_id"], row["version"]), []).append(row)
+    return {key: [r["text"] for r in sorted(chunks, key=lambda r: int(r["chunk_id"].rsplit(":t", 1)[1]))]
+            for key, chunks in by_doc.items()}
+
+
 def mark_pending(data_dir, metadata, *, on_invalidate=None):
     """Invalidate old representations immediately after the OCFL commit."""
     with INDEX_LOCK:

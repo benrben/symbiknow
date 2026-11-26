@@ -1,7 +1,9 @@
 """Small typed maintenance judgments, sharing the application's Jev client owner."""
 import json
+import logging
 import math
 import os
+import threading
 
 from typesafe_sdk import Choice, Noul, NoulCriteria
 
@@ -218,6 +220,45 @@ def _send(pairs, state, paths, on_batch, should_continue, *, screen=False):
     if on_batch is not None:
         on_batch(answers)
     return answers
+
+
+# The local change judge (symbiknow.senses) reads two passages and scores whether a detail changed. Below this logit
+# it is sure they state the same fact, so the pair needs no Jev call. Measured on 733 version-history edits: at -5 it
+# skipped 12 same-fact pairs with 0 mistakes; at -4 it made 1 mistake. Both reading orders must pass.
+SENSE_SAME_FACT_LOGIT = -5.0
+# Process-wide since start (shown by the "runtime" API action); search metrics only count inside a request.
+SENSE_SCREEN = {"checked_pairs": 0, "skipped_pairs": 0}
+_SENSE_SCREEN_LOCK = threading.Lock()
+
+
+def sense_screen(pairs):
+    """{pair id: decision} for pairs the change judge is sure state the same fact. Never raises; {} when senses are off."""
+    from symbiknow import senses
+
+    if not pairs or not senses.available("change"):
+        return {}
+    sides = [((p["a"].get("filename", ""), p["a"]["text"]), (p["b"].get("filename", ""), p["b"]["text"]))
+             for p in pairs]
+    try:
+        scores = senses.change_scores_between(sides + [(b, a) for a, b in sides])
+    except Exception:  # noqa: BLE001 - a failed pre-filter only means Jev reads every pair, as without senses
+        logging.getLogger(__name__).exception("change judge pre-filter failed")
+        return {}
+    skipped = {}
+    for pair, forward, backward in zip(pairs, scores[:len(pairs)], scores[len(pairs):]):
+        logit = max(forward, backward)
+        if logit < SENSE_SAME_FACT_LOGIT:
+            skipped[pair["id"]] = {
+                "scope": "same", "relation": "compatible", "confidence": 1.0, "uncertain": False,
+                "judgments": {"change_sense": {"choice": "same_fact", "logit": round(logit, 3)}},
+                "used_judgments": ["change_sense"],
+            }
+    add("freshness_sense_checked_pairs", len(pairs))
+    add("freshness_sense_skipped_pairs", len(skipped))
+    with _SENSE_SCREEN_LOCK:
+        SENSE_SCREEN["checked_pairs"] += len(pairs)
+        SENSE_SCREEN["skipped_pairs"] += len(skipped)
+    return skipped
 
 
 def compare_many(pairs, contexts, as_of, *, on_batch=None, should_continue=None):

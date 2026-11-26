@@ -50,6 +50,7 @@ import { searchEvidence, passagePreview } from "../../search/evidence";
 import { Judgment } from "../../library/components/FileList";
 import ConnectionProvenance from "../../connections/components/ConnectionProvenance";
 import OrganizationHistory from "../../organization/components/OrganizationHistory";
+import FactChanges from "./FactChanges";
 import { readPreview } from "../preview";
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -1017,26 +1018,39 @@ export default function DocumentInspector(p: {
                   Choose a version to pin preview and download.
                 </p>
                 {(history?.versions || [doc]).map((v) => (
-                  <button
-                    className={
-                      "version-row " + (version === v.version ? "selected" : "")
-                    }
-                    key={v.version}
-                    onClick={() => {
-                      setVersion(v.version);
-                      p.onVersion(v.version);
-                      setTab("preview");
-                    }}
-                  >
-                    <strong>
-                      {v.version}
-                      {v.version === detail.current_version ? " · Current" : ""}
-                    </strong>
-                    <span>{new Date(v.created_at || "").toLocaleString()}</span>
-                    <small>
-                      {v.filename} · {v.size?.toLocaleString()} bytes
-                    </small>
-                  </button>
+                  <div className="version-entry" key={v.version}>
+                    <button
+                      className={
+                        "version-row " +
+                        (version === v.version ? "selected" : "")
+                      }
+                      onClick={() => {
+                        setVersion(v.version);
+                        p.onVersion(v.version);
+                        setTab("preview");
+                      }}
+                    >
+                      <strong>
+                        {v.version}
+                        {v.version === detail.current_version
+                          ? " · Current"
+                          : ""}
+                      </strong>
+                      <span>
+                        {new Date(v.created_at || "").toLocaleString()}
+                      </span>
+                      <small>
+                        {v.filename} · {v.size?.toLocaleString()} bytes
+                      </small>
+                    </button>
+                    {v.fact_changes && (
+                      <FactChanges
+                        documentId={p.doc.document_id}
+                        version={v.version}
+                        counts={v.fact_changes}
+                      />
+                    )}
+                  </div>
                 ))}
                 {history?.has_more && (
                   <button

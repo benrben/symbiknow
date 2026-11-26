@@ -1375,6 +1375,31 @@ mark {
   font-size: var(--text-sm);
   color: var(--text-secondary);
 }
+.fact-changes {
+  margin: 0 0 var(--space-xs) var(--space-sm);
+  font-size: var(--text-sm);
+}
+.fact-changes-toggle {
+  font-size: var(--text-sm);
+}
+.fact-changes-list ul {
+  margin: var(--space-2xs) 0;
+  padding-left: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  overflow-wrap: anywhere;
+}
+.fact-changes-list del {
+  color: var(--text-secondary);
+}
+.fact-changes-list ins {
+  text-decoration: none;
+  font-weight: 600;
+}
+.fact-change-kind {
+  color: var(--text-secondary);
+}
 .selected {
   background: var(--selection);
 }

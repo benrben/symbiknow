@@ -4,7 +4,7 @@ import type { Doc, Evidence, Link, Library, CardPreview } from "./contracts.gene
 export type {
   OrganizationDecision, JevDecisionQueue, DocumentReference, EvidenceReference, ProcessingDescriptor, RevisionToken,
   Evidence, SearchAnswer, Link, Doc, Library, Detail, Rebuild, CardPreview,
-  SearchResponse, VersionsPage, LinkEvidence,
+  SearchResponse, VersionsPage, LinkEvidence, FactChange, FactChangeCounts, FactChanges,
   InventoryDocument, InventoryPage, TaxonomyFacet, TaxonomyPage, OrganizationHistoryPage,
 } from "./contracts.generated.ts";
 

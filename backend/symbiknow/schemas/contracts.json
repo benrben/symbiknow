@@ -647,6 +647,105 @@
       ],
       "additionalProperties": true
     },
+    "FactChangeCounts": {
+      "type": "object",
+      "properties": {
+        "changed": {
+          "type": "integer"
+        },
+        "same_fact": {
+          "type": "integer"
+        },
+        "added": {
+          "type": "integer"
+        },
+        "removed": {
+          "type": "integer"
+        },
+        "unjudged": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "changed",
+        "same_fact",
+        "added",
+        "removed",
+        "unjudged"
+      ],
+      "additionalProperties": true
+    },
+    "FactChange": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "changed",
+            "same_fact",
+            "added",
+            "removed",
+            "unjudged"
+          ]
+        },
+        "old": {
+          "type": "string"
+        },
+        "new": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": true
+    },
+    "FactChanges": {
+      "type": "object",
+      "properties": {
+        "document_id": {
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "counts": {
+          "$ref": "#/$defs/FactChangeCounts"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FactChange"
+          }
+        },
+        "status": {
+          "enum": [
+            "not_recorded"
+          ]
+        }
+      },
+      "required": [
+        "document_id",
+        "version",
+        "items"
+      ],
+      "additionalProperties": true
+    },
     "Doc": {
       "type": "object",
       "properties": {
@@ -712,6 +811,9 @@
         },
         "jev": {
           "$ref": "#/$defs/JevDecision"
+        },
+        "fact_changes": {
+          "$ref": "#/$defs/FactChangeCounts"
         }
       },
       "required": [

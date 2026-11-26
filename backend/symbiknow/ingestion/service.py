@@ -403,7 +403,7 @@ def index_document(data_dir, metadata, content: bytes | Path, embedder=None, *, 
             from symbiknow.core.retry import clear
 
             clear(data_dir, metadata["document_id"])
-            return set_document_status(
+            result = set_document_status(
                 data_dir,
                 metadata,
                 status="indexed",
@@ -413,6 +413,11 @@ def index_document(data_dir, metadata, content: bytes | Path, embedder=None, *, 
                 searchable_visual=bool(visual),
                 index_error="; ".join(warnings),
             )
+        # Derived and outside INDEX_LOCK: what changed since the previous version (never fails indexing).
+        from symbiknow.senses.changes import record_version
+
+        record_version(data_dir, metadata, [unit["text"] for unit in text_units])
+        return result
     except Exception as exc:  # noqa: BLE001 - failed indexing must preserve a durable retryable state
         with INDEX_LOCK:
             if current_version(data_dir, metadata["document_id"]) != str(metadata["version"]):

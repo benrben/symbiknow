@@ -334,6 +334,8 @@ async def api(request: Request):
                     int(p.get("limit", 30)), p.get("category"), p.get("document_id")))
             if action == "runtime":
                 import os
+                from symbiknow import senses
+                from symbiknow.freshness import judgments as freshness_judgments
                 from symbiknow.embeddings.runtime import get_embedder, runtime_name
 
                 return JSONResponse(
@@ -341,6 +343,8 @@ async def api(request: Request):
                         "pid": os.getpid(),
                         "runtime": runtime_name(),
                         "model": await run_in_threadpool(get_embedder().stats),
+                        "senses": await run_in_threadpool(senses.stats),
+                        "freshness_sense_screen": dict(freshness_judgments.SENSE_SCREEN),
                         "accounting": "GPU allocator values overlap process physical footprint; do not add them.",
                     }
                 )
@@ -360,7 +364,19 @@ async def api(request: Request):
                     p.get("head"),
                 )
                 result["versions"] = [public(v) for v in result["versions"]]
+                from symbiknow.senses.changes import summary
+
+                counts = await run_in_threadpool(summary, server.DATA_DIR, p["id"])
+                for version in result["versions"]:
+                    if version.get("version") in counts:
+                        version["fact_changes"] = counts[version["version"]]
                 return JSONResponse(result)
+            if action == "changes":
+                from symbiknow.senses.changes import changes
+
+                found = await run_in_threadpool(changes, server.DATA_DIR, p["id"], p.get("version"))
+                return JSONResponse(found or {"document_id": p["id"], "version": p.get("version"), "items": [],
+                                              "status": "not_recorded"})
             if action == "document":
                 return JSONResponse(
                     await run_in_threadpool(

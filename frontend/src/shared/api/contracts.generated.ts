@@ -180,6 +180,31 @@ export type JevDecision = {
   explanation?: string;
 };
 
+export type FactChangeCounts = {
+  changed: number;
+  same_fact: number;
+  added: number;
+  removed: number;
+  unjudged: number;
+};
+
+export type FactChange = {
+  kind: "changed" | "same_fact" | "added" | "removed" | "unjudged";
+  old?: string;
+  new?: string;
+  score?: number;
+};
+
+export type FactChanges = {
+  document_id: string;
+  version: string | null;
+  previous?: string;
+  filename?: string;
+  counts?: FactChangeCounts;
+  items: Array<FactChange>;
+  status?: "not_recorded";
+};
+
 export type Doc = {
   document_id: string;
   version: string;
@@ -198,6 +223,7 @@ export type Doc = {
   excerpt?: string;
   links?: Array<StoredLink>;
   jev?: JevDecision;
+  fact_changes?: FactChangeCounts;
 };
 
 export type OrganizationReset = {

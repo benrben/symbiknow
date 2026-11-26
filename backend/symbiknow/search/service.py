@@ -65,7 +65,7 @@ class SearchService:
                 # provider budget. Never spin or return a mixed-version snapshot.
                 for attempt in range(2):
                     try:
-                        return self.context.evidence.find_documents(
+                        found = self.context.evidence.find_documents(
                             query,
                             mode,
                             count,
@@ -73,6 +73,11 @@ class SearchService:
                             group,
                             defer_links=True,
                         )
+                        if mode in ("semantic", "hybrid"):
+                            from symbiknow.search.pointer import resort
+
+                            found = resort(query, found)
+                        return found
                     except IndexChangedError:
                         if attempt:
                             raise self.context.search_error(

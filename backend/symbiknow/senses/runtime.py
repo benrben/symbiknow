@@ -14,6 +14,10 @@ NAMES = ("eyes", "pointer", "change")
 MAX_TOKENS = {"eyes": 640, "pointer": 640, "change": 256}
 LFS_POINTER = b"version https://git-lfs.github.com/spec/v1"
 _LOCKS = {name: threading.Lock() for name in NAMES}
+# Apple GPU (MPS): every model shares one Metal command queue, so two threads running any two models at once abort the
+# process ("failed assertion _status < MTLCommandBufferStatusCommitted"). Seen under load: a search's Pointer pass
+# met an upload's Eyes/change pass. On MPS all senses take this one lock; elsewhere each model has its own.
+_GPU_LOCK = threading.Lock()
 _CALLS = {name: {"calls": 0, "items": 0, "seconds": 0.0} for name in NAMES}
 
 
@@ -99,7 +103,7 @@ def _get(name):
 
 def _timed(name, count, call):
     start = time.perf_counter()
-    with _LOCKS[name]:  # one forward pass per model at a time
+    with _GPU_LOCK if _device() == "mps" else _LOCKS[name]:  # loading a model onto MPS is GPU work too
         result = call(_get(name))
     record = _CALLS[name]
     record["calls"] += 1

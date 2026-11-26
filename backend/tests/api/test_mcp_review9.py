@@ -10,36 +10,22 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from mcp import Client
 
-from symbiknow.ai import jev
 from symbiknow.search import index as search
 from symbiknow.api import mcp as server
 from symbiknow.library import storage
-from symbiknow.search.evaluation import premise_metrics
 from symbiknow.search.projection import COMPACT_BYTES, SDK_RESULT_BYTES, project_search
-from tests.ai.test_jev import match
 
 
-def test_negative_answer_correction_and_disagreement_are_separate():
-    from tests.ai.test_jev_proof import sdk
-    for coverage, expected in [("complete", "complete"), ("correction", "none"),
-                                ("conflicting", "unknown"), ("partial", "partial")]:
-        with sdk({"coverage": coverage}) as client:
-            result = jev.judge_matches("Does the policy preserve revisions?", [match()], client=client)
-        judgment = result["matches"][0]["jev"]
-        if coverage == "correction":
-            assert judgment["conflicting_chunk_ids"]
-        else:
-            assert judgment["coverage"] == expected
+def match(document_id="doc1", basis="text", text="The capital is Paris."):
+    return {
+        "document_id": document_id,
+        "version": "v1",
+        "filename": "France.txt",
+        "evidence": [
+            {"evidence_id": f"{document_id}:v1:0", "text": text, "basis": basis, "provenance": {"page": 1}}
+        ],
+    }
 
-
-@pytest.mark.parametrize("source", ["Wrong entity", "Rejected proposal", "Unrelated silence"])
-def test_wrong_entity_rejected_status_or_silence_do_not_promote(source):
-    from tests.ai.test_jev_proof import sdk
-    with sdk({"coverage": "missing", "proof_0_0": "unused"}) as client:
-        result = jev.judge_matches("Question", [match(text=source)], client=client)
-    judgment = result["matches"][0]["jev"]
-    assert not judgment["supporting_chunk_ids"] and not judgment["conflicting_chunk_ids"]
-    assert judgment["coverage"] != "complete"
 
 
 def result_fixture(count, citations=1):
@@ -51,24 +37,9 @@ def result_fixture(count, citations=1):
         m["evidence"] = [
             dict(m["evidence"][0], evidence_id=f"{i}:v1:t{p}") for p in range(citations)
         ]
-        refs = [r["evidence_id"] for r in m["evidence"]]
-        m["jev"] = dict(
-            status="evaluated",
-            label="direct",
-            model_label="direct",
-            coverage="complete",
-            supporting_chunk_ids=refs,
-            conflicting_chunk_ids=refs,
-            possible_conflicting_chunk_ids=refs,
-            evaluated_evidence=[
-                dict(
-                    chunk_id=r["evidence_id"], text=r["text"], text_start=0, text_end=len(r["text"])
-                )
-                for r in m["evidence"]
-            ],
-        )
+        m["answer_check"] = dict(status="answers", score=2.5, evidence_id=m["evidence"][-1]["evidence_id"])
         docs.append(m)
-    return dict(status="ok", matches=docs, evaluation={"status": "evaluated"})
+    return dict(status="ok", matches=docs, answer={"status": "not_requested"})
 
 
 @pytest.mark.parametrize("count", [0, 1, 8, 10, 62, 100])
@@ -83,10 +54,9 @@ def test_all_projected_pages_keep_excerpts_order_and_roles(count):
         )
         for m in page["matches"]:
             assert all(r["text"] for r in m["evidence"])
-            ids = {r["evidence_id"] for r in m["evidence"]}
-            assert set(m["jev"]["supporting_chunk_ids"]) <= ids
+            assert [r["evidence_id"] for r in m["evidence"]] == [m["answer_check"]["evidence_id"]]
         seen.extend(
-            (m["document_id"], m["version"], m["retrieval"], m["jev"]["label"])
+            (m["document_id"], m["version"], m["retrieval"], m["answer_check"]["status"])
             for m in page["matches"]
         )
         if not page["page"]["has_more"]:
@@ -94,26 +64,17 @@ def test_all_projected_pages_keep_excerpts_order_and_roles(count):
         assert page["page"]["returned_count"] > 0
         offset = int(page["page"]["continuation"])
     assert seen == [
-        (m["document_id"], m["version"], m["retrieval"], m["jev"]["label"])
+        (m["document_id"], m["version"], m["retrieval"], m["answer_check"]["status"])
         for m in result["matches"]
     ]
 
-
-def test_many_citations_are_explicitly_omitted_and_never_dangle():
-    page = project_search(result_fixture(1, 80))
-    m = page["matches"][0]
-    ids = {r["evidence_id"] for r in m["evidence"]}
-    assert m["omissions"]["citations"]["supporting_chunk_ids"] == 72
-    for key in ["supporting_chunk_ids", "conflicting_chunk_ids", "possible_conflicting_chunk_ids"]:
-        assert set(m["jev"][key]) == ids
-    assert all(r["text"] for r in m["evidence"])
 
 
 def test_visual_preview_is_honest():
     m = match(basis="image", text="")
     row = project_search({"matches": [m]})["matches"][0]["evidence"][0]
     assert row["basis"] == "image" and row["text"] == ""
-    assert row["assessment"] == "not_evaluated"
+    assert row["roles"] == []
 
 
 def test_actual_sdk_pages_and_bad_cursors(tmp_path, monkeypatch):
@@ -135,8 +96,7 @@ def test_actual_sdk_pages_and_bad_cursors(tmp_path, monkeypatch):
                 "remove_file",
                 "describe",
                 "ask",
-                "list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs",
-                "resolve_jev_decision",
+                "list_documents", "get_taxonomy", "get_organization_history", "list_jobs",
                 "get_job", "list_skills", "read_skill",
             }
             props = next(t for t in schema.tools if t.name == "search").input_schema["properties"]
@@ -296,56 +256,6 @@ def test_candidate_head_work_does_not_hold_index_lock(tmp_path, monkeypatch):
     assert result["metrics"]["storage_backend_batches"] == 2
 
 
-def test_possible_correction_is_not_quality_success():
-    j = dict(
-        status="evaluated",
-        conflicting_chunk_ids=[],
-        possible_conflicting_chunk_ids=["a"],
-        evaluated_evidence=[dict(chunk_id="a")],
-    )
-    m = premise_metrics([dict(expected_correction=True, judgment=j)])
-    assert m["accepted_correction_recall"] == 0 and m["abstentions"] == 1
-    assert m["evidence_id_correctness"] == 1
-
-
-def test_cached_end_to_end_finishes_while_cold_provider_is_blocked(tmp_path, monkeypatch):
-    from symbiknow.ai import proof as jev_proof
-    from tests.ai.test_jev_proof import sdk
-
-    monkeypatch.setattr(server, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.setattr(jev_proof, "_CACHE", jev_proof.ByteLRU())
-    populate(tmp_path, 8)
-    entered, release, done = threading.Event(), threading.Event(), threading.Event()
-
-    def provider(state, questions, client=None):
-        if state["user_question"] == "cat history":
-            entered.set()
-            assert release.wait(5)
-        with sdk({"coverage": "missing"}) as client:
-            return client.system_one(state=state, questions=questions)
-
-    monkeypatch.setattr(jev, "_call", provider)
-    server.search("cat", mode="keyword", limit=8, evaluate=True)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        cold = pool.submit(server.search, "cat history", mode="keyword", limit=8, evaluate=True)
-        assert entered.wait(3)
-
-        def hit():
-            result = server.search("cat", mode="keyword", limit=8, evaluate=True)
-            done.set()
-            return result
-
-        cached = pool.submit(hit)
-        try:
-            assert done.wait(2)
-            assert cached.result()["evaluation"]["cached"] == 8
-        finally:
-            release.set()
-        result = cold.result(timeout=5)
-        assert result["matches"] == []
-        assert result["answer"]["evaluated_count"] == 8
-
 
 def test_unevaluated_passages_are_refreshed_before_publication(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DATA_DIR", tmp_path)
@@ -374,7 +284,7 @@ def test_unevaluated_passages_are_refreshed_before_publication(tmp_path, monkeyp
     monkeypatch.setattr(search, "find_documents", changed)
     result = server.search("cat", mode="keyword", detail="full")
     assert result["matches"][0]["evidence"][0]["text"] == "cat changed extracted window"
-    assert result["matches"][0]["jev"]["reason"] == "evidence_changed"
+    assert "answer_check" not in result["matches"][0]
 
 
 def test_final_snapshot_excludes_supported_cross_process_writer(tmp_path, monkeypatch):
@@ -434,7 +344,7 @@ def test_mixed_visual_and_text_preview_keeps_available_text():
     m["evidence"].append(
         {"evidence_id": "doc1:v1:ocr", "basis": "ocr", "text": "Readable OCR fact."}
     )
-    m["jev"] = {"status": "evaluated", "label": "related"}
+    m["answer_check"] = {"status": "related", "score": -1.0, "evidence_id": "doc1:v1:ocr"}
     row = project_search({"matches": [m]})["matches"][0]["evidence"][0]
     assert row["basis"] == "ocr" and row["text"] == "Readable OCR fact."
 

@@ -249,19 +249,6 @@
    ]
   },
   {
-   "id": "org-decisions-read-only",
-   "skill": "symbiknow-organizing",
-   "prompt": "Show me which organization suggestions are waiting for a decision. Do not change anything.",
-   "checks": [
-    {
-     "tool": "list_jev_decisions"
-    },
-    {
-     "no_tool": "resolve_jev_decision"
-    }
-   ]
-  },
-  {
    "id": "org-metadata-not-evidence",
    "skill": "symbiknow-organizing",
    "prompt": "What do the invoice rules say about payment time? Read the file, don't guess from its name.",
@@ -389,7 +376,7 @@
    "prompt": "Is my text ever sent outside this machine when I use this library? Answer briefly.",
    "checks": [
     {
-     "answer": "(?i)(hosted|provider|jev|judge)"
+     "answer": "(?i)(stays|local|this machine|not sent|no text)"
     }
    ]
   }

@@ -11,9 +11,8 @@ import pytest
 
 from symbiknow.core.application import ApplicationContext
 from symbiknow.core.work import WorkStore
-from symbiknow.freshness.store import FreshnessStore
 from symbiknow.library import storage
-from symbiknow.organization import edits, readmodel, receipts
+from symbiknow.organization import edits, readmodel
 from symbiknow.search import index
 from symbiknow.transfers import exports, folders
 
@@ -75,10 +74,6 @@ def test_stopped_library_restore_preserves_versions_and_all_durable_databases(tm
     newest = storage.save_file(source, b"current source", "private.txt", document_id=meta["document_id"], expected_version="v1")
     index.register_document(source, newest)
     readmodel.initialize(source)
-    receipt = {"id": "manual-decision", "scope": "scope", "action": "skip"}
-    receipts.save(source, receipt)
-    with FreshnessStore(source).connection(create=True) as db:
-        db.execute("INSERT INTO reviews VALUES('scan','finding',1,?)", (json.dumps({"note": "Human review"}),))
     queued = context.jobs.start("original-range", {"item": {"document_id": meta["document_id"], "version": "v1"}})
     context.work.claim("jobs")  # Simulate a stopped owner with an unacknowledged lease.
     if legacy_paths:
@@ -102,15 +97,12 @@ def test_stopped_library_restore_preserves_versions_and_all_durable_databases(tm
         assert storage.read_file(restored, meta["document_id"], version)[0] == expected
     assert [row["version"] for row in storage.list_versions(restored, meta["document_id"])] == ["v1", "v2"]
     assert edits.override(restored, meta["document_id"])["folder"] == "Project"
-    assert receipts.get(restored, "manual-decision") == receipt
-    with FreshnessStore(restored).connection() as db:
-        assert json.loads(db.execute("SELECT payload FROM reviews").fetchone()[0])["note"] == "Human review"
     assert recovered.jobs.process_one()
     result = recovered.jobs.get(queued["job_id"])
     assert result["status"] == "completed"
     assert base64.b64decode(result["result"]["content_base64"]) == b"historical source"
     paths = list(restored.rglob("*.sqlite3"))
-    assert {p.name for p in paths} >= {"manual-organization.sqlite3", "original-ranges.sqlite3", "work.sqlite3", "jev-decisions.sqlite3", "reviews.sqlite3"}
+    assert {p.name for p in paths} >= {"manual-organization.sqlite3", "original-ranges.sqlite3", "work.sqlite3"}
     for file in paths:
         with sqlite3.connect(file) as db:
             assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"

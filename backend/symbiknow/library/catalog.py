@@ -16,12 +16,22 @@ import threading
 import uuid
 
 from symbiknow.library import storage
+from symbiknow.organization.status import normalize
 
 _LOCK = threading.RLock()
 SCHEMA = """
 CREATE TABLE originals(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
 CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 """
+
+
+# What each known topic label means. Topics saved by earlier automatic organization keep their labels.
+DEFINITIONS = {
+    "Storage": "storing files/data, backups, recovery, persistence, retained versions or revision history",
+    "Search": "finding documents/information, search queries, retrieval, matching, ranking or search indexes",
+    "Security": "authentication, authorization, permissions, access control, encryption, credentials or protecting private data",
+    "Research": "a study, investigation, experiment, benchmark, evaluation or comparison of alternatives",
+}
 
 
 def _path(root):
@@ -145,7 +155,7 @@ def inventory_document(metadata, row):
             "indexing_error": _error(status, current.get("index_error")),
             "project": project, "folder": current.get("folder", ""),
             "topics": list(current.get("groups", [])), "groups": list(current.get("groups", [])),
-            "organization_status": current.get("organization_status", "pending"),
+            "organization_status": normalize(current.get("organization_status")),
             "evidence_revision": current.get("evidence_revision", ""),
             "folder_origin": "manual" if organization.get("manual_folder_override") else organization.get("origin", "unknown")}
 
@@ -316,7 +326,6 @@ class CatalogService:
             if cursor:
                 raise ValueError("The taxonomy changed; restart pagination")
             return self._read("taxonomy", args)
-        from symbiknow.ai.topics import DEFINITIONS
         with self.context.snapshots.read():
             revision = _revision(self.root)
             binding = _digest(["taxonomy-v1", revision, dimension, limit])

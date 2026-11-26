@@ -28,7 +28,7 @@ All file types are allowed. Pick the one that suits the content.
 - Above 8,000, split it.
 - 8,000 tokens is roughly 6,000 English words or 32,000 characters. The ratio changes by language.
 
-**Why:** Jev reads at most 12 passages and 16,000 characters per file, so longer files are only sampled.
+**Why:** Search returns short passages. A file about one topic keeps each passage focused, so the right one is found and scored well.
 
 Never split a source original such as a contract, paper or export. Keep it exact, and add a small summary note beside it.
 
@@ -75,7 +75,7 @@ Keep one current file per topic. Update it instead of adding `v2` files; old ver
 - Put longer details (scales, values, relationships and trends) in a text file next to it.
 - Save chart data as CSV or text.
 
-Search reads text only and Jev checks text. A fact that exists only in a picture's pixels cannot be found or checked.
+Search reads text only. A fact that exists only in a picture's pixels cannot be found or checked.
 
 ## Before upload
 

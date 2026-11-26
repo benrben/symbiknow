@@ -65,36 +65,9 @@ def purge_document(root, identity):
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
-# A full reset retires these correction kinds for the documents it resets.
+# Earlier full resets left markers that retire these correction kinds; the overlay below still honours them.
 RESET_ACTIONS = {"grouping": ("correct-folder", "replace-topics"),
                  "links": ("retract-link", "supersede-link", "supplement-link")}
-
-
-def reset(root, identities, *, grouping, links, request_id):
-    """Retire earlier corrections for a reset; history stays and later ones apply.
-
-    One marker per corrected document names the retired kinds. The overlay
-    ignores records of those kinds that precede it, so corrections made after
-    the reset begins remain authoritative. Replays are idempotent.
-    """
-    retired = [action for scope, on in (("grouping", grouping), ("links", links)) if on
-               for action in RESET_ACTIONS[scope]]
-    if not retired or not _path(root).exists():
-        return []
-    selected = set(identities)
-    with _db(root) as db:
-        corrected = sorted({r[0] for r in db.execute("SELECT DISTINCT document FROM corrections")} & selected)
-        timestamp = datetime.now(timezone.utc).isoformat()
-        for identity in corrected:
-            marker = f"reset:{request_id}:{identity}"
-            db.execute("INSERT OR IGNORE INTO corrections VALUES(?,?,?)", (marker, identity, json.dumps(dict(
-                id=marker, document_id=identity, action="reset-corrections", retires=retired,
-                request_id=request_id, actor="organization-reset", policy=POLICY, timestamp=timestamp,
-                reason="Full organization reset; earlier corrections are kept as history only"))))
-    if corrected:
-        from symbiknow.organization import readmodel
-        readmodel.refresh(root, corrected)
-    return corrected
 
 
 def records(root, identities):
@@ -279,12 +252,12 @@ def apply(context, args):
                 # Verify anchors and exact submitted spans against current evidence.
                 refs = [(identity, row["version"], value["source_chunk_id"]),
                         (key[0], key[1], value["target_chunk_id"])]
-                from symbiknow.ai.link_evidence import proof_references
+                from symbiknow.organization.link_proof import proof_references
                 refs += proof_references(value)
                 resolved = index.resolve_evidence_many(root, refs)
                 if any(ref[0] not in {identity, key[0]} for ref in refs):
                     raise ValueError("A targeted correction must retain context from its inspected endpoints")
-                from symbiknow.ai.link_evidence import validate_link_proof
+                from symbiknow.organization.link_proof import validate_link_proof
                 try:
                     validate_link_proof(value, identity, resolved, metadata=storage.metadata_many(root, [identity, key[0]]))
                 except ValueError as exc:

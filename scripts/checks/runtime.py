@@ -1,4 +1,4 @@
-"""Real Eyes text search vectors and optional live Jev probes. No substitutes."""
+"""Real Eyes text search vectors and a real Pointer answer score. No substitutes."""
 
 import json
 import os
@@ -13,7 +13,7 @@ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 os.environ.setdefault("HF_HOME", str(Path("data/models").resolve()))
 
 from symbiknow.embeddings.runtime import get_embedder  # noqa: E402
-from symbiknow.ai.jev import judge_matches  # noqa: E402
+from symbiknow import senses  # noqa: E402
 
 started = time.perf_counter()
 embedder = get_embedder()
@@ -28,22 +28,9 @@ report = {
     "elapsed_seconds": time.perf_counter() - started,
 }
 report["answer_ranks_first"] = report["text_similarity"] > report["unrelated_similarity"]
-report["jev"] = judge_matches(
+report["pointer"] = dict(zip(("answer", "unrelated"), senses.pointer_scores(
     "What is France's capital?",
-    [
-        {
-            "document_id": "runtime-probe",
-            "version": "v1",
-            "evidence": [
-                {
-                    "evidence_id": "runtime-probe:v1:0",
-                    "text": "France's capital is Paris.",
-                    "basis": "text",
-                }
-            ],
-        }
-    ],
-)
+    [("France.txt", "France's capital is Paris."), ("Baking.txt", "The recipe needs two eggs and flour.")])))
 print(json.dumps(report, indent=2))
-if report["jev"]["status"] != "evaluated":
-    print("Live Jev check incomplete; set TYPESAFE_API_KEY in .env.", file=sys.stderr)
+if report["pointer"]["answer"] <= report["pointer"]["unrelated"]:
+    print("Pointer did not rank the answering passage first.", file=sys.stderr)

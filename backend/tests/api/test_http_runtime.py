@@ -32,7 +32,6 @@ def test_shared_http_clients_browser_and_one_worker(tmp_path, monkeypatch):
 
     monkeypatch.setattr(server, "_worker", worker)
     # Unsupported bytes exercise the actual worker without loading model weights.
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -55,9 +54,9 @@ def test_shared_http_clients_browser_and_one_worker(tmp_path, monkeypatch):
             tool_lists = await asyncio.gather(first.list_tools(), second.list_tools())
             assert all(
                 {t.name for t in result.tools}
-                == {"upload", "download", "search", "ask", "resolve_jev_decision",
+                == {"upload", "download", "search", "ask",
                     "upload_folder", "download_folder", "remove_file", "describe", "get_job",
-                    "list_documents", "get_taxonomy", "list_jev_decisions",
+                    "list_documents", "get_taxonomy",
                     "get_organization_history", "list_jobs", "list_skills", "read_skill"}
                 for result in tool_lists
             )

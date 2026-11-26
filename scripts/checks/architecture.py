@@ -92,9 +92,8 @@ def check_source(source, relative):
                     fail(node, "generic bridge must use static relative imports internally")
             if target == "sqlite3.connect" and relative not in {
                 "backend/symbiknow/library/storage.py", "backend/symbiknow/organization/edits.py",
-                "backend/symbiknow/freshness/store.py", "backend/symbiknow/organization/readmodel.py",
+                "backend/symbiknow/organization/readmodel.py",
                 "backend/symbiknow/core/work.py",
-                "backend/symbiknow/organization/receipts.py",
                 "backend/symbiknow/organization/history.py", "backend/symbiknow/library/catalog.py",
                 "backend/symbiknow/organization/corrections.py",
                 "backend/symbiknow/organization/projects.py",

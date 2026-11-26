@@ -264,39 +264,6 @@ def _project(project, evidence, existing):
             "identity_evidence": list(combined_evidence.values())}
 
 
-def reset_ownership(root, identities, *, request_id):
-    """A full grouping reset retires active owner corrections into history.
-
-    The prior correction stays in history beside a reset entry; a correction
-    made after the reset begins is a new active record. Replays are idempotent.
-    """
-    if not _path(root).exists():
-        return []
-    from itertools import islice
-    from symbiknow.organization import readmodel
-    retired, iterator = [], iter(dict.fromkeys(identities))
-    timestamp = datetime.now(timezone.utc).isoformat()
-    with _database(root) as db:
-        db.execute("BEGIN IMMEDIATE")
-        while batch := list(islice(iterator, 256)):
-            for identity, payload in db.execute(
-                    "SELECT id,payload FROM ownership WHERE id IN (" + ",".join("?" for _ in batch) + ")", batch).fetchall():
-                previous = json.loads(payload)
-                token = f"reset:{request_id}:{identity}"
-                db.execute("INSERT OR IGNORE INTO history VALUES(?,?)", (token, json.dumps({
-                    "document_id": identity, "action": "reset-ownership", "revision": token,
-                    "actor": "organization-reset", "created_at": timestamp, "request_id": request_id,
-                    "reason": "Full organization reset; the owner correction is kept as history only",
-                    "previous_revision": previous.get("revision"), "previous": previous})))
-                db.execute("DELETE FROM ownership WHERE id=?", (identity,))
-                retired.append(identity)
-        if retired:
-            db.execute("INSERT OR REPLACE INTO metadata VALUES('revision',?)", (str(uuid.uuid4()),))
-    if retired:
-        readmodel.refresh(root, retired)
-    return retired
-
-
 def correct_ownership(root, document_id, project, *, expected_version,
                       expected_evidence_revision, expected_manual_revision,
                       reason, evidence, actor="user", expected_ownership_revision=None):

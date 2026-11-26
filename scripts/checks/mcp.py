@@ -1,4 +1,4 @@
-"""A live stdio MCP → OCFL → Docling → Eyes → Jev check."""
+"""A live stdio MCP → OCFL → Docling → Eyes → Pointer check (local Ask)."""
 
 import argparse
 import asyncio
@@ -75,8 +75,8 @@ async def run():
                 "remove_file",
                 "ask",
                 "get_job",
-                "resolve_jev_decision",
-                "list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs",
+                "describe",
+                "list_documents", "get_taxonomy", "get_organization_history", "list_jobs",
                 "list_skills", "read_skill",
             }
             original = b"France is in Europe. The capital of France is Paris."
@@ -134,30 +134,23 @@ async def run():
             query_seconds = time.perf_counter() - started
             assert answer["matches"][0]["document_id"] == saved["document_id"]
             assert answer["matches"][0]["version"] == "v1"
-            assert answer["evaluation"]["status"] == "evaluated"
-            assert answer["matches"][0]["jev"]["label"] == "direct"
-            for _ in range(40):
-                organization = (
-                    await call(
-                        session,
-                        "search",
-                        {
-                            "query": "France",
-                            "mode": "keyword",
-                            "limit": 1,
-                            "detail": "full",
-                        },
-                    )
-                )["matches"][0]
-                if organization["organization_status"] == "evaluated":
-                    break
-                await asyncio.sleep(0.25)
-            assert organization["organization_status"] == "evaluated"
+            assert answer["answer"]["status"] == "answered", answer["answer"]
+            assert answer["answer"]["document_id"] == saved["document_id"]
+            assert answer["matches"][0]["answer_check"]["status"] == "answers"
+            organization = (
+                await call(
+                    session,
+                    "search",
+                    {"query": "France", "mode": "keyword", "limit": 1, "detail": "full"},
+                )
+            )["matches"][0]
+            assert organization["organization_status"] == "not_evaluated"
             return {
                 "tools": sorted(t.name for t in tools.tools),
                 "real_bytes_verified": True,
                 "model": model_id(),
-                "jev": answer["matches"][0]["jev"],
+                "answer": answer["answer"],
+                "answer_check": answer["matches"][0]["answer_check"],
                 "organization": {
                     key: organization[key]
                     for key in ("organization_status", "folder", "groups", "links")

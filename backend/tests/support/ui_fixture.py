@@ -13,7 +13,6 @@ import os
 import tempfile
 import uuid
 from io import BytesIO
-from types import SimpleNamespace
 
 from PIL import Image, ImageDraw
 import uvicorn
@@ -21,7 +20,7 @@ from symbiknow.api import mcp as server
 from symbiknow.library import storage
 from symbiknow.search import index as search
 from symbiknow.ingestion import service as ingest
-from symbiknow.ai import jev
+from symbiknow import senses
 from symbiknow.api import http as ui
 from symbiknow.embeddings import runtime as embeddings
 from tests.search.test_search import FixtureEmbedder
@@ -108,7 +107,6 @@ def main():
     with tempfile.TemporaryDirectory(prefix="symbiknow-browser-") as temporary:
         server.DATA_DIR = Path(temporary)
         server.STORAGE_ONLY = False
-        os.environ["TYPESAFE_API_KEY"] = "browser-fixture-not-a-real-key"
         embedder = BrowserEmbedder()
         embeddings.get_embedder = lambda: embedder
         search.get_embedder = lambda: embedder
@@ -117,47 +115,19 @@ def main():
         # production compatibility checks remain unchanged in symbiknow.embeddings.runtime.
         embeddings.validate_index = validate_fixture_index
 
-        def test_call(state, questions, client=None):
-            # Pure local fixture: no HTTP client, transport, provider or credentials.
-            # SDK serialization is covered separately by test_jev.py's MockTransport.
+        def fixture_pointer(query, passages):
+            # Deterministic local stand-in for Pointer: the share of question words a passage holds, from -3 to +3.
+            # This tests UI behavior with the answer states, not the model's quality.
             if os.environ.get("SYMBIKNOW_REVIEW_FIXTURE"):
                 import time
 
                 time.sleep(1.5)  # Make genuine job progress observable in this opt-in fixture.
-            labels = {"judge_0": "direct", "judge_1": "partial", "judge_2": "related"}
-            if "documents" in state and any(k.startswith("relation_") for k in questions):
-                # Explicit synthetic maintenance findings for browser workflow
-                # tests. This tests UI behavior, not hosted model quality.
-                labels.update({key: "same" if key.startswith(("subject_", "setting_")) else
-                               "applicable" if key.startswith("period_") else "incompatible" for key in questions})
-            return SimpleNamespace(
-                model="jev-browser-fixture",
-                choices={
-                    key: SimpleNamespace(
-                        choice=labels.get(key, next(iter(question.criteria))), confidence=0.95,
-                        probabilities={option: float(option == labels.get(key, next(iter(question.criteria))))
-                                       for option in question.criteria},
-                    )
-                    for key, question in questions.items()
-                    if question.type == "choice"
-                },
-                nouls={
-                    key: SimpleNamespace(
-                        noul=0.01
-                        if key.startswith(
-                            (
-                                "conflict_", "premise_", "disagreement_", "cross_", "period_",
-                                "historical_", "obsolete_", "scope_mismatch_",
-                            )
-                        )
-                        else 0.95
-                    )
-                    for key, question in questions.items()
-                    if question.type == "noul"
-                },
-            )
+            words = {word for word in query.lower().replace("?", " ").split() if len(word) > 3}
+            return [6.0 * len({w for w in words if w in text.lower()}) / max(1, len(words)) - 3.0
+                    for _, text in passages]
 
-        jev._call = test_call
+        senses.available = lambda name: name == "pointer" or senses.stats()[name]["available"]
+        senses.pointer_scores = fixture_pointer
         storage.init_storage(temporary)
         fixtures = [
             (
@@ -353,21 +323,6 @@ def main():
             from tests.support.media_samples import add_media_samples
 
             add_media_samples(temporary, embedder)
-        if os.environ.get("SYMBIKNOW_DECISION_FIXTURE"):
-            # Opt-in deterministic uncertainty; no hosted model calls.
-            source, target = docs[:2]
-            se = search.document_evidence(temporary, source["document_id"], source["version"])[0]
-            te = search.document_evidence(temporary, target["document_id"], target["version"])[0]
-            target_row = search.get_document_status(temporary, target["document_id"])
-            search.save_organization(temporary, source["document_id"], source["version"], {
-                "status": "evaluated", "folder": "", "groups": [], "links": [],
-                "evidence_ids": [se["evidence_id"]],
-                "ownership": {"outcome": "multiple_projects", "candidates": {"o0": "Engineering", "o1": "Research"}},
-                "dependency_evidence_revisions": {target["document_id"]: target_row["evidence_revision"]},
-                "link_evaluations": [{"document_id": target["document_id"], "version": target["version"],
-                    "source_chunk_id": se["evidence_id"], "target_chunk_id": te["evidence_id"],
-                    "accepted": False, "relation": "none", "topic": .67}],
-            })
         metadata_rows = int(os.environ.get("SYMBIKNOW_METADATA_ROWS", "0"))
         if metadata_rows:
             # Added rows deliberately have no OCFL originals; normal startup

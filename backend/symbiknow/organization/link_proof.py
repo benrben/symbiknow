@@ -1,53 +1,52 @@
-"""Exact, bounded claim spans and their retained interpretation context."""
+"""Stored link proofs: exact, bounded claim spans must still match the current original text.
+
+Links saved by earlier automatic organization and manual corrections carry a proof. Reading or saving a link
+re-checks every copied character against the current passages, so a changed original can never keep a stale link.
+"""
 import hashlib
 import re
 
-
-def span(document, window, start=0, end=None):
-    end = len(window["text"]) if end is None else end
-    text = window["text"][start:end]
-    return dict(document_id=document["document_id"], version=document["version"],
-                chunk_id=window["chunk_id"], text_start=window["text_start"] + start,
-                text_end=window["text_start"] + end, text=text,
-                sha256=hashlib.sha256(text.encode()).hexdigest())
+POLICY = "reviewed-link-proof-1"
+MAX_SPAN_TEXT = 16000
+CRITERIA = {"supports": "entails_target_claim", "contradicts": "incompatible_claims", "related": "shared_subject"}
 
 
-def claim_options(window):
-    """Candidates are exact complete spans, never generated or cleaned claims."""
-    text = window["text"]
-    options = {"whole": (0, len(text))}
-    boundaries = [0, *(m.end() for m in re.finditer(r"(?<=[.!?])\s+|\n\s*\n", text)), len(text)]
-    ranges = []
-    for start, end in zip(boundaries, boundaries[1:]):
-        while start < end and text[start].isspace():
-            start += 1
-        while end > start and text[end - 1].isspace():
-            end -= 1
-        if start < end and (start, end) != (0, len(text)):
-            ranges.append((start, end))
-    # A whole-passage choice always remains available. No candidate ends in the
-    # middle of a sentence merely to fit a request budget.
-    for i, (start, end) in enumerate(ranges[:12]):
-        options[f"s{i}"] = (start, end)
-    return options
+def _span(document, chunk_id, text, start, end):
+    claim = text[start:end]
+    return dict(document_id=document["document_id"], version=document["version"], chunk_id=chunk_id,
+                text_start=start, text_end=end, text=claim, sha256=hashlib.sha256(claim.encode()).hexdigest())
 
 
-def claim_criteria(window):
-    return {**{key: window["text"][start:end] for key, (start, end) in claim_options(window).items()},
-            "insufficient": "No concrete claim or explicit reference can be selected without losing essential qualifiers."}
+def reviewed_proof(source, target, source_chunk, target_chunk, *, relation, actor, reason,
+                   source_range=None, target_range=None):
+    """The proof for a relationship a person (or an agent acting for one) chose by hand, with no model involved.
 
-
-def link_proof(docs, source, target, source_claim, target_claim, relation, checks, scopes=()):
-    from symbiknow.ai import proof
-    selected_docs = [docs[0], next(d for d in docs if d["document_id"] == target_claim["document_id"])]
+    source/target are {"document_id", "version"}; each chunk holds its complete original passage
+    ("evidence_id" or "chunk_id", and "text"). A range is (start, end) character offsets into that passage; by
+    default the claim is the whole passage. Authorization and the current source/evidence/manual guards belong to
+    the correction service, which re-validates every character with validate_link_proof before storing.
+    """
+    if not actor or not reason:
+        raise ValueError("A reviewed proof needs its actor and reason")
+    if relation not in CRITERIA:
+        raise ValueError("Reviewed relationships are related, supports or contradicts")
+    sides = []
+    for document, chunk, bounds in ((source, source_chunk, source_range), (target, target_chunk, target_range)):
+        text = chunk["text"]
+        if len(text) > MAX_SPAN_TEXT:
+            raise ValueError("Review needs complete bounded original claim context")
+        start, end = bounds or (0, len(text))
+        if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(text):
+            raise ValueError("Reviewed claim is outside its original chunk")
+        chunk_id = chunk.get("evidence_id", chunk.get("chunk_id"))
+        sides.append((_span(document, chunk_id, text, start, end), _span(document, chunk_id, text, 0, len(text))))
+    (claim_source, context_source), (claim_target, context_target) = sides
     return dict(
-        policy=proof.VERSION,
-        criterion={"supports": "entails_target_claim", "contradicts": "incompatible_claims",
-                   "related": "shared_subject"}[relation],
-        source=source_claim, target=target_claim,
-        source_context=span(selected_docs[0], source), target_context=span(selected_docs[1], target),
-        context=proof.dependencies(docs),
-        context_scope=list(scopes), checks=checks,
+        policy=POLICY, criterion=CRITERIA[relation], source=claim_source, target=claim_target,
+        source_context=context_source, target_context=context_target,
+        context=[{**{k: v for k, v in context.items() if k != "text"}, "truncated": False,
+                  "original_text_length": context["text_end"]} for context in (context_source, context_target)],
+        context_scope=[], checks={"human_review": True}, review={"actor": actor, "reason": reason},
     )
 
 

@@ -8,12 +8,13 @@ the same originals, version history, and searchable evidence.
 - **Find the evidence:** search the text of every file and follow cited passages. Search reads
   text only: an image is found through the description saved with it.
 - **Work across tools:** upload, update, and download files or folders through MCP.
-- **Review the collection:** use manual organization and optional Jev suggestions for
-  folders, relationships, checked answers, and potentially outdated documents.
+- **Organize by hand:** place files in folders and groups yourself; manual moves, corrections and
+  their history are kept. Nothing is organized automatically.
+- **Ask locally:** Ask retrieves passages and scores each one against the question with Symbiknow's
+  own Pointer model. The best passage is the answer if it reaches a score cut-off; otherwise the
+  library has no answer. The calling agent words the final answer from the cited passage.
 
-Originals and indexes stay local. Optional Jev features send selected text to the
-configured hosted provider. Findings are suggestions; a scan does not prove every
-document is current.
+Originals, indexes, search and answers all stay on this machine; no text is sent to any hosted service.
 
 ## Quick start
 
@@ -35,7 +36,7 @@ Review `.env` before indexing. Search runs on Symbiknow's own three small models
 Pointer puts the passage that answers first, and the change judge lists what changed between
 versions. They pick CUDA, then Apple MPS, then CPU (`SYMBIKNOW_SENSES_DEVICE`). An index built
 by an earlier model (EmbeddingGemma) is re-indexed automatically at startup; keyword search
-works meanwhile. Set `TYPESAFE_API_KEY` to enable Jev.
+works meanwhile.
 Docling's document-reading models may download during the first conversion. `SYMBIKNOW_STORAGE_ONLY=1` enables original
 transfers without ingestion/search.
 
@@ -52,12 +53,17 @@ For a standalone stdio owner instead, stop that backend and run `uv run symbikno
 The backend package is `backend/symbiknow`; frontend features live under
 `frontend/src/features`. Old `app.*` launchers are retired.
 
-Jev handles confident organization quietly. Its blue button shows unresolved folder
-and connection decisions with Accept, Change, and Skip. MCP agents can resolve a known
-decision through `resolve_jev_decision`; handled decisions stay resolved,
-and changed files invalidate old proposals. Manual review history remains under Library
-actions. Back up `temp/jev-decisions.sqlite3` with the rest of the data directory.
-Existing JSON receipts and manual placements migrate transactionally at startup.
+Folders, groups and relationships saved by earlier automatic organization stay and keep working,
+and manual placements, corrections and their history are unchanged. A document that was not
+placed by earlier automatic organization reads as `not_evaluated`, as do documents that were once
+marked failed or pending. A changed or deleted file removes the links and groups that cited its old text.
+
+**Ask** (the MCP `ask` tool, `search` with `mode="answer"` or `evaluate=true`, and the browser's Ask)
+returns `answer.status`: `answered` (with `document_id`, `version`, `evidence_id` and `score` of the best
+passage), `not_found` (no passage reached the cut-off) or `unavailable` (the Pointer model is off or
+missing; matches still come back). Each match carries `answer_check` (`answers` or `related`, with the
+score and its best passage). The cut-off is `ANSWER_LOGIT` in `backend/symbiknow/search/pointer.py`;
+set `SYMBIKNOW_ANSWER_LOGIT` to change it without editing code.
 
 **Ask an agent** opens the local chat panel. Claude Code, Codex, or Antigravity CLI
 must already be installed and signed in. Claude requires restricted-tool support;
@@ -86,13 +92,13 @@ settings. Versions older than the verified minimum remain unavailable; each star
 ## Background work and performance
 
 Uploads acknowledge durable chunks before verification and indexing. Semantic,
-hybrid, checked and grep searches, Ask,
-folder transfers, organization rebuilds, folder moves and preview generation use
+hybrid, answer and grep searches, Ask,
+folder transfers, folder moves and preview generation use
 persistent jobs. MCP clients poll `get_job`; final upload chunks return a job ID
 per file. The bundled CLI and browser handle polling with backoff. Retrying an
 upload requires the same request ID and bytes. Restart resumes unfinished jobs.
 Reconnect existing MCP clients after upgrading so they discover `get_job`.
-Search, hosted judging, previews and bulk operations have reserved worker capacity.
+Search, Ask, previews and bulk operations have reserved worker capacity.
 Each of those four pools admits up to 256 queued or running jobs, so bulk uploads
 cannot consume the search queue. Inactive upload chunks expire after 24 hours;
 staging is capped at 1,024 unfinished files and 2 GiB (or the configured file-size
@@ -162,7 +168,7 @@ Skills ask agents to keep authored documents near 4,000 tokens and split them ab
 never blocked. Source originals stay whole.
 
 `uv run python benchmarks/skill_evals.py --label NAME` runs a real Claude CLI agent
-against a temporary library with Jev off. Its synthetic tasks are a regression signal,
+against a temporary library. Its synthetic tasks are a regression signal,
 not a general quality measure.
 
 ## Agent knowledge
@@ -178,7 +184,7 @@ uv run symbiknow-client --url http://127.0.0.1:8765/mcp \
 ```
 
 The hub maps status, history, architecture, setup, working rules, testing, storage,
-search, Jev, organization, freshness, in-app agents, frontend, MCP limits and decisions
+search, organization, in-app agents, frontend, MCP limits and decisions
 to 15 focused documents in the `Symbiknow` library folder.
 Search their content with `search(query="distinctive topic", mode="keyword")`.
 Guides are reference material, not authorization to run actions.
@@ -203,11 +209,9 @@ architecture/contracts, lint, production builds and dedicated performance browse
 regressions. Browser fixtures use isolated libraries and current controls;
 Chromium, Firefox and WebKit quality checks and responsive mobile checks run in CI.
 The stopped-owner restore drill covers historical originals, range downloads,
-durable job recovery, manual placements, decision receipts and freshness records.
+durable job recovery and manual placements.
 Clean Python and frontend dependency installs passed in temporary environments on
 the development machine; this does not certify a fresh machine or cold model setup.
-Small real-provider answer and freshness evaluations also passed; their synthetic,
-author-labeled cases are not independent accuracy certification.
 Review/fix evidence is under `artifacts/fixes-2026-10-23/` and
 `artifacts/review-2026-10-23/`; earlier performance distributions are under
 `artifacts/performance-after-2026-10-23/`.

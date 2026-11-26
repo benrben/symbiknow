@@ -35,8 +35,9 @@ def test_folder_stdio_round_trip_restart_and_snapshot(tmp_path):
             tools = {t.name: t for t in (await client.list_tools()).tools}
             assert set(tools) == {
                 "ask",
-                "list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs",
-                "resolve_jev_decision", "get_job", "list_skills", "read_skill",
+                "describe",
+                "list_documents", "get_taxonomy", "get_organization_history", "list_jobs",
+                "get_job", "list_skills", "read_skill",
                 "upload",
                 "download",
                 "search",

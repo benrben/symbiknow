@@ -119,111 +119,14 @@ def test_real_continuation_detects_changes_without_derived_revision(
     assert json.dumps(window["result"])
 
 
-@pytest.mark.parametrize("status", ["accepted", "possible"])
-def test_compact_disagreement_citations_remain_local_and_resolvable(status):
-    from symbiknow.search.projection import project_search
-
-    result = result_fixture(2, 12)
-    for m in result["matches"]:
-        refs = [e["evidence_id"] for e in m["evidence"]]
-        m["jev"].update(
-            evidence_disagreement=status,
-            disagreement_chunk_ids=refs,
-            disagreement_scope="supplied applicable passages across documents",
-        )
-    page = project_search(result)
-    for m in page["matches"]:
-        refs = set(m["jev"]["disagreement_chunk_ids"])
-        evidence = {r["evidence_id"]: r for r in m["evidence"]}
-        assert m["jev"]["evidence_disagreement"] == status
-        assert refs == evidence.keys()
-        assert all(ref.startswith(m["document_id"] + ":") for ref in refs)
-        assert all("disagreement" in evidence[ref]["roles"] for ref in refs)
-        assert m["omissions"]["citations"]["disagreement_chunk_ids"] == 4
 
 
-@pytest.mark.parametrize("mutation", ["head", "passage", "scope"])
-def test_cross_document_decisions_require_all_current_compared_windows(
-    tmp_path, monkeypatch, mutation
-):
-    from symbiknow.ai import jev
-
-    monkeypatch.setattr(server, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    docs = populate(tmp_path, 2)
-
-    def provider(query, matches, **kwargs):
-        refs = []
-        for m in matches:
-            ref = m["evidence"][0]["evidence_id"]
-            text = m["evidence"][0]["text"]
-            refs.append(ref)
-            m["jev"] = dict(
-                status="evaluated",
-                label="direct",
-                policy_label="direct",
-                coverage="complete",
-                supporting_chunk_ids=[ref],
-                evaluated_evidence=[
-                    dict(chunk_id=ref, text=text, text_start=0, text_end=len(text))
-                ],
-            )
-        target = docs[0]
-        if mutation == "head":
-            storage.save_file(
-                tmp_path, b"new cat head", "cat.txt", document_id=target["document_id"]
-            )
-        elif mutation == "scope":
-            search.save_organization(
-                tmp_path,
-                target["document_id"],
-                "v1",
-                dict(status="evaluated", folder="Other", groups=[]),
-            )
-        else:
-            search.put_chunks(
-                tmp_path,
-                target,
-                [
-                    dict(
-                        chunk_id=f"{target['document_id']}:v1:t0",
-                        text="cat changed counterpart passage",
-                        basis="text",
-                        vector=[1.0, 0.0, 0.1],
-                        provenance_json="{}",
-                    )
-                ],
-                "review9-test",
-            )
-        return dict(
-            status="evaluated",
-            matches=matches,
-            cross_document_assessment=dict(
-                status="evaluated",
-                compared_chunk_ids=refs,
-                probabilities={ref: 0.01 for ref in refs},
-            ),
-        )
-
-    monkeypatch.setattr(jev, "judge_matches", provider)
-    result = server.search("cat", mode="keyword", folder="Project", evaluate=True, detail="full")
-    assert result["matches"] == []  # Invalidated judgments cannot remain answer results.
-    assert result["answer"]["status"] == "unavailable"
-    assert result["answer"]["not_evaluated_count"] >= 1
-    assert result["evaluation"]["cross_document_assessment"]["status"] == "unavailable"
-    assert result["evaluation"]["cross_document_assessment"]["reason"] == "evidence_changed"
-
-
-def test_cursor_binds_active_judgment_policy(tmp_path, monkeypatch):
-    from symbiknow.ai import jev
-
+def test_cursor_binds_the_answer_cutoff(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DATA_DIR", tmp_path)
     monkeypatch.setattr(server, "search_full", lambda *args: result_fixture(100, 3))
     args = dict(query="Q", limit=100)
     first = server.search(**args)
     cursor = first["page"]["continuation"]
-    monkeypatch.setattr(
-        jev, "POLICY_VERSION", jev.POLICY_VERSION + "-changed"
-    )
-    with pytest.raises(ValueError, match="evaluation policy differ; restart search"):
+    monkeypatch.setenv("SYMBIKNOW_ANSWER_LOGIT", "2.5")
+    with pytest.raises(ValueError, match="answer cut-off differ; restart search"):
         server.search(**args, continuation=cursor)

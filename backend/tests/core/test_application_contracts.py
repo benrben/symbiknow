@@ -43,12 +43,11 @@ def test_library_context_does_not_share_mutable_facts(tmp_path, monkeypatch):
     first = server.application()
     first.status_cache["identity"] = {"version": "v1"}
     first.retry_ids.add("identity")
-    first.organization_attempts.add(("identity", "v1"))
     first.schedule("identity")
     monkeypatch.setattr(server, "DATA_DIR", tmp_path / "two")
     second = server.application()
     assert first.DATA_DIR != second.DATA_DIR
-    assert not second.status_cache and not second.retry_ids and not second.organization_attempts
+    assert not second.status_cache and not second.retry_ids
     assert second.pending.empty()
     assert first.status_cache == {"identity": {"version": "v1"}}
     assert first.pending.get_nowait() == "identity"

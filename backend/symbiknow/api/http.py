@@ -19,6 +19,7 @@ from symbiknow.library import storage
 from symbiknow.organization.policy import clean_text
 from symbiknow.library.service import public
 from symbiknow.search.index import get_document_status
+from symbiknow.search.pointer import ASK_LIMIT, MAX_ASK_LIMIT
 
 BUILD = REPO_ROOT / "frontend" / "dist"
 
@@ -285,8 +286,8 @@ def search_presentation(result):
     for match in result["matches"]:
         match.pop("source", None)
         passages = [r for r in match.get("evidence", []) if r.get("text")]
-        supports = match.get("jev", {}).get("supporting_chunk_ids", [])
-        chosen = next((r for r in passages if r.get("evidence_id") in supports), None)
+        best = match.get("answer_check", {}).get("evidence_id")
+        chosen = next((r for r in passages if r.get("evidence_id") == best), None)
         match["excerpt"] = clean_text(
             (chosen or (passages[0] if passages else {})).get("text", "")
         )
@@ -326,16 +327,9 @@ async def api(request: Request):
                 if result.get("result") and "matches" in result["result"]:
                     search_presentation(result["result"])
                 return JSONResponse(result)
-            if action == "jev-decisions":
-                return JSONResponse(await run_in_threadpool(server.application().decisions.list, int(p.get("limit", 50)), p.get("after", "")))
-            if action == "freshness":
-                return JSONResponse(await run_in_threadpool(
-                    server.application().freshness.get, p.get("scan_id"), p.get("after", ""),
-                    int(p.get("limit", 30)), p.get("category"), p.get("document_id")))
             if action == "runtime":
                 import os
                 from symbiknow import senses
-                from symbiknow.freshness import judgments as freshness_judgments
                 from symbiknow.embeddings.runtime import get_embedder, runtime_name
 
                 return JSONResponse(
@@ -344,7 +338,6 @@ async def api(request: Request):
                         "runtime": runtime_name(),
                         "model": await run_in_threadpool(get_embedder().stats),
                         "senses": await run_in_threadpool(senses.stats),
-                        "freshness_sense_screen": dict(freshness_judgments.SENSE_SCREEN),
                         "accounting": "GPU allocator values overlap process physical footprint; do not add them.",
                     }
                 )
@@ -424,11 +417,6 @@ async def api(request: Request):
                     lambda: [public(get_document_status(server.DATA_DIR, i)) for i in ids]
                 )
                 return JSONResponse({"documents": rows, "links": links[:100]})
-            if action == "rebuild":
-                from symbiknow.organization.rebuild import progress as rebuild_progress
-
-                state = await run_in_threadpool(rebuild_progress)
-                return JSONResponse(state)
         else:
             # Enforce a small, streamed body cap before JSON parsing.
             body = bytearray()
@@ -443,20 +431,6 @@ async def api(request: Request):
                 return JSONResponse(await run_in_threadpool(server.application().corrections.apply, args))
             if action == "project-ownership":
                 return JSONResponse(await run_in_threadpool(server.application().corrections.correct_ownership, args))
-            if action == "jev-decision":
-                return JSONResponse(await run_in_threadpool(
-                    server.application().decisions.resolve, args["decision_id"],
-                    args["action"], args.get("value"), actor="user"))
-            if action == "freshness":
-                return JSONResponse(await run_in_threadpool(
-                    server.application().freshness.start, args.get("document_ids"),
-                    args.get("reference_document_ids"), args.get("request_id")))
-            if action == "freshness-cancel":
-                return JSONResponse(await run_in_threadpool(server.application().freshness.cancel, args["scan_id"]))
-            if action == "freshness-review":
-                return JSONResponse(await run_in_threadpool(
-                    server.application().freshness.review, args["scan_id"], args["finding_id"],
-                    args["expected_revision"], args["decision"], args.get("note", "")))
             if action == "bulk-download":
                 return JSONResponse(await run_in_threadpool(server.application().jobs.start, "bulk-export", {"documents": args.get("documents", [])}))
             if action == "delete-folder":
@@ -514,9 +488,9 @@ async def api(request: Request):
                 if action == "ask" or args.get("evaluate") or args.get("mode") == "answer":
                     options = {k: v for k, v in args.items() if k in {"query", "mode", "limit", "folder", "group"}}
                     if action == "ask":
-                        if not 1 <= options.get("limit", 3) <= 3:
-                            raise ValueError("Ask checks between 1 and 3 files")
-                        options.update(mode="semantic", limit=options.get("limit", 3))
+                        if not 1 <= options.get("limit", ASK_LIMIT) <= MAX_ASK_LIMIT:
+                            raise ValueError(f"Ask reads between 1 and {MAX_ASK_LIMIT} files")
+                        options.update(mode="hybrid", limit=options.get("limit", ASK_LIMIT))
                     options["evaluate"] = True
                     return JSONResponse(await run_in_threadpool(server.application().jobs.start, "ask", options))
                 result = await run_in_threadpool(server.ask if action == "ask" else server.submit_search, **dict(args, detail="full"))
@@ -524,8 +498,6 @@ async def api(request: Request):
                     return JSONResponse(result)
                 search_presentation(result)
                 return JSONResponse(result)
-            if action == "rebuild":
-                return JSONResponse(await run_in_threadpool(server.application().jobs.start, "organization-rebuild", args))
         return JSONResponse({"error": "Unknown action"}, status_code=404)
     except (FileNotFoundError, KeyError):
         return JSONResponse({"error": "Document or requested data not found"}, status_code=404)
@@ -537,63 +509,6 @@ async def api(request: Request):
             {"error": "Request failed. Your stored files remain available; retry this action."},
             status_code=503,
         )
-
-
-def rebuild_public(state):
-    if state is None:
-        return None
-    details = []
-    unresolved = {
-        identity: result["reason"]
-        for identity, result in state.get("outcomes", {}).items()
-        if result["outcome"] == "unfiled"
-    }
-    for outcome, entries in (
-        ("failed", state["failures"]),
-        ("skipped", state.get("skips", {})),
-        ("unfiled", unresolved),
-    ):
-        for identity, reason in entries.items():
-            row = get_document_status(server.DATA_DIR, identity)
-            details.append(
-                {
-                    "document_id": identity,
-                    "filename": row["filename"] if row else identity,
-                    "outcome": outcome,
-                    "reason": reason,
-                }
-            )
-    return {
-        k: v
-        for k, v in state.items()
-        if k
-        not in (
-            "document_ids",
-            "completed_ids",
-            "vocabulary",
-            "common_lines",
-            "taxonomy_ready",
-            "candidate_folders",
-            "cleared_ids",
-            "outcomes",
-            "work_ids",
-            "cursor",
-        )
-    } | {
-        "completed": len(state["completed_ids"]),
-        "failed": len(state["failures"]),
-        "skipped": len(state.get("skips", {})),
-        "details": details,
-        **(
-            {
-                "grouped": sum(r["outcome"] == "grouped" for r in state["outcomes"].values()),
-                "unfiled": len(unresolved),
-                "links_added": sum(r["links_added"] for r in state["outcomes"].values()),
-            }
-            if "outcomes" in state
-            else {}
-        ),
-    }
 
 
 class LocalProtection:

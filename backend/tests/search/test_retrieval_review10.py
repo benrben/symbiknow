@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from symbiknow.ai import jev
+from symbiknow.search import pointer
 from symbiknow.search import index as search
 from symbiknow.api import mcp as server
 from symbiknow.library import storage
@@ -166,32 +166,21 @@ def test_limit8_top_document_preserves_pinned_intro_without_deeper_retrieval(pin
     assert len(refs) <= 12
     assert limits == [64]  # unchanged global candidate budget, no secondary retrieval
     assert len(result["matches"]) == 8 and result["metrics"]["head_reads"] == 16
-    from symbiknow.ai import proof as jev_proof
-
-    evaluated = jev_proof.documents([top], FIXTURE["query"])[0]["evidence"]
-    intro = next(e for e in evaluated if e["chunk_id"].endswith(":t0"))
-    assert "OCFL" in intro["text"] and "without Git" in intro["text"]
-    assert len(evaluated) <= 12
 
 
-def test_added_intro_remains_subject_to_final_head_validation(pinned_corpus, monkeypatch):
+def test_added_intro_remains_subject_to_final_head_validation(pinned_corpus, monkeypatch, local_pointer):
     root, doc, limits = pinned_corpus
 
-    def provider(query, matches, **kwargs):
-        top = matches[0]
-        evaluated = jev._evidence(top, query)
-        ref = doc["document_id"] + ":v2:t0"
-        assert ref in {e["chunk_id"] for e in evaluated}
-        top["jev"] = dict(
-            status="evaluated",
-            label="direct",
-            supporting_chunk_ids=[ref],
-            evaluated_evidence=evaluated,
-        )
-        storage.save_file(root, b"new content version", "new.txt", document_id=doc["document_id"])
-        return dict(status="evaluated", matches=matches)
+    real = pointer.score_all
 
-    monkeypatch.setattr(jev, "judge_matches", provider)
+    def scored_then_changed(query, matches):
+        top = matches[0]
+        assert doc["document_id"] + ":v2:t0" in {e["evidence_id"] for e in top["evidence"]}
+        scores = real(query, matches)
+        storage.save_file(root, b"new content version", "new.txt", document_id=doc["document_id"])
+        return scores
+
+    monkeypatch.setattr(pointer, "score_all", scored_then_changed)
     result = server.search(
         FIXTURE["query"], mode="hybrid", limit=8, folder="Symbiknow", evaluate=True, detail="full"
     )

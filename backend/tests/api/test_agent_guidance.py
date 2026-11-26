@@ -37,13 +37,7 @@ def test_compact_answer_shows_the_supported_value():
         "document_id": "d",
         "version": "v1",
         "evidence": [{"evidence_id": "d:v1:t0", "text": ROWS, "basis": "text"}],
-        "jev": {
-            "status": "evaluated",
-            "supporting_chunk_ids": ["d:v1:t0"],
-            "evaluated_evidence": [
-                {"chunk_id": "d:v1:t0", "text": ROWS[100:], "text_start": 100}
-            ],
-        },
+        "answer_check": {"status": "answers", "score": 2.0, "evidence_id": "d:v1:t0"},
     }
     query = "Orion telemetry value for Row 12345"
     row = project_search({"matches": [match]}, query=query)["matches"][0]["evidence"][0]

@@ -81,9 +81,9 @@ def test_real_stdio_bulk_versions_retry_and_bytes(tmp_path):
                 "upload_folder",
                 "download_folder",
                 "remove_file",
+                "describe",
                 "ask",
-                "resolve_jev_decision",
-                "list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs",
+                "list_documents", "get_taxonomy", "get_organization_history", "list_jobs",
                 "get_job",
             }
             uploaded = await upload_files(session, [one, two], request_ids=request_ids)
@@ -231,7 +231,6 @@ def test_reconcile_restarts_indexing_without_versions_and_rejects_stale_hits(tmp
     from symbiknow.library import storage
     from symbiknow.ingestion import service as ingest
     from symbiknow.search import index as search
-    from symbiknow.ai import jev
 
     data = tmp_path / "data"
     monkeypatch.setattr(server, "DATA_DIR", data)
@@ -288,11 +287,13 @@ def test_reconcile_restarts_indexing_without_versions_and_rejects_stale_hits(tmp
     current = dict(stale, version="v2")
     monkeypatch.setattr(search, "find_documents", lambda *args, **kwargs: [current])
 
-    def judge(query, matches, **kwargs):
-        storage.save_file(data, b"newer evidence", "test.txt", document_id=first["document_id"])
-        return {"status": "evaluated", "matches": matches}
+    from symbiknow.search import pointer
 
-    monkeypatch.setattr(jev, "judge_matches", judge)
+    def scored_then_replaced(query, matches):
+        storage.save_file(data, b"newer evidence", "test.txt", document_id=first["document_id"])
+        return {id(passage): 5.0 for match in matches for passage in match["evidence"]}
+
+    monkeypatch.setattr(pointer, "score_all", scored_then_replaced)
     result = server.search("current", mode="answer")
     assert result["matches"] == []
-    assert "matches" not in result["evaluation"]
+    assert result["answer"]["status"] in {"not_found", "unavailable"} and "document_id" not in result["answer"]

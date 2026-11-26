@@ -1,17 +1,32 @@
 """Pointer re-sort of retrieved evidence (sense "pointer", on by default; see symbiknow.senses).
 
 SYMBIKNOW_POINTER_CAP  score only the first N passages in retrieval order, 0 = all (default)
+SYMBIKNOW_ANSWER_LOGIT  Ask only: the lowest Pointer score that still counts as an answer (default ANSWER_LOGIT)
 
 Pointer only reorders: it never adds or drops a document or passage. Each match's evidence is sorted by Pointer
 score, then documents are sorted by their best passage. Measured on Ben's 152 test questions against the real
-index (tinyjev/train/pointer_chunks.py): right passage first 62.5% -> 82.2%, in the first six 77.6% -> 95.4%,
+index (pointer_chunks.py in the senses training repo): right passage first 62.5% -> 82.2%, in the first six 77.6% -> 95.4%,
 right document first 75.7% -> 88.8%; ~1.6 s per question for ~71 passages on Apple GPU (cap 24: 80.3% / 92.1%,
 ~0.7 s). When the sense is unavailable the retrieval order is kept and stats() says why.
+
+Ask (search with evaluate=True) is local recall: Pointer scores every retrieved passage against the question and the
+best one is the answer when its score is at least the answer cut-off, otherwise the library has no answer. There is no
+second judge; the calling agent words the final answer from the returned proof line and score.
 """
 
+import math
 import os
 
 from symbiknow import senses
+
+# Ask: the top Pointer score must reach this to count as an answer; below it the answer is "not found".
+# Measured on Ben's 152 real questions + 90 trick questions (absent thing / near miss / wrong premise), candidates
+# from the app's hybrid search on Eyes: 3.0 keeps 119/152 right answers on top (cut 0: 127) and refuses 73/90 tricks
+# (81%); 4.0 keeps 105 and refuses 82/90; 5.0 keeps 86 and refuses 88/90. SYMBIKNOW_ANSWER_LOGIT overrides it.
+ANSWER_LOGIT = 3.0
+# Ask retrieves this many files (every passage of each is scored); callers may ask for up to MAX_ASK_LIMIT.
+ASK_LIMIT = 10
+MAX_ASK_LIMIT = 30
 
 
 def _cap():
@@ -25,19 +40,51 @@ def _cap():
     return value
 
 
-def resort(query, matches):
-    """Return matches re-sorted by Pointer. Unscored passages (beyond the cap) keep retrieval order after the rest."""
-    if not matches or not senses.available("pointer"):
-        return matches
+def answer_logit():
+    """The answer cut-off in force: SYMBIKNOW_ANSWER_LOGIT when set, else ANSWER_LOGIT."""
+    raw = os.getenv("SYMBIKNOW_ANSWER_LOGIT", "").strip()
+    if not raw:
+        return ANSWER_LOGIT
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"SYMBIKNOW_ANSWER_LOGIT must be a number, got {raw!r}") from None
+    if not math.isfinite(value):
+        raise ValueError(f"SYMBIKNOW_ANSWER_LOGIT must be a finite number, got {raw!r}")
+    return value
+
+
+def _score(query, pairs):
     from symbiknow.search.metrics import add, stage
 
-    cap = _cap()
-    flat = [(m, e) for m in matches for e in m["evidence"]]
-    scored = flat[:cap] if cap else flat
     with stage("pointer"):
-        values = senses.pointer_scores(query, [(m["filename"], e["text"]) for m, e in scored])
+        values = senses.pointer_scores(query, [(m["filename"], e["text"]) for m, e in pairs])
     add("pointer_passages", len(values))
-    by_id = {id(e): s for (_, e), s in zip(scored, values)}
+    return {id(e): float(s) for (_, e), s in zip(pairs, values)}
+
+
+def score_all(query, matches):
+    """{id(passage): Pointer score} for EVERY retrieved text passage (the cap does not apply), or None when Pointer is
+    unavailable. The passage objects must be the ones the caller keeps, since scores are keyed by identity."""
+    if not senses.available("pointer"):
+        return None
+    # A passage without text (an image's pixels) has nothing to score and can never be the answer.
+    pairs = [(m, e) for m in matches for e in m["evidence"] if (e.get("text") or "").strip()]
+    return _score(query, pairs) if pairs else {}
+
+
+def resort(query, matches, scores=None):
+    """Return matches re-sorted by Pointer. Unscored passages (beyond the cap) keep retrieval order after the rest.
+
+    scores: the result of score_all for these same matches, so a caller that also answers scores only once."""
+    if not matches or not senses.available("pointer"):
+        return matches
+    if scores is not None:
+        by_id = scores
+    else:
+        cap = _cap()
+        flat = [(m, e) for m in matches for e in m["evidence"]]
+        by_id = _score(query, flat[:cap] if cap else flat)
     last = float("-inf")
     out = []
     for position, match in enumerate(matches):
@@ -48,3 +95,51 @@ def resort(query, matches):
     out.sort(key=lambda item: (-(item[1]["retrieval"]["pointer_score"]
                                  if item[1]["retrieval"]["pointer_score"] is not None else last), item[0]))
     return [match for _, match in out]
+
+
+def judge(matches, scores):
+    """Local answer from Pointer scores. Returns (matches, answer) and gives every scored match an answer_check.
+
+    answer_check: status "answers" when the match's best passage reaches the cut-off, else "related"; score and
+    evidence_id of that best passage. answer: "answered" (best passage overall reaches the cut-off, with its document,
+    version, evidence_id and score), "not_found" (it does not; score is the best one seen) or "unavailable" (Pointer
+    is off or its weights are missing: no passage was scored, retrieval still stands)."""
+    if scores is None:
+        reason = senses.stats()["pointer"]["reason"] or "Pointer could not score the passages"
+        return matches, {"status": "unavailable", "reason": f"Pointer is unavailable: {reason}"}
+    cutoff = answer_logit()
+    top = None
+    for match in matches:
+        best = None
+        for passage in match["evidence"]:
+            score = scores.get(id(passage))
+            if score is not None and (best is None or score > best[0]):
+                best = (score, passage)
+        if best is None:
+            continue
+        match["answer_check"] = {"status": "answers" if best[0] >= cutoff else "related",
+                                 "score": best[0], "evidence_id": best[1]["evidence_id"]}
+        if top is None or best[0] > top[0]:
+            top = (best[0], match, best[1])
+    if top is None:
+        return matches, {"status": "not_found", "reason": "No passage was retrieved for this question"}
+    score, match, passage = top
+    if score >= cutoff:
+        return matches, {"status": "answered", "document_id": match["document_id"], "version": match["version"],
+                         "evidence_id": passage["evidence_id"], "score": score,
+                         "reason": f"Best passage scored {score:.3f}, at or above the cut-off {cutoff:g}"}
+    return matches, {"status": "not_found", "score": score,
+                     "reason": f"Best passage scored {score:.3f}, below the cut-off {cutoff:g}; the library has no answer"}
+
+
+def confirm(matches, answer):
+    """After the final current-version check: an answer whose passage changed or disappeared cannot stand."""
+    if answer.get("status") != "answered":
+        return answer
+    for match in matches:
+        check = match.get("answer_check") or {}
+        if (match["document_id"] == answer["document_id"] and match["version"] == answer["version"]
+                and check.get("evidence_id") == answer["evidence_id"]):
+            return answer
+    return {"status": "unavailable",
+            "reason": "The answering passage changed or was removed while answering; ask again"}

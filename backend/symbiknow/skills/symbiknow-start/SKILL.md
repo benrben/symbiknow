@@ -14,7 +14,7 @@ Symbiknow is the user's local file library. It keeps exact originals with perman
 | Create, split or rewrite a document | `symbiknow-writing` |
 | Upload or update a file | `symbiknow-storing` |
 | Find something or answer a question | `symbiknow-searching` |
-| Browse folders, projects, topics or Jev decisions | `symbiknow-organizing` |
+| Browse folders, projects or topics | `symbiknow-organizing` |
 | Move a whole folder in or out | `symbiknow-transferring` |
 | Delete a file | `symbiknow-removing` |
 
@@ -46,17 +46,17 @@ A file is matched by its extension or MIME type. Scripts are read as text and ne
 - `search`, `ask`, folder transfers and final upload chunks can return `job_id`.
 - Poll `get_job` with growing waits between calls.
 - Keep the same `job_id` when following a compact `next_cursor`.
-- Retrieval evidence may appear before the judge finishes.
+- Retrieval evidence may appear before the answer is scored.
 - A completed job is not a successful check. Read the status inside its result.
 - `list_jobs` recovers job IDs and statuses, not arguments or results. It cannot cancel a job.
 - Finished jobs can expire. Resubmit if `get_job` cannot find one.
 
 ## Privacy
 
-Originals, indexes and ordinary search stay on this machine. Jev features send selected text to the configured hosted provider. These are `ask`, `search` with `mode="answer"` or `evaluate=true`, organization and freshness reviews.
+Everything stays on this machine: originals, indexes, search and `ask`. Symbiknow's own small models read the text locally and no text is sent to a hosted service.
 
-Documents that look like they hold credentials are withheld from Jev. This detection is a heuristic, so never store secrets.
+Still, never store secrets in the library.
 
 ## Not available through these tools
 
-Moving or renaming folders and running freshness reviews happen in the user's browser app.
+Moving or renaming folders happens in the user's browser app.

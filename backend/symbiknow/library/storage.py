@@ -775,8 +775,6 @@ def clear_deleted_caches(data_dir, document_id):
     purge_corrections(data_dir, document_id)
     from symbiknow.organization.projects import purge_document as purge_projects
     purge_projects(data_dir, document_id)
-    from symbiknow.organization.receipts import purge_document as purge_receipts
-    purge_receipts(data_dir, document_id)
     with _range_db(data_dir) as db:
         db.execute("DELETE FROM files WHERE id=?", (document_id,))
         db.execute("DELETE FROM blocks WHERE id=?", (document_id,))

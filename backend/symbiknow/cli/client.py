@@ -27,6 +27,10 @@ def server_parameters(
         env["SYMBIKNOW_DATA_DIR"] = str(Path(data_dir).resolve())
     if storage_only:
         env["SYMBIKNOW_STORAGE_ONLY"] = "1"
+    source = REPO_ROOT / "backend"
+    if (source / "symbiknow").is_dir():
+        # Run the server from this checkout, not from whichever copy the environment has installed.
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(source), env.get("PYTHONPATH")]))
     return StdioServerParameters(
         command=sys.executable,
         args=["-m", "symbiknow.api.mcp"],
@@ -360,7 +364,7 @@ async def _main(args) -> None:
                 {key: value for key, value in item.items() if key != "content_base64"}
                 for item in result
             ]
-        elif args.command in {"list-documents", "get-taxonomy", "list-jev-decisions", "get-organization-history", "list-jobs"}:
+        elif args.command in {"list-documents", "get-taxonomy", "get-organization-history", "list-jobs"}:
             options = {key: value for key, value in vars(args).items()
                        if key not in {"command", "url", "data_dir", "storage_only"} and value is not None}
             result = await call(session, args.command.replace("-", "_"), options)
@@ -405,7 +409,7 @@ def main() -> None:
         "--mode", choices=["semantic", "keyword", "hybrid", "answer"], default="hybrid"
     )
     search.add_argument("--evaluate", action="store_true")
-    for name in ("list-documents", "get-taxonomy", "list-jev-decisions", "get-organization-history", "list-jobs"):
+    for name in ("list-documents", "get-taxonomy", "get-organization-history", "list-jobs"):
         command = commands.add_parser(name, help="Read bounded library metadata; continue with --cursor")
         command.add_argument("--limit", type=int, default=50)
         command.add_argument("--cursor")

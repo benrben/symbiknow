@@ -40,7 +40,7 @@ def test_same_head_epoch_invalidates_automatic_folder_and_preserves_manual(conte
     after = reextract(root, doc, change)
     row = search.get_document_status(root, doc["document_id"])
     assert before and after and before != after and row["evidence_revision"] == after
-    assert row["version"] == "v1" and row["folder"] == "" and row["organization_status"] == "pending"
+    assert row["version"] == "v1" and row["folder"] == "" and row["organization_status"] == "not_evaluated"
     assert search.browse_documents(root, folder="Automatic")["total"] == 0
     assert not search.find_documents(root, "cat", mode="keyword", folder="Automatic")
     with pytest.raises(ValueError, match="source evidence changed"):
@@ -65,13 +65,13 @@ def test_same_head_target_change_invalidates_connections_search_and_folder_views
     assert ui.connections(source["document_id"], "v1")
     reextract(root, target, change)
     assert search.get_document_status(root, source["document_id"])["folder"] == ""
-    assert search.get_document_status(root, source["document_id"])["organization_status"] == "pending"
+    assert search.get_document_status(root, source["document_id"])["organization_status"] == "not_evaluated"
     assert not ui.connections(source["document_id"], "v1")
     assert not server.application().library.detail(source["document_id"], "v1").to_wire()["connections"]
     assert search.browse_documents(root, folder="Depends on target")["total"] == 0
     result = server.search_full("cat", mode="keyword")
     assert all(not match["links"] for match in result["matches"])
-    # A rejected neighbor can still influence a provider's folder decision.
+    # Organization saved against the old neighbor text is rejected.
     with pytest.raises(ValueError, match="supporting evidence changed"):
         search.save_organization(root, source["document_id"], "v1", {
             **decision("Old context"), "dependency_evidence_revisions": {target["document_id"]: target_epoch}})
@@ -93,40 +93,6 @@ def test_same_head_change_during_candidate_validation_requires_bounded_refresh(c
         search.find_documents(root, "cat", mode="keyword", folder="Old")
     assert not search.find_documents(root, "cat", mode="keyword", folder="Old")
 
-
-def test_model_only_target_change_during_provider_rejects_dependent_judgment(context):
-    from symbiknow.ai import jev
-    root, monkeypatch, _ = context
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    source, target = indexed(root), indexed(root, name="target.txt")
-    before = rows(root, target)
-
-    def provider(query, matches, **kwargs):
-        target_match = next(match for match in matches if match["document_id"] == target["document_id"])
-        passage = target_match["evidence"][0]
-        dependency = {"document_id": target["document_id"], "version": "v1",
-                      "chunk_id": passage["evidence_id"], "text_start": 0, "text_end": len(passage["text"]),
-                      "sha256": hashlib.sha256(passage["text"].encode()).hexdigest()}
-        for match in matches:
-            ref = match["evidence"][0]["evidence_id"]
-            match["jev"] = {"status": "evaluated", "label": "direct", "coverage": "complete",
-                            "supporting_chunk_ids": [ref], "verification_dependencies": [dependency]}
-        reextract(root, target, "model")
-        return {"status": "evaluated", "matches": matches}
-
-    monkeypatch.setattr(jev, "judge_matches", provider)
-    refreshed = []
-    refresh = server.application().search.refresh
-    def record_refresh(*args, **kwargs):
-        result = refresh(*args, **kwargs)
-        refreshed.extend(result[0])
-        return result
-    monkeypatch.setattr(server.application().search, "refresh", record_refresh)
-    result = server.search_full("cat", mode="keyword", evaluate=True)
-    assert not result["matches"]
-    retained = next(match for match in refreshed if match["document_id"] == source["document_id"])
-    assert retained["jev"] == {"status": "not_evaluated", "reason": "evidence_changed"}
-    assert rows(root, target) == before  # Only the processing descriptor changed.
 
 
 def test_interrupted_same_head_chunk_replacement_revokes_old_completion_receipt(context):
@@ -255,31 +221,26 @@ def test_legacy_empty_evidence_epoch_only_applies_until_first_reindex(context):
     assert search.get_document_status(root, doc["document_id"])["folder"] == ""
 
 
-def test_neighbor_update_reorganizes_dependents_with_a_ready_projection(context):
-    # Reported: an appended decision log hid fifteen dependent decisions as
-    # Unfiled, and nothing ever reviewed them again.
-    from symbiknow.ai import jev
+def test_neighbor_update_drops_dependents_with_a_ready_projection(context):
+    # An appended log changes what a dependent's stored folder was based on. The dependent reads as Unfiled
+    # in the listing too, and nothing re-organizes it: placing it again is manual.
     from symbiknow.organization import readmodel
     root, monkeypatch, _ = context
     monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.setenv("TYPESAFE_API_KEY", "fixture")
     source, log = indexed(root, name="plan.txt"), indexed(root, name="log.txt")
     epoch = search.get_document_status(root, log["document_id"])["evidence_revision"]
     search.save_organization(root, source["document_id"], "v1", {
         **decision("Atlas / Plans"), "dependency_evidence_revisions": {log["document_id"]: epoch}})
-    work = server.application().work
-    while jobs := work.claim("ingest", 32):  # Earlier upload work is complete.
-        for job in jobs:
-            work.finish(job, remove=True)
     readmodel.rebuild(root)
     assert readmodel.ready(root)
-    reviewed = []
-    monkeypatch.setattr(jev, "organize_document",
-                        lambda document, *a, **k: reviewed.append(document["document_id"]) or decision("Atlas / Fresh"))
+    assert readmodel.browse(root, folder="Atlas / Plans")["total"] == 1
     storage.save_file(root, b"log appended with a new decision", "log.txt", document_id=log["document_id"])
+    work = server.application().work
     for _ in range(4):
         for job in work.claim("ingest", 32):
             server.reconcile_once([job["id"]])
             work.finish(job, remove=True)
-    assert source["document_id"] in reviewed
-    assert search.get_document_status(root, source["document_id"])["folder"] == "Atlas / Fresh"
+    row = search.get_document_status(root, source["document_id"])
+    assert row["folder"] == "" and row["organization_status"] == "not_evaluated"
+    assert readmodel.browse(root, folder="Atlas / Plans")["total"] == 0
+

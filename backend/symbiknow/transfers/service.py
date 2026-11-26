@@ -95,13 +95,8 @@ class TransferService:
             current = self.context.originals.metadata(metadata["document_id"])
             previous = get_document_status(self.context.DATA_DIR, current["document_id"])
             if previous and previous.get("version") != current["version"]:
-                for related_id in invalidate_related_organization(
-                    self.context.DATA_DIR, current["document_id"]
-                ):
-                    self.context.organization_attempts.difference_update(
-                        e for e in list(self.context.organization_attempts) if e[0] == related_id
-                    )
-                    self.context.schedule(related_id)
+                # Links and groups that cite the replaced version are dropped; nothing re-organizes them.
+                invalidate_related_organization(self.context.DATA_DIR, current["document_id"])
             return register_document(self.context.DATA_DIR, current, self.context.STORAGE_ONLY)
 
     def _batch(self, files: list[dict]) -> None:

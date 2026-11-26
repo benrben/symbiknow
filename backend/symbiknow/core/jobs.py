@@ -16,9 +16,6 @@ class JobService:
         self.threads = []
 
     def start(self, kind, args, request_id=None):
-        if kind == "organization-rebuild":
-            from symbiknow.organization.rebuild import validate_request
-            validate_request(**args)
         if kind in {"ask", "search"}:
             if not isinstance(args.get("query"), str) or not args["query"].strip() or len(args["query"]) > 8192:
                 raise ValueError("Use a nonempty query up to 8192 characters")
@@ -43,8 +40,8 @@ class JobService:
             matches, _ = self.context.search.refresh(copy.deepcopy(original), args.get("folder"), args.get("group"))
             result["matches"] = matches
             if matches != original and "answer" in result and result["answer"].get("status") != "pending":
-                from symbiknow.ai.jev import answer_results
-                result["matches"], result["answer"] = answer_results(matches, result.get("evaluation", {}))
+                from symbiknow.search.pointer import confirm
+                result["answer"] = confirm(matches, result["answer"])
         return {"job_id": identity, "status": record["state"], "result": result, "error": record["error"]}
 
     def process_one(self, kinds=None, *, exclude=False):
@@ -62,7 +59,7 @@ class JobService:
                 try:
                     with stage("total"):
                         result = self.context.search.retrieve(**args, on_retrieved=lambda matches: self.context.work.progress(
-                            item, {"matches": matches, "status": "evaluating", "evaluation": {"status": "pending"}, "answer": {"status": "pending"}})).to_wire()
+                            item, {"matches": matches, "status": "evaluating", "answer": {"status": "pending"}})).to_wire()
                     result["metrics"] = metrics
                 finally:
                     CURRENT.reset(token)
@@ -100,16 +97,8 @@ class JobService:
             elif kind == "folder-export":
                 from symbiknow.transfers.folders import download_folder
                 result = download_folder(**args, context=self.context, on_snapshot=lambda sources: self.context.work.track_sources(item, sources))
-            elif kind == "organization-rebuild":
-                from symbiknow.organization.rebuild import request, progress
-                request(**args, request_id=item["id"])
-                result = progress(self.context)
             elif kind == "organization-edit":
                 from symbiknow.organization.edits import edit
-                if args["action"] == "remove-folder":
-                    from symbiknow.organization.rebuild import status
-                    if (status(self.context) or {}).get("status") in {"queued", "running"}:
-                        raise ValueError("Wait for the organization rebuild to finish before deleting")
                 result = edit(args["action"], args["args"], self.context, operation_id=item["id"])
                 if args["action"] == "remove-folder":
                     result.update(deleted_folder=args["args"]["folder"], moved_to_unfiled=result["updated"])

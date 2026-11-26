@@ -129,7 +129,6 @@ def test_reconcile_indexes_newly_supported_original_without_retrying_other_unsup
 
     monkeypatch.setattr(server, "DATA_DIR", tmp_path)
     monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
     server.application().stop.clear()
     enabled = storage.save_file(tmp_path, b"# Mira owns Atlas source", "source.py")
     unsupported = storage.save_file(tmp_path, b"\x00\xff", "opaque.bin")

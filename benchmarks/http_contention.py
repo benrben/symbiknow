@@ -78,7 +78,6 @@ async def probe(root, *, hold_seconds=0.75, scenarios=None):
         "card": ("card", {"id": other["document_id"], "version": "v1"}),
         "original": ("original", {"id": other["document_id"], "version": "v1"}),
         "job": ("job", {"id": queued["job_id"]}),
-        "decisions": ("jev-decisions", {}),
     }
     results = {}
 

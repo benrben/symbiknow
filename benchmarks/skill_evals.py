@@ -1,7 +1,7 @@
 """Measure how a real agent uses an isolated library, with or without skills.
 
 Each run starts its own backend on a new temporary data directory, never data/,
-and turns Jev off so no fixture text leaves the machine. Results are a regression
+and keeps all work local. Results are a regression
 signal for one model on synthetic tasks, not a measure of agent quality in general.
 """
 
@@ -136,7 +136,7 @@ async def main(args):
     url = f"http://127.0.0.1:{args.port}/mcp"
     # --root measures another checkout, such as the commit before a change.
     root = Path(args.root).resolve() if args.root else ROOT
-    env = dict(os.environ, SYMBIKNOW_DATA_DIR=str(data_dir), TYPESAFE_API_KEY="",
+    env = dict(os.environ, SYMBIKNOW_DATA_DIR=str(data_dir),
                HF_HOME=str((ROOT / "data/models").resolve()), PYTHONPATH=str(root / "backend"))
     server = subprocess.Popen(
         [sys.executable, "-m", "symbiknow.api.mcp", "--web", "--port", str(args.port)],

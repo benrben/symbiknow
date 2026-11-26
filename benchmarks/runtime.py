@@ -29,7 +29,6 @@ os.environ["HF_HOME"] = str(REPO / "data/models")
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
-os.environ["SYMBIKNOW_V23_SHADOW"] = "0"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--samples", type=int, default=30)
@@ -39,9 +38,6 @@ parser.add_argument("--reference-pair", type=Path,
                     help="Native-vision probe: raw supplemental results.json whose input hashes must match")
 parser.add_argument("--historical-source", type=Path,
                     help="Native-vision probe: archived app source for historical preprocessing")
-parser.add_argument(
-    "--provider", action="store_true", help="Spend hosted-provider calls on synthetic evidence"
-)
 parser.add_argument("--profile", action="store_true", help="Profile separately after timed samples")
 ARGS = parser.parse_args()
 SOURCE = ARGS.source_root.resolve()
@@ -54,7 +50,7 @@ TRACE = ContextVar("benchmark_trace", default=None)
 MODEL = None
 report = {
     "date": datetime.now(timezone.utc).isoformat(),
-    "scope": "Isolated synthetic library, real configured model, real OCFL/LanceDB and hosted Jev. No live-library changes.",
+    "scope": "Isolated synthetic library, real configured model, real OCFL/LanceDB and the local senses. No live-library changes.",
     "runs": [],
     "failures": [],
     "source_root": str(SOURCE),
@@ -205,7 +201,7 @@ def main():
         "model": model_id(),
         "packages": {
             p: importlib.metadata.version(p)
-            for p in ("torch", "lancedb", "docling", "typesafe-sdk")
+            for p in ("torch", "lancedb", "docling")
         },
     }
     assert torch.backends.mps.is_available(), "GPU unavailable; do not substitute CPU timings"
@@ -218,9 +214,7 @@ def main():
         from symbiknow.search import index as search
         from symbiknow.ingestion import service as ingest
         from symbiknow.embeddings import runtime as embeddings
-        from symbiknow.organization import policy as organization
         from symbiknow.api import http as ui
-        from symbiknow.ai import jev
 
         report["backend_import_seconds"] = time.perf_counter() - start
         server.DATA_DIR = root
@@ -237,7 +231,6 @@ def main():
             (embeddings.ModelManager, "embed_query", "query_embedding"),
             (embeddings.ModelManager, "job_boundary", "model_job_cleanup"),
             (embeddings.ModelManager, "conversion_boundary", "model_preconversion_unload"),
-            (jev, "_call", "jev_api_call"),
         ]:
             instrument(obj, attr, label)
         model = embeddings.get_embedder()
@@ -441,59 +434,11 @@ def main():
                 ),
                 n=5,
             )
-        profiles = {
-            m["document_id"]: search.document_evidence(root, m["document_id"], "v1")
-            for m in metadata
-        }
-        common = measure(
-            "organization_common_lines_31_docs", lambda: organization.common_lines(profiles), n=5
-        )
-        generated = measure(
-            "organization_prose_paths_31_docs",
-            lambda: organization.prose_paths(profiles, common),
-            n=5,
-        )
-        vocabulary, _ = organization.shared_vocabulary(profiles, common=common, generated=generated)
         measure(
-            "organization_embedding_candidates_31_docs",
-            lambda: organization.embedding_candidates(
-                root, profiles, vocabulary, common, generated
-            ),
-            n=5,
+            "ask_answer_local",
+            lambda: server.search("What is the capital of France?", mode="answer", limit=8, detail="full"),
+            n=3,
         )
-        measure(
-            "organization_neighbors",
-            lambda: search.organization_neighbors(root, doc, profiles[identity]),
-            n=5,
-        )
-        # Small fresh hosted workloads, synthetic evidence only.
-        if ARGS.provider and os.getenv("TYPESAFE_API_KEY"):
-            from symbiknow.ai import proof as jev_proof
-            from symbiknow.ai import numeric as jev_numeric
-
-            def uncached_answer():
-                jev_proof._CACHE.clear()
-                if hasattr(jev_numeric, "_CACHE"):
-                    jev_numeric._CACHE.clear()
-                return server.search(
-                    "What is the capital of France?", mode="answer", limit=3, detail="full"
-                )
-
-            measure("answer_search_uncached_provider", uncached_answer, n=3)
-            measure(
-                "answer_search_cached_provider",
-                lambda: server.search(
-                    "What is the capital of France?", mode="answer", limit=3, detail="full"
-                ),
-                n=5,
-            )
-            measure(
-                "jev_organize_one_document",
-                lambda: jev.organize_document(
-                    doc, profiles[identity], [], folders=vocabulary["folders"]
-                ),
-                n=3,
-            )
         # Profile a representative warm search separately; profiling overhead excluded above.
         if ARGS.profile:
             import cProfile

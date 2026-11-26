@@ -25,4 +25,3 @@ description: Gives the safe steps for permanently deleting one Symbiknow file. U
 - Filenames never select a deletion.
 - A stale version is rejected. Read the file again, and check that the user still wants it removed.
 - Identical retries are safe.
-- Removal is blocked during an organization rebuild. Wait for it to finish.

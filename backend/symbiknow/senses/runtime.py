@@ -14,11 +14,21 @@ NAMES = ("eyes", "pointer", "change")
 MAX_TOKENS = {"eyes": 640, "pointer": 640, "change": 256}
 LFS_POINTER = b"version https://git-lfs.github.com/spec/v1"
 _LOCKS = {name: threading.Lock() for name in NAMES}
-# Apple GPU (MPS): every model shares one Metal command queue, so two threads running any two models at once abort the
-# process ("failed assertion _status < MTLCommandBufferStatusCommitted"). Seen under load: a search's Pointer pass
-# met an upload's Eyes/change pass. On MPS all senses take this one lock; elsewhere each model has its own.
-_GPU_LOCK = threading.Lock()
+# Apple GPU (MPS) is not thread-safe. The stress test (2026-11-26) aborted the server twice: two models running at
+# once ("failed assertion _status < MTLCommandBufferStatusCommitted"), then, with a shared lock, MPS objects made on
+# one thread and freed on another ("Cannot form weak reference to instance of class MPSGraph"): models were loaded on
+# the warm-up thread, which exits, and job threads come and go. So on MPS every GPU call - load, forward pass, cache
+# release, memory stats - runs on one long-lived thread. Other devices keep a lock per model.
+_GPU_THREAD = "symbiknow-gpu"
+_GPU = None
+_GPU_START = threading.Lock()
 _CALLS = {name: {"calls": 0, "items": 0, "seconds": 0.0} for name in NAMES}
+# Measured on the M5 Pro (2026-11-26): float16 halves GPU memory (models 1.41 -> 0.71 GB) and doubles Pointer speed
+# (70 passages: 1.56 -> 0.73 s) with the same best passage on 12/12 questions, the same Eyes top passage on 152/152
+# questions against the float32 index, and the same change decision on 400/400 pairs. Batches of 8 keep the GPU cache
+# small (batch 32 grew it by 1 GB). SYMBIKNOW_SENSES_DTYPE=float32 restores full precision.
+BATCH = 8
+CACHE_SLACK = 512 * 1024 ** 2  # MPS keeps freed buffers; return them when they pass this
 
 
 def root():
@@ -81,7 +91,7 @@ def _model(name, folder, device):
     import torch
 
     path = str(Path(folder) / name)
-    kwargs = {"dtype": torch.float32}
+    kwargs = {"dtype": getattr(torch, _dtype(device))}
     if name == "eyes":
         from sentence_transformers import SentenceTransformer
 
@@ -101,10 +111,51 @@ def _get(name):
     return _model(name, str(root()), _device())
 
 
+def _dtype(device):
+    chosen = os.getenv("SYMBIKNOW_SENSES_DTYPE") or ("float32" if device == "cpu" else "float16")
+    if chosen not in ("float32", "float16"):
+        raise ValueError(f"SYMBIKNOW_SENSES_DTYPE must be float32 or float16, got {chosen!r}")
+    return chosen
+
+
+def on_gpu(work):
+    """Run work() on the one GPU thread and return its result (its exception is raised here)."""
+    global _GPU
+    if threading.current_thread().name.startswith(_GPU_THREAD):
+        return work()
+    with _GPU_START:
+        if _GPU is None:
+            from concurrent.futures import ThreadPoolExecutor
+
+            _GPU = ThreadPoolExecutor(max_workers=1, thread_name_prefix=_GPU_THREAD)
+    return _GPU.submit(work).result()
+
+
+def _release_cache(force=False):
+    import torch
+
+    if force or torch.mps.driver_allocated_memory() - torch.mps.current_allocated_memory() > CACHE_SLACK:
+        torch.mps.empty_cache()
+
+
+def release_gpu_cache():
+    """Return cached MPS buffers, on the GPU thread (never from another thread while a model runs)."""
+    if _device() == "mps":
+        on_gpu(lambda: _release_cache(force=True))
+
+
 def _timed(name, count, call):
     start = time.perf_counter()
-    with _GPU_LOCK if _device() == "mps" else _LOCKS[name]:  # loading a model onto MPS is GPU work too
-        result = call(_get(name))
+    if _device() == "mps":
+        def work():
+            result = call(_get(name))  # loading a model onto MPS is GPU work too
+            _release_cache()
+            return result
+
+        result = on_gpu(work)
+    else:
+        with _LOCKS[name]:
+            result = call(_get(name))
     record = _CALLS[name]
     record["calls"] += 1
     record["items"] += count
@@ -118,7 +169,7 @@ def _cross(name, pairs):
     if not pairs:
         return []
     values = _timed(name, len(pairs), lambda model: model.predict(
-        pairs, batch_size=32, activation_fn=torch.nn.Identity(), show_progress_bar=False))
+        pairs, batch_size=BATCH, activation_fn=torch.nn.Identity(), show_progress_bar=False))
     return [float(v) for v in values]
 
 
@@ -148,7 +199,7 @@ def encode_eyes(inputs):
     if not inputs:
         return []
     return _timed("eyes", len(inputs), lambda model: model.encode(
-        list(inputs), batch_size=16, normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False))
+        list(inputs), batch_size=BATCH, normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False))
 
 
 def embed_query(query):

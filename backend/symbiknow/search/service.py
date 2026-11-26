@@ -5,7 +5,11 @@ and relationship dependency are revalidated in a distinct protected final read.
 """
 
 import json
+import time
+
 from symbiknow.core.contracts import DomainResult
+
+RETRIEVAL_ATTEMPTS = 4  # waits 0.05 + 0.1 + 0.2 s at most between tries
 
 
 class SearchService:
@@ -59,19 +63,22 @@ class SearchService:
 
         scores = None
         with stage("retrieval"):
-            # One retry for concurrent ingestion. Never spin or return a mixed-version snapshot.
-            for attempt in range(2):
+            # A few bounded retries for concurrent ingestion; never return a mixed-version snapshot. One retry failed
+            # 7% of searches while files were saved every few seconds (stress test 2026-11-26): each save changes the
+            # index several times (commit, evidence, change list).
+            for attempt in range(RETRIEVAL_ATTEMPTS):
                 try:
                     matches = self.context.evidence.find_documents(
                         query, mode, limit, folder, group, defer_links=True
                     )
                     break
                 except IndexChangedError:
-                    if attempt:
+                    if attempt == RETRIEVAL_ATTEMPTS - 1:
                         raise self.context.search_error(
                             "The library is changing during retrieval. Retry this search after indexing finishes."
                         ) from None
                     add("retrieval_retries", 1)
+                    time.sleep(0.05 * 2 ** attempt)
             # Pointer scores each retrieved passage once; the same scores re-sort and answer.
             if evaluate:
                 scores = pointer.score_all(query, matches)

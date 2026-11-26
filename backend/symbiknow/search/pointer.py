@@ -1,6 +1,7 @@
 """Pointer re-sort of retrieved evidence (sense "pointer", on by default; see symbiknow.senses).
 
-SYMBIKNOW_POINTER_CAP  score only the first N passages in retrieval order, 0 = all (default)
+SYMBIKNOW_POINTER_PER_FILE  plain search: score each file's first N retrieved passages (default SEARCH_PASSAGES_PER_FILE)
+SYMBIKNOW_POINTER_CAP  plain search: then score only the first N of those in retrieval order, 0 = all (default)
 SYMBIKNOW_ANSWER_LOGIT  Ask only: the lowest Pointer score that still counts as an answer (default ANSWER_LOGIT)
 
 Pointer only reorders: it never adds or drops a document or passage. Each match's evidence is sorted by Pointer
@@ -26,6 +27,7 @@ from symbiknow import senses
 ANSWER_LOGIT = 3.0
 # Ask retrieves this many files (every passage of each is scored); callers may ask for up to MAX_ASK_LIMIT.
 ASK_LIMIT = 10
+SEARCH_PASSAGES_PER_FILE = 2
 MAX_ASK_LIMIT = 30
 
 
@@ -37,6 +39,17 @@ def _cap():
         raise ValueError(f"SYMBIKNOW_POINTER_CAP must be a whole number, got {raw!r}") from None
     if value < 0:
         raise ValueError(f"SYMBIKNOW_POINTER_CAP must be at least 0, got {value}")
+    return value
+
+
+def _per_file():
+    raw = os.getenv("SYMBIKNOW_POINTER_PER_FILE", str(SEARCH_PASSAGES_PER_FILE))
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"SYMBIKNOW_POINTER_PER_FILE must be a whole number, got {raw!r}") from None
+    if value < 1:
+        raise ValueError(f"SYMBIKNOW_POINTER_PER_FILE must be at least 1, got {value}")
     return value
 
 
@@ -82,8 +95,11 @@ def resort(query, matches, scores=None):
     if scores is not None:
         by_id = scores
     else:
+        # A plain search re-sorts files by their best passage, so only each file's top retrieved passages are read
+        # (Ask scores every passage). Stress test 2026-11-26: reading all ~60 passages made every semantic/hybrid
+        # search take ~2 s and capped the app at 0.5 searches/s.
         cap = _cap()
-        flat = [(m, e) for m in matches for e in m["evidence"]]
+        flat = [(m, e) for m in matches for e in m["evidence"][:_per_file()] if (e.get("text") or "").strip()]
         by_id = _score(query, flat[:cap] if cap else flat)
     last = float("-inf")
     out = []

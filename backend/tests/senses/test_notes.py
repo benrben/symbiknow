@@ -112,3 +112,24 @@ def test_an_older_change_database_gains_the_notes_table_on_first_read(tmp_path):
                          " lines TEXT NOT NULL, recorded INTEGER NOT NULL, PRIMARY KEY(document_id, version));")
     assert notes.store.notes(tmp_path) == []
     assert notes.listing(tmp_path) == {"notes": [], "count": 0}
+
+
+def test_dates_and_bare_small_numbers_are_not_details_but_units_keep_them():
+    # Stress test on real edits: dates and "check 11" put notes on unrelated lines; "+12%" and "48 GB" were right.
+    assert notes.removed_details("Date: 2026-11-16. Status: built", "Date: 2033-11-16. Status: built") == []
+    assert notes.removed_details("latest session Nov. 13 21:00 UTC", "latest session Nov. 20 21:00 UTC") == []
+    assert notes.removed_details("QA check 11 was not met", "QA check 18 was not met") == []
+    assert notes.removed_details("write +12% at 24k", "write +19% at 24k") == ["12"]
+    assert notes.removed_details("on the 48 GB Mac", "on the 55 GB Mac") == ["48"]
+    assert notes.removed_details("version v2.1 ships", "version v2.2 ships") == ["v2.1"]
+
+
+def test_a_small_number_with_a_unit_matches_only_the_same_unit():
+    # Stress test: "32 px" put notes on "--agents 32", "dependents.py:32" and "Issue #32".
+    details = notes._removed("replies show 32 px of space above", "replies show 39 px of space above")
+    states = lambda line: bool(notes._states(line, set(notes._words(line)), details))  # noqa: E731
+    assert states("pad 32 px here") and states("leave 32px of padding")
+    assert not any(map(states, ["Add --agents 32 --ctx 4096", "stores/dependents.py:32 knows", "Issue #32: README"]))
+    gb = notes._removed("on the 48 GB Mac", "on the 55 GB Mac")
+    assert notes._states("Apple M5 Pro, 48 GiB RAM", {"48"}, gb) == ["48"]
+    assert notes._states("wrote 48 tok/s", {"48"}, gb) == []

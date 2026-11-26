@@ -42,15 +42,59 @@ def _detail(word):
     return len(word) >= 2 and word not in STOPWORDS and (any(c.isdigit() for c in word) or len(word) >= 5)
 
 
-def removed_details(old, new):
-    """Specific words the edit removed (values, versions, names), e.g. ["8765"] for port 8765 -> 9000."""
+# Dates and small bare numbers are shared by many unrelated lines. Stress test on 35 real fact edits in Ben's library
+# copy (2026-11-26): 56 hand-checked notes went from 40 right / 16 wrong to 37 right / 1 wrong (the 3 lost were on test
+# copies of the edited line); 20 date edits went from 125 notes to 20. A small number still counts when a unit says
+# what it measures ("+12%", "48 GB", "75 ms").
+YEAR_OR_DATE = re.compile(r"(?:19|20)\d\d(?:[-./]\d{1,2}){0,2}|\d{1,2}[-./]\d{1,2}[-./](?:19|20)?\d\d")
+MONTH = re.compile(r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?", re.I)
+UNIT = re.compile(r"\s?(?:%|x\b|[kmgt]i?b\b|ms\b|s\b|sec|min|h\b|tok|k\b|°|gbps|mhz|ghz|fps|px)", re.I)
+
+
+def _small_number(word, text, start, end):
+    """None for a usable detail; "" to skip it (a year, a date, a bare 1-2 digit number such as a day, a list
+    position or a time part); else the unit that makes a small number specific ("px" in "32 px")."""
+    if YEAR_OR_DATE.fullmatch(word):
+        return ""
+    if not (word.isdigit() and len(word) <= 2):
+        return None
+    before, after = text[max(0, start - 6):start], text[end:end + 8]
+    if MONTH.search(before.split()[-1] if before.split() else "") or MONTH.match(after.strip()):
+        return ""
+    unit = UNIT.match(after)
+    return unit.group().strip().lower() if unit else ""
+
+
+def _removed(old, new):
+    """[(word, unit or None)] the edit removed; a unit means other lines match only with that same unit."""
     after = set(_words(new))
     seen, out = set(), []
-    for word in _words(old):
-        if word not in after and _detail(word) and word not in seen:
-            seen.add(word)
-            out.append(word)
+    for match in WORD.finditer(old):
+        word = match.group().lower()
+        if word in after or word in seen or not _detail(word):
+            continue
+        unit = _small_number(word, old, match.start(), match.end())
+        if unit == "":
+            continue
+        seen.add(word)
+        out.append((word, unit))
     return out
+
+
+def removed_details(old, new):
+    """Specific words the edit removed (values, versions, names), e.g. ["8765"] for port 8765 -> 9000."""
+    return [word for word, _ in _removed(old, new)]
+
+
+def _with_unit(word, unit):
+    """Pattern for a small number with its unit; "GB" also matches "GiB", "tok" matches "tokens"."""
+    unit = re.sub(r"^([kmgt])i?b$", r"\1i?b", re.escape(unit))
+    return re.compile(rf"(?<![\w.]){word}\s?{unit}", re.I)
+
+
+def _states(line, words, details):
+    """The removed details this line still states (a unit-bound number only with the same unit)."""
+    return [word for word, unit in details if (word in words if unit is None else _with_unit(word, unit).search(line))]
 
 
 def _note_id(*parts):
@@ -71,7 +115,7 @@ def affected_lines(data_dir, old, new, *, exclude=None, limit=MAX_NOTES_PER_CHAN
     """Current lines anywhere in the library that still state what `old` said and `new` no longer does.
 
     Used for ripple notes after a save and by the `imagine` tool before an edit. exclude: (document_id, line) pairs."""
-    details = removed_details(old, new)
+    details = _removed(old, new)
     if not details:
         return []
     added = set(_words(new)) - set(_words(old))
@@ -87,12 +131,13 @@ def affected_lines(data_dir, old, new, *, exclude=None, limit=MAX_NOTES_PER_CHAN
             if exclude and (document_id, line) in exclude:
                 continue
             words = set(_words(line))
-            if not any(d in words for d in details):
+            stated = _states(line, words, details)
+            if not stated:
                 continue
             if added and added <= words:
                 continue  # already states the new value
             found.append({"document_id": document_id, "version": version, "filename": filename, "line": line,
-                          "line_number": index + 1, "details": [d for d in details if d in words]})
+                          "line_number": index + 1, "details": stated})
     scores = _similar(old, [f["line"] for f in found])
     if scores is not None:
         for item, score in zip(found, scores):

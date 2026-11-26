@@ -47,6 +47,31 @@ def test_cap_keeps_unscored_passages_last_in_retrieval_order(monkeypatch, fake_p
     assert out[1]["retrieval"]["pointer_score"] is None
 
 
+def test_plain_search_reads_only_each_files_first_passages_but_ask_reads_all(monkeypatch, fake_pointer):
+    seen = []
+    monkeypatch.setattr(senses, "pointer_scores", lambda q, p: seen.extend(t for _, t in p) or [1.0] * len(p))
+    matches = _matches()
+    matches[0]["evidence"].append({"evidence_id": "a3", "text": "third passage"})
+    out = pointer.resort("q", matches)
+    assert seen == ["intro", "port 9000", "the backend listens on port 8765"]
+    assert [e["evidence_id"] for e in out[0]["evidence"]][-1] == "a3"  # unscored stays, after the scored ones
+    seen.clear()
+    pointer.score_all("q", matches)
+    assert len(seen) == 4
+    monkeypatch.setenv("SYMBIKNOW_POINTER_PER_FILE", "0")
+    with pytest.raises(ValueError, match="SYMBIKNOW_POINTER_PER_FILE"):
+        pointer.resort("q", _matches())
+
+
+def test_half_precision_on_gpu_full_on_cpu(monkeypatch):
+    assert runtime._dtype("cpu") == "float32" and runtime._dtype("mps") == "float16"
+    monkeypatch.setenv("SYMBIKNOW_SENSES_DTYPE", "float32")
+    assert runtime._dtype("mps") == "float32"
+    monkeypatch.setenv("SYMBIKNOW_SENSES_DTYPE", "bfloat8")
+    with pytest.raises(ValueError, match="SYMBIKNOW_SENSES_DTYPE"):
+        runtime._dtype("mps")
+
+
 def test_bad_cap_is_loud(monkeypatch, fake_pointer):
     monkeypatch.setenv("SYMBIKNOW_POINTER_CAP", "lots")
     with pytest.raises(ValueError, match="SYMBIKNOW_POINTER_CAP"):

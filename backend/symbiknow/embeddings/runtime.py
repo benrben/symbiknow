@@ -120,8 +120,9 @@ class EyesRuntime:
     def clear(self):
         import torch
 
-        if torch.backends.mps.is_available():
-            torch.mps.empty_cache()
+        from symbiknow.senses.runtime import release_gpu_cache
+
+        release_gpu_cache()  # on the GPU thread: MPS calls from other threads crashed the server
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
@@ -277,10 +278,12 @@ class ModelManager:
             torch = sys.modules.get("torch")
             if torch is not None:
                 if torch.backends.mps.is_available():
-                    result["mps"] = {
+                    from symbiknow.senses.runtime import on_gpu
+
+                    result["mps"] = on_gpu(lambda: {  # every MPS call runs on the one GPU thread
                         "active_bytes": torch.mps.current_allocated_memory(),
                         "driver_bytes": torch.mps.driver_allocated_memory(),
-                    }
+                    })
                 if torch.cuda.is_initialized():
                     result["cuda"] = {
                         "active_bytes": torch.cuda.memory_allocated(),

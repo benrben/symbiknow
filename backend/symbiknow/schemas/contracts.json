@@ -236,6 +236,9 @@
         "reason": {
           "type": "string"
         },
+        "line": {
+          "type": "string"
+        },
         "newer": {
           "type": "array",
           "items": {
@@ -396,6 +399,9 @@
         },
         "score": {
           "type": "number"
+        },
+        "line": {
+          "type": "string"
         }
       },
       "required": [

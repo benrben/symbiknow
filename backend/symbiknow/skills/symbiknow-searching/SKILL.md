@@ -43,7 +43,7 @@ Cite `document_id`, `version` and `evidence_id` for every fact.
 
 | `answer.status` | Meaning |
 |---|---|
-| `answered` | The best passage scored at or above the cut-off. `document_id`, `version`, `evidence_id` and `score` name it; its text is in `matches`. Word the answer yourself from that passage and cite it |
+| `answered` | The best passage scored at or above the cut-off. `document_id`, `version`, `evidence_id` and `score` name it; its text is in `matches`, and `answer.line` is its single best line when the passage is a list or table. Word the answer yourself from that passage and cite it |
 | `not_found` | No retrieved passage reached the cut-off, so nothing is confirmed. The closest passages are still in `matches`, best first: read them, because the answer is often there in other words. If they do not answer it, try `keyword` with exact terms or a narrower `folder` |
 | `unavailable` | Pointer is off or its weights are missing, so nothing was scored. Matches are still returned; read them yourself and say the answer was not checked |
 

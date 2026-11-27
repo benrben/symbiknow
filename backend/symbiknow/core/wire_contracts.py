@@ -51,7 +51,8 @@ class AnswerPart(TypedDict):
 class SearchAnswer(TypedDict):
     """Local answer to an evaluated search (Ask). Pointer scored every retrieved passage against the question.
 
-    answered: the best passage overall reached the cut-off; document_id, version, evidence_id and score name it.
+    answered: the best passage overall reached the cut-off; document_id, version, evidence_id and score name it;
+    line is its best single line when Pointer read lines (a list or table passage often answers in one line).
     not_found: no passage reached the cut-off (score is the best one seen); nothing is confirmed, read the matches.
     newer: other answering files that speak for a later date; the answer may be an old value they replaced.
     parts: when the question held several ("..., and what ...?"), each part's own best passage and status.
@@ -63,6 +64,7 @@ class SearchAnswer(TypedDict):
     evidence_id: NotRequired[str]
     score: NotRequired[float]
     reason: NotRequired[str]
+    line: NotRequired[str]
     newer: NotRequired[list[NewerAnswer]]
     parts: NotRequired[list[AnswerPart]]
 
@@ -93,6 +95,7 @@ class Link(StoredLink):
 class ScoredPassage(TypedDict):
     evidence_id: str
     score: float
+    line: NotRequired[str]  # the passage's best single line, when Pointer read its lines
 
 
 class AnswerCheck(TypedDict):

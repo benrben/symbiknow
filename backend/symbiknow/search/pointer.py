@@ -3,6 +3,7 @@
 SYMBIKNOW_POINTER_PER_FILE  plain search: score each file's first N retrieved passages (default SEARCH_PASSAGES_PER_FILE)
 SYMBIKNOW_POINTER_CAP  plain search: then score only the first N of those in retrieval order, 0 = all (default)
 SYMBIKNOW_ANSWER_LOGIT  Ask only: the lowest Pointer score that still counts as an answer (default ANSWER_LOGIT)
+SYMBIKNOW_POINTER_LINES  Ask only: also score the single lines of the best N passages (default LINE_PASSAGES, 0 = off)
 
 Pointer only reorders: it never adds or drops a document or passage. Each match's evidence is sorted by Pointer
 score, then documents are sorted by their best passage. Measured on Ben's 152 test questions against the real
@@ -115,14 +116,16 @@ def resort(query, matches, scores=None):
     return [match for _, match in out]
 
 
-def judge(matches, scores):
+def judge(matches, scores, lines=None):
     """Local answer from Pointer scores. Returns (matches, answer) and gives every scored match an answer_check.
 
     answer_check: status "answers" when the match's best passage reaches the cut-off, else "related"; score and
     evidence_id of that best passage; answering lists every passage of the match at or above the cut-off, best first.
+    lines ({id(passage): (score, line)} from score_lines) adds the best line to answering entries and to the answer.
     answer: "answered" (best passage overall reaches the cut-off, with its document, version, evidence_id and score),
     "not_found" (it does not; score is the best one seen) or "unavailable" (Pointer is off or its weights are missing:
     no passage was scored, retrieval still stands)."""
+    lines = lines or {}
     if scores is None:
         reason = senses.stats()["pointer"]["reason"] or "Pointer could not score the passages"
         return matches, {"status": "unavailable", "reason": f"Pointer is unavailable: {reason}"}
@@ -137,17 +140,21 @@ def judge(matches, scores):
         match["answer_check"] = {"status": "answers" if best[0] >= cutoff else "related",
                                  "score": best[0], "evidence_id": best[1]["evidence_id"]}
         if best[0] >= cutoff:
-            match["answer_check"]["answering"] = [{"evidence_id": p["evidence_id"], "score": s}
-                                                  for s, _, p in scored if s >= cutoff]
+            match["answer_check"]["answering"] = [
+                {"evidence_id": p["evidence_id"], "score": s, **({"line": lines[id(p)][1]} if id(p) in lines else {})}
+                for s, _, p in scored if s >= cutoff]
         if top is None or best[0] > top[0]:
             top = (best[0], match, best[1])
     if top is None:
         return matches, {"status": "not_found", "reason": "No passage was retrieved for this question"}
     score, match, passage = top
     if score >= cutoff:
-        return matches, {"status": "answered", "document_id": match["document_id"], "version": match["version"],
-                         "evidence_id": passage["evidence_id"], "score": score,
-                         "reason": f"Best passage scored {score:.3f}, at or above the cut-off {cutoff:g}"}
+        answer = {"status": "answered", "document_id": match["document_id"], "version": match["version"],
+                  "evidence_id": passage["evidence_id"], "score": score,
+                  "reason": f"Best passage scored {score:.3f}, at or above the cut-off {cutoff:g}"}
+        if id(passage) in lines:
+            answer["line"] = lines[id(passage)][1]
+        return matches, answer
     return matches, {"status": "not_found", "score": score,
                      "reason": f"Best passage scored {score:.3f}, below the cut-off {cutoff:g}; nothing was confirmed, "
                                "so read the closest passages in matches"}
@@ -237,3 +244,62 @@ def part_answers(questions, matches, per_part):
                     "document_id": match["document_id"], "version": match["version"],
                     "evidence_id": passage["evidence_id"], "score": score})
     return out
+
+
+# Ask also reads single lines. A passage that is a long list or table scores as a whole, so the one bullet that answers
+# drowns ("never clear data/temp as a whole" among six rules). Pointer scores each line of the best LINE_PASSAGES
+# passages, and a passage counts with its best line. 156 checked agent questions (2026-11-27): confirmed right
+# 75 -> 82 of 128 (agent-task 9 -> 13 of 27, two-part 9 -> 11 of 18), traps refused 22 -> 21 of 28; about +1 s an Ask.
+LINE_PASSAGES = 20
+_LINE_BREAK = re.compile(r"(?<=[.;])\s+(?=[A-Z0-9*`(-])")
+
+
+def _line_passages():
+    raw = os.getenv("SYMBIKNOW_POINTER_LINES", str(LINE_PASSAGES))
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"SYMBIKNOW_POINTER_LINES must be a whole number, got {raw!r}") from None
+    if value < 0:
+        raise ValueError(f"SYMBIKNOW_POINTER_LINES must be at least 0, got {value}")
+    return value
+
+
+def lines_of(text):
+    """The lines and sentences of a passage that are long enough to answer alone (four words or more)."""
+    out = []
+    for raw in text.split("\n"):
+        for piece in _LINE_BREAK.split(raw):
+            piece = piece.strip(" -*")
+            if len(piece.split()) >= 4:
+                out.append(piece)
+    return out
+
+
+def score_lines(questions, matches, per_part):
+    """Score the lines of the best passages for every part; a part's passage score rises to its best line.
+    Returns {id(passage): (score, line)} for the passages whose lines were read. per_part is changed in place."""
+    top = _line_passages()
+    if not top or not per_part:
+        return {}
+    from symbiknow.search.metrics import add, stage
+
+    passages = {id(e): (m, e) for m in matches for e in m["evidence"] if id(e) in per_part[0]}
+    best_of = {key: max(part[key] for part in per_part) for key in passages}
+    chosen = sorted(passages, key=lambda key: -best_of[key])[:top]
+    # A passage that is one line already has its score.
+    jobs = [(key, line) for key in chosen for line in lines_of(passages[key][1]["text"])
+            if line != passages[key][1]["text"].strip()]
+    best = {}
+    if not jobs:
+        return best
+    for question, part in zip(questions, per_part):
+        with stage("pointer_lines"):
+            values = senses.pointer_scores(question, [(passages[key][0]["filename"], line) for key, line in jobs])
+        add("pointer_lines", len(values))
+        for (key, line), value in zip(jobs, values):
+            value = float(value)
+            part[key] = max(part[key], value)
+            if key not in best or value > best[key][0]:
+                best[key] = (value, line)
+    return best

@@ -284,3 +284,26 @@ def test_a_two_part_question_answers_each_part(library, local_pointer):
         ("How hybrid mode combines keywords?", "answered", "d0"), ("how recipe bread flour water?", "answered", "d1")]
     assert result["answer"]["status"] == "answered"
     assert "parts" not in ask()["answer"]
+
+
+def test_a_list_passage_answers_through_its_best_line(library, local_pointer, monkeypatch):
+    # The whole list matches the question's words only partly; one line matches them all.
+    rules = ("Keep secrets out of Git.\nNever clear the temp folder as a whole.\n"
+             "Run one backend per data directory.\nWarn before editing backend files.")
+    corpus = [document("rules", rules)]
+    monkeypatch.setattr(search, "find_documents", lambda *a, **k: deepcopy(corpus))
+    from symbiknow import senses
+
+    def diluted(query, passages):
+        # Like the conftest fake, but a long text dilutes its match, as the real Pointer does.
+        words = {w for w in query.lower().replace("?", " ").split() if len(w) > 3}
+        return [6.0 * len({w for w in words if w in t.lower()}) / len(words) - len(t.split()) / 5 for _, t in passages]
+
+    monkeypatch.setattr(senses, "pointer_scores", diluted)
+    question = "clear temp folder whole?"
+    assert pointer.lines_of(rules)[1] == "Never clear the temp folder as a whole."
+    monkeypatch.setenv("SYMBIKNOW_POINTER_LINES", "0")
+    assert ask(question)["answer"]["status"] == "not_found"
+    monkeypatch.delenv("SYMBIKNOW_POINTER_LINES")
+    answer = ask(question)["answer"]
+    assert answer["status"] == "answered" and answer["line"] == "Never clear the temp folder as a whole."

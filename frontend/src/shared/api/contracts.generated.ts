@@ -68,6 +68,7 @@ export type SearchAnswer = {
   evidence_id?: string;
   score?: number;
   reason?: string;
+  line?: string;
   newer?: Array<NewerAnswer>;
   parts?: Array<AnswerPart>;
 };
@@ -112,6 +113,7 @@ export type Link = {
 export type ScoredPassage = {
   evidence_id: string;
   score: number;
+  line?: string;
 };
 
 export type AnswerCheck = {

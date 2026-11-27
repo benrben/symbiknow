@@ -86,8 +86,13 @@ class SearchService:
             if len(questions) > 1:
                 matches = _merge(matches, *(find(part) for part in questions))
             # Pointer scores each retrieved passage once (per part); the same scores re-sort and answer.
+            lines = {}
             if evaluate:
                 scores, per_part = pointer.score_parts(questions, matches)
+                if per_part:
+                    lines = pointer.score_lines(questions, matches, per_part)
+                    if len(per_part) > 1:
+                        scores = {key: max(part[key] for part in per_part) for key in per_part[0]}
             if mode in ("semantic", "hybrid"):
                 matches = pointer.resort(query, matches, scores)
         if on_retrieved:
@@ -95,7 +100,7 @@ class SearchService:
         answer = {"status": "not_requested"}
         split = None
         if evaluate:
-            matches, answer = pointer.judge(matches, scores)
+            matches, answer = pointer.judge(matches, scores, lines)
             if per_part and len(questions) > 1:
                 split = pointer.part_answers(questions, matches, per_part)
         matches, revision = self.refresh(matches, folder, group)

@@ -11,6 +11,7 @@ def _default_environment(monkeypatch):
     monkeypatch.delenv("SYMBIKNOW_SENSES_DTYPE", raising=False)
     monkeypatch.delenv("SYMBIKNOW_POINTER_WINDOW_WORDS", raising=False)
     monkeypatch.delenv("SYMBIKNOW_ANSWER_LOGIT", raising=False)
+    monkeypatch.delenv("SYMBIKNOW_POINTER_LINES", raising=False)
 
 
 def fake_pointer_scores(query, passages):

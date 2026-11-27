@@ -29,7 +29,8 @@ def check(content, *texts):
     """Raise SecretFound when content (bytes or a staged Path) or any extra text holds a credential."""
     if isinstance(content, Path):
         content = content.read_bytes() if content.stat().st_size <= SCAN_BYTES else b""
-    for text in (content.decode("utf-8", "ignore") if content else "", *(t or "" for t in texts)):
+    extra = (text for text in texts if isinstance(text, str))
+    for text in (content.decode("utf-8", "ignore") if content else "", *extra):
         found = _PATTERN.search(text)
         if found:
             kind = _KINDS[int(found.lastgroup[1:])][0]

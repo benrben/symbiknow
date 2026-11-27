@@ -611,9 +611,6 @@ def save_file(
     if mime_type is not None and not isinstance(mime_type, str):
         raise ValueError("mime_type must be text")
     _validate_version(expected_version)
-    from symbiknow.library import secret_scan
-
-    secret_scan.check(content, description, source)
     if document_id is None:
         document_id = str(
             uuid.uuid5(uuid.NAMESPACE_URL, "symbiknow:upload:" + request_id)
@@ -634,6 +631,9 @@ def save_file(
         "size": content.stat().st_size if isinstance(content, Path) else len(content),
     }
     description = clean_description(description)
+    from symbiknow.library import secret_scan
+
+    secret_scan.check(content, description, source)
     if description:
         # Part of this version: an image is searchable only through it, and changing it is a new version.
         fields["description"] = description

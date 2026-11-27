@@ -51,6 +51,8 @@ Each match has `answer_check`: `answers` (its best passage reached the cut-off) 
 
 Each match has `dated`: the date the document speaks for (`source` is its `updated` line, `title`, `filename`, or the `saved` upload date). Libraries keep old plans next to current status pages, so when files give different values, prefer the newest `dated` and say that the older one disagrees. `answer.newer` lists other answering files dated later than the answer's file; read them before you state the answer.
 
+A question that holds several (`"What does X use, and what does Y run on?"`) is split: `answer.parts` gives each part its own `status`, best passage and `score`. Answer every part, and say which part the library could not confirm.
+
 ## Avoid these mistakes
 
 - Treating a title or folder as evidence. Read the passage.

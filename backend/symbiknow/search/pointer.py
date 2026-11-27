@@ -17,6 +17,7 @@ second judge; the calling agent words the final answer from the returned proof l
 
 import math
 import os
+import re
 
 from symbiknow import senses
 
@@ -181,3 +182,58 @@ def newer(matches, answer):
              if m["document_id"] != answer["document_id"] and (m.get("answer_check") or {}).get("status") == "answers"
              and (m.get("dated") or {}).get("date", "") > base]
     return sorted(found, key=lambda item: item["date"], reverse=True)
+
+
+# A second question inside one Ask: ", and what ...", "; how ...", or a second sentence after "?". Pointer reads one
+# question at a time, so "What does X use, and what does Y run on?" scored each passage against a mix of both and
+# answered neither (2 of 28 agent questions, 2026-11-27). "How do A and B compare?" is one question and stays whole.
+_QUESTION_WORD = r"(?:what|which|who|whom|whose|when|where|why|how|is|are|was|were|does|do|did|can|could|should|will)"
+# A bare comma before a question word stays: "Who drives the chat, when the Chief delegates?" is one question.
+_SPLIT = re.compile(rf"(?:\?\s+|;\s*|,?\s+and\s+(?={_QUESTION_WORD}\b))", re.IGNORECASE)
+MAX_PARTS = 4
+
+
+def parts(query):
+    """The separate questions inside one Ask, in order; [query] when it is a single question. A part needs at least
+    four words, otherwise the split is undone: "and is it current?" leans on the question before it."""
+    pieces = [p.strip(" ,;") for p in _SPLIT.split(query.strip()) if p and p.strip(" ,;?")]
+    if len(pieces) < 2 or len(pieces) > MAX_PARTS or any(len(p.split()) < 4 for p in pieces):
+        return [query]
+    return [p if p.endswith("?") else p + "?" for p in pieces]
+
+
+def score_parts(questions, matches):
+    """(best score per passage over all parts, one score map per part), keyed like score_all; None when Pointer is
+    unavailable. One question is scored once, exactly as score_all."""
+    if len(questions) == 1:
+        scores = score_all(questions[0], matches)
+        return scores, None if scores is None else [scores]
+    per_part = [score_all(q, matches) for q in questions]
+    if per_part[0] is None:
+        return None, None
+    combined = {}
+    for part in per_part:
+        for key, value in part.items():
+            combined[key] = max(value, combined.get(key, value))
+    return combined, per_part
+
+
+def part_answers(questions, matches, per_part):
+    """For a split Ask: the best passage for each part and whether it reaches the cut-off."""
+    cutoff = answer_logit()
+    out = []
+    for question, scores in zip(questions, per_part):
+        best = None
+        for match in matches:
+            for passage in match["evidence"]:
+                score = scores.get(id(passage))
+                if score is not None and (best is None or score > best[0]):
+                    best = (score, match, passage)
+        if best is None:
+            out.append({"question": question, "status": "not_found"})
+            continue
+        score, match, passage = best
+        out.append({"question": question, "status": "answered" if score >= cutoff else "not_found",
+                    "document_id": match["document_id"], "version": match["version"],
+                    "evidence_id": passage["evidence_id"], "score": score})
+    return out

@@ -38,12 +38,23 @@ class NewerAnswer(TypedDict):
     date: str
 
 
+class AnswerPart(TypedDict):
+    """One question inside a split Ask and its best passage."""
+    question: str
+    status: Literal["answered", "not_found", "unavailable"]
+    document_id: NotRequired[str]
+    version: NotRequired[str]
+    evidence_id: NotRequired[str]
+    score: NotRequired[float]
+
+
 class SearchAnswer(TypedDict):
     """Local answer to an evaluated search (Ask). Pointer scored every retrieved passage against the question.
 
     answered: the best passage overall reached the cut-off; document_id, version, evidence_id and score name it.
     not_found: no passage reached the cut-off (score is the best one seen); nothing is confirmed, read the matches.
     newer: other answering files that speak for a later date; the answer may be an old value they replaced.
+    parts: when the question held several ("..., and what ...?"), each part's own best passage and status.
     unavailable: Pointer is off or its weights are missing, so nothing was scored (reason says why).
     not_requested / pending: a plain search / an Ask job still running."""
     status: Literal["answered", "not_found", "unavailable", "not_requested", "pending"]
@@ -53,6 +64,7 @@ class SearchAnswer(TypedDict):
     score: NotRequired[float]
     reason: NotRequired[str]
     newer: NotRequired[list[NewerAnswer]]
+    parts: NotRequired[list[AnswerPart]]
 
 
 class StoredLink(TypedDict):

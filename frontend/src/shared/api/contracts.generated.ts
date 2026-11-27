@@ -52,6 +52,15 @@ export type NewerAnswer = {
   date: string;
 };
 
+export type AnswerPart = {
+  question: string;
+  status: "answered" | "not_found" | "unavailable";
+  document_id?: string;
+  version?: string;
+  evidence_id?: string;
+  score?: number;
+};
+
 export type SearchAnswer = {
   status: "answered" | "not_found" | "unavailable" | "not_requested" | "pending";
   document_id?: string;
@@ -60,6 +69,7 @@ export type SearchAnswer = {
   score?: number;
   reason?: string;
   newer?: Array<NewerAnswer>;
+  parts?: Array<AnswerPart>;
 };
 
 export type StoredLink = {

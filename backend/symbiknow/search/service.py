@@ -61,17 +61,18 @@ class SearchService:
         # current-version rows. An outer lock would serialize unrelated searches.
         from symbiknow.search.metrics import add, stage
 
-        scores = None
-        with stage("retrieval"):
+        scores = per_part = None
+        # Ask splits a question that holds several ("What does X use, and what does Y run on?"): each part is
+        # retrieved and scored on its own, so neither half drowns the other (search/pointer.py parts).
+        questions = pointer.parts(query) if evaluate else [query]
+
+        def find(text):
             # A few bounded retries for concurrent ingestion; never return a mixed-version snapshot. One retry failed
             # 7% of searches while files were saved every few seconds (stress test 2026-11-26): each save changes the
             # index several times (commit, evidence, change list).
             for attempt in range(RETRIEVAL_ATTEMPTS):
                 try:
-                    matches = self.context.evidence.find_documents(
-                        query, mode, limit, folder, group, defer_links=True
-                    )
-                    break
+                    return self.context.evidence.find_documents(text, mode, limit, folder, group, defer_links=True)
                 except IndexChangedError:
                     if attempt == RETRIEVAL_ATTEMPTS - 1:
                         raise self.context.search_error(
@@ -79,19 +80,29 @@ class SearchService:
                         ) from None
                     add("retrieval_retries", 1)
                     time.sleep(0.05 * 2 ** attempt)
-            # Pointer scores each retrieved passage once; the same scores re-sort and answer.
+
+        with stage("retrieval"):
+            matches = find(query)
+            if len(questions) > 1:
+                matches = _merge(matches, *(find(part) for part in questions))
+            # Pointer scores each retrieved passage once (per part); the same scores re-sort and answer.
             if evaluate:
-                scores = pointer.score_all(query, matches)
+                scores, per_part = pointer.score_parts(questions, matches)
             if mode in ("semantic", "hybrid"):
                 matches = pointer.resort(query, matches, scores)
         if on_retrieved:
             on_retrieved(matches)
         answer = {"status": "not_requested"}
+        split = None
         if evaluate:
             matches, answer = pointer.judge(matches, scores)
+            if per_part and len(questions) > 1:
+                split = pointer.part_answers(questions, matches, per_part)
         matches, revision = self.refresh(matches, folder, group)
         if evaluate:
             answer = pointer.confirm(matches, answer)
+            if split:
+                answer["parts"] = _confirm_parts(matches, split)
             if newer := pointer.newer(matches, answer):
                 answer["newer"] = newer
         return DomainResult(
@@ -230,3 +241,27 @@ class SearchService:
             matches = refreshed
             revision = revisions(self.context.DATA_DIR)
         return matches, revision
+
+
+def _merge(first, *more):
+    """Matches of the whole question, then each part's: a file found twice keeps one entry with every passage."""
+    by_id, out = {}, []
+    for matches in (first, *more):
+        for match in matches:
+            seen = by_id.get(match["document_id"])
+            if seen is None:
+                # A copy with its own passage list: retrieval results are never changed in place.
+                seen = by_id[match["document_id"]] = {**match, "evidence": list(match["evidence"])}
+                out.append(seen)
+            elif seen["version"] == match["version"]:
+                known = {e["evidence_id"] for e in seen["evidence"]}
+                seen["evidence"].extend(e for e in match["evidence"] if e["evidence_id"] not in known)
+    return out
+
+
+def _confirm_parts(matches, split):
+    """After the final current-version check: a part whose passage changed or disappeared cannot stand."""
+    present = {(m["document_id"], m["version"], e["evidence_id"]) for m in matches for e in m.get("evidence", [])}
+    return [part if part.get("status") != "answered"
+            or (part["document_id"], part["version"], part["evidence_id"]) in present
+            else {"question": part["question"], "status": "unavailable"} for part in split]

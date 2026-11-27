@@ -177,6 +177,38 @@
       ],
       "additionalProperties": true
     },
+    "AnswerPart": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "answered",
+            "not_found",
+            "unavailable"
+          ]
+        },
+        "document_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "evidence_id": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "question",
+        "status"
+      ],
+      "additionalProperties": true
+    },
     "SearchAnswer": {
       "type": "object",
       "properties": {
@@ -208,6 +240,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/NewerAnswer"
+          }
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AnswerPart"
           }
         }
       },

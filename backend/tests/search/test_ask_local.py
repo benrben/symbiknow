@@ -262,3 +262,25 @@ def test_real_pointer_answers_a_question_and_abstains_on_an_unrelated_one(tmp_pa
     missing = ask("What is the capital of Peru?")
     assert missing["answer"]["status"] == "not_found" and missing["answer"]["score"] < 3.0
     assert {m["answer_check"]["status"] for m in missing["matches"]} == {"related"}
+
+
+def test_parts_split_only_separate_questions():
+    assert pointer.parts("What embedding model does Symbiknow use, and what model do the levels run on?") == [
+        "What embedding model does Symbiknow use?", "what model do the levels run on?"]
+    assert pointer.parts("Where is the README kept? How long is the README now?") == [
+        "Where is the README kept?", "How long is the README now?"]
+    for single in ("How do the upload chunk size and the download range size compare?",
+                   "Who drives the child chat, when the Chief delegates work?",
+                   "Which file holds it and is it current?", "What is replacing Jev and why?"):
+        assert pointer.parts(single) == [single]
+
+
+def test_a_two_part_question_answers_each_part(library, local_pointer):
+    calls, _ = library
+    # As one question, every passage matches half its words (score 0, below the cut-off); each part matches fully.
+    result = ask("How hybrid mode combines keywords, and how recipe bread flour water?")
+    assert len(calls) == 3  # the whole question, then each part
+    assert [(p["question"], p["status"], p["document_id"]) for p in result["answer"]["parts"]] == [
+        ("How hybrid mode combines keywords?", "answered", "d0"), ("how recipe bread flour water?", "answered", "d1")]
+    assert result["answer"]["status"] == "answered"
+    assert "parts" not in ask()["answer"]

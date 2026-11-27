@@ -249,8 +249,9 @@ def part_answers(questions, matches, per_part):
 # Ask also reads single lines. A passage that is a long list or table scores as a whole, so the one bullet that answers
 # drowns ("never clear data/temp as a whole" among six rules). Pointer scores each line of the best LINE_PASSAGES
 # passages, and a passage counts with its best line. 156 checked agent questions (2026-11-27): confirmed right
-# 75 -> 82 of 128 (agent-task 9 -> 13 of 27, two-part 9 -> 11 of 18), traps refused 22 -> 21 of 28; about +1 s an Ask.
-LINE_PASSAGES = 20
+# 75 -> 82 of 128 (agent-task 9 -> 13 of 27, two-part 9 -> 11 of 18), traps refused 22 -> 21 of 28. The lines of the
+# best 10 passages are as good as the best 20 (84 and 84 of 128 with 128-word windows) at 1.37 s against 1.78 s.
+LINE_PASSAGES = 10
 _LINE_BREAK = re.compile(r"(?<=[.;])\s+(?=[A-Z0-9*`(-])")
 
 

@@ -72,18 +72,18 @@ def test_half_precision_on_gpu_full_on_cpu(monkeypatch):
         runtime._dtype("mps")
 
 
-def test_on_cpu_pointer_reads_the_stretch_that_matches_the_question(monkeypatch):
+def test_pointer_reads_the_stretch_that_matches_the_question(monkeypatch):
     seen = []
     monkeypatch.setattr(runtime, "_cross", lambda name, pairs: seen.extend(p for _, p in pairs) or [0.0] * len(pairs))
     text = " ".join(f"w{i}" for i in range(300)) + " the backend listens on port 8765 " + " ".join(
         f"x{i}" for i in range(300))
     monkeypatch.setattr(runtime, "_device", lambda: "cpu")
     runtime.pointer_scores("Which port does the backend listen on?", [("a.md", text)])
-    assert "port 8765" in seen[0] and len(seen[0].split("| text: ")[1].split()) == runtime.CPU_WINDOW_WORDS
+    assert "port 8765" in seen[0] and len(seen[0].split("| text: ")[1].split()) == runtime.WINDOW_WORDS
     seen.clear()
-    monkeypatch.setattr(runtime, "_device", lambda: "mps")  # a GPU reads whole passages
-    runtime.pointer_scores("Which port?", [("a.md", text)])
-    assert seen[0].endswith(text)
+    monkeypatch.setattr(runtime, "_device", lambda: "mps")  # the GPU reads the same stretch
+    runtime.pointer_scores("Which port does the backend listen on?", [("a.md", text)])
+    assert "port 8765" in seen[0] and len(seen[0].split("| text: ")[1].split()) == runtime.WINDOW_WORDS
     monkeypatch.setenv("SYMBIKNOW_POINTER_WINDOW_WORDS", "0")
     monkeypatch.setattr(runtime, "_device", lambda: "cpu")
     seen.clear()
@@ -164,3 +164,12 @@ def test_real_eyes(monkeypatch):
     a, b = senses.embed_passages([("setup.md", "The backend listens on port 9000."),
                                   ("recipes.md", "Bake the bread for forty minutes.")])
     assert float(q @ a) > float(q @ b)
+
+
+def test_batches_are_sized_by_tokens(monkeypatch):
+    short = [("q?", "title: a | text: " + "word " * 12)] * 200
+    long = [("q?", "title: a | text: " + "word " * 400)] * 20
+    assert [len(g) for g in runtime._token_groups("pointer", short)] == [150, 50]
+    assert all(len(g) <= runtime.BATCH for g in runtime._token_groups("pointer", long))
+    mixed = runtime._token_groups("pointer", long[:3] + short[:5])
+    assert sorted(i for g in mixed for i in g) == list(range(8)) and mixed[0][0] >= 3  # every pair once, short first

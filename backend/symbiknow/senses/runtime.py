@@ -164,26 +164,63 @@ def _timed(name, count, call):
     return result
 
 
+# A batch is sized by tokens, not by count: BATCH full-length inputs' worth. Ask's ~200 short lines (about 20 tokens
+# each) then go in one or two passes instead of 25 batches of 8, at the same peak memory as 8 long passages
+# (2026-11-27: line scoring 0.5-0.6 s of a 1.35 s Ask). Inputs are grouped shortest first, so padding stays small.
+CHARS_PER_TOKEN = 3  # a safe over-count of tokens for English text and code
+MAX_GROUP = 256
+
+
+def _token_groups(name, pairs):
+    """Index groups of pairs, shortest first, each within BATCH * MAX_TOKENS[name] (estimated) tokens."""
+    limit = MAX_TOKENS[name]
+    budget = BATCH * limit
+
+    def tokens(i):
+        return min(limit, sum(len(part) for part in pairs[i]) // CHARS_PER_TOKEN + 8)
+
+    groups, current = [], []
+    for i in sorted(range(len(pairs)), key=tokens):
+        # Sorted ascending, so this pair is the longest of the group so far.
+        if current and (tokens(i) * (len(current) + 1) > budget or len(current) == MAX_GROUP):
+            groups.append(current)
+            current = []
+        current.append(i)
+    if current:
+        groups.append(current)
+    return groups
+
+
 def _cross(name, pairs):
     import torch
 
     if not pairs:
         return []
-    values = _timed(name, len(pairs), lambda model: model.predict(
-        pairs, batch_size=BATCH, activation_fn=torch.nn.Identity(), show_progress_bar=False))
-    return [float(v) for v in values]
+
+    def run(model):
+        values = [0.0] * len(pairs)
+        for group in _token_groups(name, pairs):
+            scores = model.predict([pairs[i] for i in group], batch_size=len(group),
+                                   activation_fn=torch.nn.Identity(), show_progress_bar=False)
+            for i, value in zip(group, scores):
+                values[i] = float(value)
+        return values
+
+    return _timed(name, len(pairs), run)
 
 
 def passage_text(filename, text):
     return f"title: {filename or 'none'} | text: {text}"
 
 
-# CPU only: Pointer reads the stretch of each passage that shares the most words with the question. A CPU search is
-# bound by math, not code (2026-11-27: 20 passages x ~400 tokens = 2.4 trillion operations at 96% of the M5's float32
-# peak). 128 words, measured on Ben's 152 questions + 90 tricks: search 1.70 -> 1.18 s, Ask 5.0 -> 3.8 s; Ask right
-# passage 124 -> 125, tricks refused 72 -> 71, search right file first 143 -> 142 (96 words: 134; 64 words: 135).
-# The GPU keeps whole passages. SYMBIKNOW_POINTER_WINDOW_WORDS forces a size anywhere, 0 = whole.
-CPU_WINDOW_WORDS = 128
+# Pointer reads the stretch of each passage that shares the most words with the question. Its cost is the text it
+# reads, not the model's size: an Ask feeds it about 40,000 tokens, and the GPU reads about 35,000 a second
+# (2026-11-27; on CPU, 20 passages x ~400 tokens = 2.4 trillion operations at 96% of the M5's float32 peak).
+# 128 words on CPU, Ben's 152 questions + 90 tricks: search 1.70 -> 1.18 s, Ask 5.0 -> 3.8 s; Ask right passage
+# 124 -> 125, tricks refused 72 -> 71, search right file first 143 -> 142 (96 words: 134; 64 words: 135). On the GPU,
+# 156 checked agent questions with line scoring: confirmed right 82 -> 84 of 128, traps refused 21 -> 21 of 28,
+# Pointer 1.65 -> 1.37 s a question. SYMBIKNOW_POINTER_WINDOW_WORDS sets another size, 0 = whole passages.
+WINDOW_WORDS = 128
 _QUERY_WORD = re.compile(r"[a-z0-9]+")
 _COMMON = frozenset("the and for are was were what which when where who how does did with from that this into "
                     "your you our has have not can".split())
@@ -192,7 +229,7 @@ _COMMON = frozenset("the and for are was were what which when where who how does
 def _window_words():
     raw = os.getenv("SYMBIKNOW_POINTER_WINDOW_WORDS", "")
     if not raw.strip():
-        return CPU_WINDOW_WORDS if _device() == "cpu" else 0
+        return WINDOW_WORDS
     try:
         value = int(raw)
     except ValueError:

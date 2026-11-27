@@ -26,11 +26,50 @@ sys.path.insert(0, str(ROOT / "backend"))
 from symbiknow.cli.client import call  # noqa: E402
 
 FIXTURE = Path(__file__).parent / "fixtures/skill-evals.json"
+BRAIN_FIXTURE = Path(__file__).parent / "fixtures/brain-evals.json"
 PREFIX = "mcp__symbiknow__"
 
 
-def check(rule, calls, answer):
-    """Return True when one fixture rule holds for a run's tool calls and answer."""
+def check_library(rule, library):
+    """True when the number of documents matching every given field is within min..max (default at least 1).
+
+    folder: the document's folder starts with it; unfiled: the document has no folder; filename and text: regexes (text is case-insensitive);
+    version_min: the version number is at least this."""
+    found = [doc for doc in library
+             if doc["folder"].startswith(rule.get("folder", ""))
+             and (not rule.get("unfiled") or doc["folder"] == "")
+             and re.search(rule.get("filename", ""), doc["filename"])
+             and re.search(rule.get("text", ""), doc["text"], re.IGNORECASE)
+             and int(doc["version"].lstrip("v") or 0) >= rule.get("version_min", 0)]
+    return rule.get("min", 1) <= len(found) <= rule.get("max", len(found))
+
+
+async def library_snapshot(url):
+    """Every current document with its folder, filename, version and text (small evaluation libraries only)."""
+    docs, cursor = [], None
+    async with Client(url) as client:
+        while True:
+            page = await call(client, "list_documents", {"limit": 100, **({"cursor": cursor} if cursor else {})})
+            docs += page.get("documents", [])
+            if not page.get("has_more"):
+                break
+            cursor = page["next_cursor"]
+        out = []
+        for doc in docs:
+            got = await call(client, "download", {"files": [{"document_id": doc["document_id"], "length": 262144}]})
+            item = (got.get("files") or [{}])[0]
+            text = base64.b64decode(item.get("content_base64") or "").decode(errors="replace")
+            out.append({"folder": doc.get("folder") or "", "filename": doc["filename"],
+                        "version": doc["version"], "text": text})
+    return out
+
+
+def check(rule, calls, answer, library=None):
+    """Return True when one fixture rule holds for a run's tool calls, answer and (for library rules) the library."""
+    if "library" in rule:
+        return check_library(rule["library"], library or [])
+    if "no_library" in rule:
+        return not check_library({**rule["no_library"], "min": 1}, library or [])
     names = [name for name, _ in calls]
     if "tool" in rule:
         return rule["tool"] in names
@@ -38,13 +77,15 @@ def check(rule, calls, answer):
         return rule["no_tool"] not in names
     if "tool_any" in rule:
         return bool(set(rule["tool_any"]) & set(names))
-    if "tool_json" in rule:
+    if "tool_json" in rule or "tool_json_any" in rule:
         pattern = rule["contains"] if rule.get("regex") else re.escape(rule["contains"])
-        return any(re.search(pattern, json.dumps(value))
-                   for name, value in calls if name == rule["tool_json"])
+        tools = rule.get("tool_json_any") or [rule["tool_json"]]
+        return any(re.search(pattern, json.dumps(value)) for name, value in calls if name in tools)
     if "order" in rule:
         first, second = rule["order"]
-        return first in names and second in names and names.index(first) < names.index(second)
+        seconds = second if isinstance(second, list) else [second]
+        later = [names.index(item) for item in seconds if item in names]
+        return first in names and bool(later) and names.index(first) < min(later)
     if "answer" in rule:
         return bool(re.search(rule["answer"], answer))
     if "no_answer" in rule:
@@ -84,12 +125,18 @@ async def seed(url, documents):
     raise TimeoutError("Seed documents were not indexed in time")
 
 
-async def run_scenario(scenario, config, model, timeout, gate):
+async def library_page(url):
+    async with Client(url) as client:
+        return (await call(client, "list_documents", {"limit": 100})).get("documents", [])
+
+
+async def run_scenario(scenario, config, model, timeout, gate, system=None):
     command = [
         "claude", "-p", scenario["prompt"], "--output-format", "stream-json", "--verbose",
         "--model", model, "--mcp-config", str(config), "--strict-mcp-config",
         "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
         "--tools", "", "--permission-mode", "dontAsk", "--allowedTools", "mcp__symbiknow",
+        *(["--append-system-prompt", system] if system else []),
     ]
     async with gate:
         started = time.monotonic()
@@ -117,18 +164,23 @@ async def run_scenario(scenario, config, model, timeout, gate):
                     calls.append((block["name"].removeprefix(PREFIX), block["input"]))
         if event.get("type") == "result":
             answer = event.get("result") or ""
-    results = [dict(rule, passed=check(rule, calls, answer)) for rule in scenario["checks"]]
+    return finish(scenario, calls, answer, timed_out, started)
+
+
+def finish(scenario, calls, answer, timed_out, started, library=None):
+    results = [dict(rule, passed=check(rule, calls, answer, library)) for rule in scenario["checks"]]
     opened = skills_read(calls)
     return {
         "id": scenario["id"], "skill": scenario["skill"], "passed": all(r["passed"] for r in results) and not timed_out,
         "timed_out": timed_out, "seconds": round(time.monotonic() - started, 1), "checks": results,
         "tools": [name for name, _ in calls], "skills_read": opened,
         "expected_skill_read": scenario["skill"] in opened, "answer": answer,
+        "raw": {"calls": calls, "answer": answer, "timed_out": timed_out, "started": started},
     }
 
 
 async def main(args):
-    fixture = json.loads(FIXTURE.read_text())
+    fixture = json.loads(Path(args.fixture).read_text())
     scenarios = [s for s in fixture["scenarios"] if not args.only or s["id"] in args.only]
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
@@ -158,7 +210,26 @@ async def main(args):
         config = data_dir.parent / f"{data_dir.name}-mcp.json"
         config.write_text(json.dumps({"mcpServers": {"symbiknow": {"type": "http", "url": url}}}))
         gate = asyncio.Semaphore(args.jobs)
-        results = await asyncio.gather(*(run_scenario(s, config, args.model, args.timeout, gate) for s in scenarios))
+        system = Path(args.system_prompt).read_text() if args.system_prompt else None
+        # Scenarios run phase by phase (a brain test saves in one session and recalls in a later one); library rules
+        # are checked against the library as it stands after the scenario's phase.
+        results = []
+        for phase in sorted({s.get("phase", 0) for s in scenarios}):
+            batch = [s for s in scenarios if s.get("phase", 0) == phase]
+            done = await asyncio.gather(*(run_scenario(s, config, args.model, args.timeout, gate, system) for s in batch))
+            if any("library" in rule or "no_library" in rule for s in batch for rule in s["checks"]):
+                for _ in range(60):  # let uploads finish indexing so their text is readable
+                    rows = (await library_page(url))
+                    if all(row.get("stored") for row in rows):
+                        break
+                    await asyncio.sleep(1)
+                library = await library_snapshot(url)
+                (output / f"{args.label}-library-phase{phase}.json").write_text(json.dumps(library, indent=1))
+                done = [finish(s, r["raw"]["calls"], r["raw"]["answer"], r["raw"]["timed_out"], r["raw"]["started"],
+                               library) for s, r in zip(batch, done)]
+            results += done
+        for result in results:
+            result.pop("raw", None)
     finally:
         server.terminate()
         server.wait(timeout=30)
@@ -181,8 +252,10 @@ async def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--label", required=True)
+    parser.add_argument("--fixture", default=str(FIXTURE), help=f"Scenario file; the brain set is {BRAIN_FIXTURE}")
     parser.add_argument("--output", default="artifacts/skill-evals")
     parser.add_argument("--model", default="haiku")
+    parser.add_argument("--system-prompt", help="File appended to each agent's system prompt, like a user's CLAUDE.md")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--port", type=int, default=8799)

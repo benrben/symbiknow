@@ -10,8 +10,18 @@ description: Gives the steps for uploading new files and updating existing files
 1. Read `symbiknow-writing` if you are creating or rewriting the content.
 2. Search first with `search`, using `mode="keyword"` and a distinctive phrase from the content. Filenames are not searchable text.
 3. If the document exists, update it. Do not upload a copy.
-4. Call `upload`, then check every item's result.
+4. Save it, then check every item's result:
+   - A new file that belongs in a folder (most brain files, see `symbiknow-start`): `upload_folder` with the exact `folder` and one file. A plain `upload` leaves a new file Unfiled.
+   - A change to a text file (Markdown, TXT, CSV, code): `read_text`, then `edit_text` with `document_id`, `expected_version` and exact `old` -> `new` replacements. You never resend the whole file. The file keeps its folder.
+   - Any other update: `upload` with `document_id` and `expected_version`. The file keeps its folder.
 5. Record `document_id` and `version` from the result.
+
+## Edit a text file
+
+- `read_text` returns the text and its `version`. Copy `old` from it exactly.
+- Each `old` must occur exactly once; include a few more words if it repeats.
+- To add a section, replace a heading with the new section plus that heading. To add at the end, replace the last line with itself plus the new text.
+- On `Expected vN, found vM`: `read_text` again and redo the edit on vM.
 
 ## New file or update
 

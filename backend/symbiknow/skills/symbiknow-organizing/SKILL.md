@@ -5,6 +5,10 @@ description: Explains how to browse Symbiknow inventory, folders, projects and t
 
 # Organizing
 
+## The brain's folders
+
+`symbiknow-start` lists where each kind of knowledge lives: `Projects / <Project>`, `Domains / <Domain>`, `Ideas`, `Thoughts`, `Me`, `People`, `Lessons` and `References`. Follow folders the library already uses before creating new ones.
+
 ## Inventory
 
 `list_documents` lists ALL current originals, including unregistered, pending and unsupported files.
@@ -30,11 +34,11 @@ The first inventory or taxonomy read may return a preparation job. Poll `get_job
 
 ## Organization is manual
 
-Nothing organizes files automatically. A new file is Unfiled until the user places it.
+Nothing organizes files automatically. A new file is Unfiled unless it is saved with `upload_folder` into a folder.
 
 - Folders, groups and links saved earlier stay and keep working. A changed file drops the links and groups that cited its old text.
 - `organization_status` is `not_evaluated` for a file nobody organized automatically, and `evaluated` for one whose folder, groups or links were saved earlier. A failed or pending status no longer exists.
-- Do not tell the user a file is waiting for organization. Ask where they want it.
+- Do not tell the user a file is waiting for organization. Save new files into their folder, or ask where they want them.
 
 ## Placement
 

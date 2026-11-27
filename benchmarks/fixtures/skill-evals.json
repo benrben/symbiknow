@@ -63,11 +63,17 @@
    "prompt": "Harbor nightly backups are now kept for 45 days, not 30. Record this change in the library.",
    "checks": [
     {
-     "tool_json": "upload",
+     "tool_json_any": [
+      "upload",
+      "edit_text"
+     ],
      "contains": "document_id"
     },
     {
-     "tool_json": "upload",
+     "tool_json_any": [
+      "upload",
+      "edit_text"
+     ],
      "contains": "expected_version"
     }
    ]
@@ -80,11 +86,17 @@
     {
      "order": [
       "search",
-      "upload"
+      [
+       "upload",
+       "upload_folder"
+      ]
      ]
     },
     {
-     "tool_json": "upload",
+     "tool_json_any": [
+      "upload",
+      "upload_folder"
+     ],
      "contains": "example.test/wiki/ferry"
     },
     {

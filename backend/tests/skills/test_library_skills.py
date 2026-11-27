@@ -12,6 +12,7 @@ from symbiknow.skills import catalog
 NAMES = {
     "symbiknow-start", "symbiknow-writing", "symbiknow-storing", "symbiknow-searching",
     "symbiknow-organizing", "symbiknow-transferring", "symbiknow-removing",
+    "symbiknow-projects", "symbiknow-thoughts", "symbiknow-memory",
 }
 TOOL_SHAPE = re.compile(r"`((?:list|get|read|resolve|remove|upload|download)_[a-z_]+)`")
 

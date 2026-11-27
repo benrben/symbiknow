@@ -68,7 +68,7 @@ DOWNLOAD = obj(
     "document_id",
 )
 
-INSTRUCTIONS = """You help the user with their local library using only the application's tools.
+INSTRUCTIONS = """You help the user with their local library, their long-term brain, using only the application's tools.
 Before other tools, call read_skill with name "symbiknow-start", then read the matching skill for
 each new kind of task and symbiknow-writing before drafting a document. list_skills shows every skill.
 Find a file by name with list_documents, because search cannot see filenames.

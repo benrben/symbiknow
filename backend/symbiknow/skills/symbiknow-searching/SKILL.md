@@ -5,6 +5,13 @@ description: Chooses the right Symbiknow search mode, reads results correctly, a
 
 # Searching
 
+## Recall like a brain
+
+- `ask` before you answer from memory, ask the user, or guess. The library may already hold the answer.
+- Scope to where it lives: `folder="Projects / <Project>"`, `"Ideas"`, `"Thoughts"`, `"Me"`. Leave `folder` out for questions that span projects.
+- A file you know by name: `list_documents` with its folder, then `read_text` (text files) or `download`.
+- Not found is not proof. Try other words, a `keyword` search for exact names, or a wider scope before you say the library does not know.
+
 ## Choose a mode
 
 | Need | Call |
@@ -30,7 +37,7 @@ Grep takes a command like `grep -in "cache"`. It allows `-i -F -E -w -x -v -n -e
 ## Read results
 
 - Keyword results return directly. Other modes return a `job_id`; poll `get_job`.
-- Excerpts are short windows around your query terms. If the fact is not visible, repeat with `detail="full"` or use `download`. Never fill in a value you cannot see.
+- Each match carries whole passages: the best one, plus every passage that answers. If the fact is not visible, repeat with `detail="full"` or use `download`. Never fill in a value you cannot see.
 - Search covers current versions only. Use `download` for an older version.
 - `page.continuation` needs identical arguments and lasts five minutes. Do not store it.
 - Job results page with `next_cursor` through `get_job`.

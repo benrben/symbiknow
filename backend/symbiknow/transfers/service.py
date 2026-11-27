@@ -48,6 +48,21 @@ def purge_source(data_dir, document_id):
     staging.purge_source(data_dir, document_id)
 
 
+
+# read_text and edit_text work on whole UTF-8 text files up to this size (Markdown notes, logs, CSV, code).
+MAX_TEXT_BYTES = 1024 * 1024
+MAX_TEXT_EDITS = 20
+
+
+def _as_text(metadata, content):
+    if _is_image(metadata) or len(content) > MAX_TEXT_BYTES or b"\x00" in content:
+        raise ValueError("read_text and edit_text work on text files up to 1 MiB; use download and upload instead")
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("This file is not UTF-8 text; use download and upload instead") from None
+
+
 class TransferService:
     def __init__(self, context):
         self.context = context
@@ -383,6 +398,53 @@ class TransferService:
         self._register_metadata(saved)
         self.context.schedule(saved["document_id"])
         return self._status(saved)
+
+    def read_text(self, document_id, version=None) -> dict[str, Any]:
+        """A text file's content as text, with its version, so an agent can quote or edit it without base64."""
+        current = self.context.originals.metadata(document_id, version)
+        with self.context.originals.verified_file(document_id, current["version"]) as (path, _):
+            text = _as_text(current, path.read_bytes())
+        return dict(self._status(current), text=text)
+
+    def edit_text(self, document_id, expected_version, edits, request_id=None) -> dict[str, Any]:
+        """Save a new version of a text file with exact replacements: each edit's `old` must occur exactly once in the
+        current version (after the edits before it) and becomes `new`. Like an editor: the agent never resends the
+        whole file, and a stale expected_version is rejected as for uploads."""
+        if not isinstance(expected_version, str) or not expected_version:
+            raise ValueError("expected_version is required: the version you last read")
+        if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_TEXT_EDITS:
+            raise ValueError(f"edits must list 1 to {MAX_TEXT_EDITS} changes")
+        # The edits apply to the version the agent read; save_file then rejects it if a newer version exists, unless
+        # this is a retry of the same request_id, which returns the first receipt.
+        head = self.context.originals.metadata(document_id)["version"]
+        if head != expected_version and not request_id:
+            raise storage.VersionConflict(f"Expected {expected_version}, found {head}")
+        current = self.context.originals.metadata(document_id, expected_version)
+        with self.context.originals.verified_file(document_id, expected_version) as (path, _):
+            text = _as_text(current, path.read_bytes())
+        for number, edit in enumerate(edits, 1):
+            old, new = (edit or {}).get("old"), (edit or {}).get("new")
+            if not isinstance(old, str) or not old or not isinstance(new, str):
+                raise ValueError(f"Edit {number}: old must be nonempty text and new must be text")
+            found = text.count(old)
+            if found != 1 and head != expected_version:
+                raise storage.VersionConflict(f"Expected {expected_version}, found {head}")
+            if found != 1:
+                raise ValueError(f"Edit {number}: the old text occurs {found} times in {expected_version}; "
+                                 "copy it exactly from read_text and include enough of it to be unique")
+            text = text.replace(old, new, 1)
+        content = text.encode("utf-8")
+        if len(content) > MAX_TEXT_BYTES:
+            raise ValueError(f"The edited file would exceed {MAX_TEXT_BYTES} bytes; split it by topic")
+        saved = storage.save_file(
+            self.context.DATA_DIR, content, current["filename"], mime_type=current.get("mime_type"),
+            source=current.get("source"), document_id=document_id, expected_version=expected_version,
+            request_id=self._request_id(request_id))
+        self._register_metadata(saved)
+        self.context.schedule(saved["document_id"])
+        result = self._status(saved)
+        self._add_size_warning(result)
+        return result
 
     def upload(self, files: list[dict], *, background=False) -> dict[str, Any]:
         """Store 1-32 files. Without document_id each item creates a new document; with

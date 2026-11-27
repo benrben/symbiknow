@@ -99,6 +99,8 @@ def test_actual_sdk_pages_and_bad_cursors(tmp_path, monkeypatch):
                 "download_folder",
                 "remove_file",
                 "describe",
+                "read_text",
+                "edit_text",
                 "notes",
                 "check_note",
                 "conclude",

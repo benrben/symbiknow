@@ -69,6 +69,8 @@ def test_actual_mcp_discovery_schema_json_text_and_full_diagnostics(tmp_path, mo
                 "download_folder",
                 "remove_file",
                 "describe",
+                "read_text",
+                "edit_text",
                 "notes",
                 "check_note",
                 "conclude",

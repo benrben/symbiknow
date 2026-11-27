@@ -82,6 +82,8 @@ def test_real_stdio_bulk_versions_retry_and_bytes(tmp_path):
                 "download_folder",
                 "remove_file",
                 "describe",
+                "read_text",
+                "edit_text",
                 "notes",
                 "check_note",
                 "conclude",

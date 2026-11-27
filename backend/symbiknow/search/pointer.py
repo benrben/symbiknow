@@ -79,13 +79,15 @@ def _score(query, pairs):
     return {id(e): float(s) for (_, e), s in zip(pairs, values)}
 
 
-def score_all(query, matches):
+def score_all(query, matches, scope=None):
     """{id(passage): Pointer score} for EVERY retrieved text passage (the cap does not apply), or None when Pointer is
-    unavailable. The passage objects must be the ones the caller keeps, since scores are keyed by identity."""
+    unavailable. The passage objects must be the ones the caller keeps, since scores are keyed by identity.
+    scope: evidence_ids to score; None scores them all."""
     if not senses.available("pointer"):
         return None
     # A passage without text (an image's pixels) has nothing to score and can never be the answer.
-    pairs = [(m, e) for m in matches for e in m["evidence"] if (e.get("text") or "").strip()]
+    pairs = [(m, e) for m in matches for e in m["evidence"] if (e.get("text") or "").strip()
+             and (scope is None or e["evidence_id"] in scope)]
     return _score(query, pairs) if pairs else {}
 
 
@@ -209,20 +211,29 @@ def parts(query):
     return [p if p.endswith("?") else p + "?" for p in pieces]
 
 
-def score_parts(questions, matches):
+def score_parts(questions, matches, scopes=None):
     """(best score per passage over all parts, one score map per part), keyed like score_all; None when Pointer is
-    unavailable. One question is scored once, exactly as score_all."""
+    unavailable. One question is scored once, exactly as score_all.
+
+    scopes: one set of evidence_ids per part, the passages that part's own retrieval found (None: every passage).
+    A part's map then holds only its own passages; a passage counts with its best score over the parts that read it."""
     if len(questions) == 1:
         scores = score_all(questions[0], matches)
         return scores, None if scores is None else [scores]
-    per_part = [score_all(q, matches) for q in questions]
+    per_part = [score_all(q, matches, None if scopes is None else scope)
+                for q, scope in zip(questions, scopes or [None] * len(questions))]
     if per_part[0] is None:
         return None, None
+    return combine(per_part), per_part
+
+
+def combine(per_part):
+    """{id(passage): best score over the parts that scored it}."""
     combined = {}
     for part in per_part:
         for key, value in part.items():
             combined[key] = max(value, combined.get(key, value))
-    return combined, per_part
+    return combined
 
 
 def part_answers(questions, matches, per_part):
@@ -285,20 +296,22 @@ def score_lines(questions, matches, per_part):
         return {}
     from symbiknow.search.metrics import add, stage
 
-    passages = {id(e): (m, e) for m in matches for e in m["evidence"] if id(e) in per_part[0]}
-    best_of = {key: max(part[key] for part in per_part) for key in passages}
+    best_of = combine(per_part)
+    passages = {id(e): (m, e) for m in matches for e in m["evidence"] if id(e) in best_of}
     chosen = sorted(passages, key=lambda key: -best_of[key])[:top]
     # A passage that is one line already has its score.
     jobs = [(key, line) for key in chosen for line in lines_of(passages[key][1]["text"])
             if line != passages[key][1]["text"].strip()]
     best = {}
-    if not jobs:
-        return best
     for question, part in zip(questions, per_part):
+        # Each part reads the lines of the chosen passages it scored itself.
+        own = [(key, line) for key, line in jobs if key in part]
+        if not own:
+            continue
         with stage("pointer_lines"):
-            values = senses.pointer_scores(question, [(passages[key][0]["filename"], line) for key, line in jobs])
+            values = senses.pointer_scores(question, [(passages[key][0]["filename"], line) for key, line in own])
         add("pointer_lines", len(values))
-        for (key, line), value in zip(jobs, values):
+        for (key, line), value in zip(own, values):
             value = float(value)
             part[key] = max(part[key], value)
             if key not in best or value > best[key][0]:

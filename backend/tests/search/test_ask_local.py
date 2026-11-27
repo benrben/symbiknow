@@ -279,7 +279,7 @@ def test_a_two_part_question_answers_each_part(library, local_pointer):
     calls, _ = library
     # As one question, every passage matches half its words (score 0, below the cut-off); each part matches fully.
     result = ask("How hybrid mode combines keywords, and how recipe bread flour water?")
-    assert len(calls) == 3  # the whole question, then each part
+    assert len(calls) == 2  # each part, not the whole question
     assert [(p["question"], p["status"], p["document_id"]) for p in result["answer"]["parts"]] == [
         ("How hybrid mode combines keywords?", "answered", "d0"), ("how recipe bread flour water?", "answered", "d1")]
     assert result["answer"]["status"] == "answered"
@@ -307,3 +307,21 @@ def test_a_list_passage_answers_through_its_best_line(library, local_pointer, mo
     monkeypatch.delenv("SYMBIKNOW_POINTER_LINES")
     answer = ask(question)["answer"]
     assert answer["status"] == "answered" and answer["line"] == "Never clear the temp folder as a whole."
+
+
+def test_each_part_reads_only_the_passages_its_own_retrieval_found(library, local_pointer, monkeypatch):
+    found = {"recipe": [document("d1", "A recipe for bread: flour, water and salt.")],
+             "hybrid": [document("d0", "Hybrid mode combines keywords and semantic search.")]}
+    monkeypatch.setattr(search, "find_documents",
+                        lambda root, query, *a, **k: deepcopy(found["recipe" if "recipe" in query else "hybrid"]))
+    from symbiknow import senses
+
+    read, real = [], senses.pointer_scores
+    monkeypatch.setattr(senses, "pointer_scores", lambda q, passages: read.append((q, [t for _, t in passages]))
+                        or real(q, passages))
+    result = ask("How hybrid mode combines keywords, and how recipe bread flour water?")
+    assert read == [("How hybrid mode combines keywords?", ["Hybrid mode combines keywords and semantic search."]),
+                    ("how recipe bread flour water?", ["A recipe for bread: flour, water and salt."])]
+    assert [(p["status"], p["document_id"]) for p in result["answer"]["parts"]] == [("answered", "d0"),
+                                                                                     ("answered", "d1")]
+    assert {m["document_id"] for m in result["matches"]} == {"d0", "d1"}

@@ -82,17 +82,25 @@ class SearchService:
                     time.sleep(0.05 * 2 ** attempt)
 
         with stage("retrieval"):
-            matches = find(query)
+            scopes = None
             if len(questions) > 1:
-                matches = _merge(matches, *(find(part) for part in questions))
+                # Each part is retrieved on its own and Pointer reads each part against only the passages its own
+                # retrieval found. 22 split questions of the 156 checked agent questions (2026-11-27): the same 14
+                # right and 30/40 quotes confirmed as when every part read every passage of the whole question's
+                # and both parts' files, at 144 instead of 289 passages (Pointer 3.0 -> 1.7 s), one search fewer.
+                found = [find(part) for part in questions]
+                scopes = [_evidence_ids(part) for part in found]
+                matches = _merge(*found)
+            else:
+                matches = find(query)
             # Pointer scores each retrieved passage once (per part); the same scores re-sort and answer.
             lines = {}
             if evaluate:
-                scores, per_part = pointer.score_parts(questions, matches)
+                scores, per_part = pointer.score_parts(questions, matches, scopes)
                 if per_part:
                     lines = pointer.score_lines(questions, matches, per_part)
                     if len(per_part) > 1:
-                        scores = {key: max(part[key] for part in per_part) for key in per_part[0]}
+                        scores = pointer.combine(per_part)
             if mode in ("semantic", "hybrid"):
                 matches = pointer.resort(query, matches, scores)
         if on_retrieved:
@@ -248,8 +256,12 @@ class SearchService:
         return matches, revision
 
 
+def _evidence_ids(matches):
+    return {e["evidence_id"] for m in matches for e in m["evidence"]}
+
+
 def _merge(first, *more):
-    """Matches of the whole question, then each part's: a file found twice keeps one entry with every passage."""
+    """Matches of each retrieval in order: a file found twice keeps one entry with every passage."""
     by_id, out = {}, []
     for matches in (first, *more):
         for match in matches:

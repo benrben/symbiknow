@@ -66,11 +66,18 @@ class Link(StoredLink):
     target_filename: str
 
 
+class ScoredPassage(TypedDict):
+    evidence_id: str
+    score: float
+
+
 class AnswerCheck(TypedDict):
     """One match's best passage for the question: answers (score reached the cut-off) or related (it did not)."""
     status: Literal["answers", "related"]
     score: float
     evidence_id: str
+    # Every passage of this match that reached the cut-off, best first (a file can answer in several places).
+    answering: NotRequired[list[ScoredPassage]]
 
 
 class LineNote(TypedDict):

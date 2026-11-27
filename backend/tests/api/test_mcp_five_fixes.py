@@ -48,7 +48,7 @@ def test_compact_projection_keeps_answer_checks_bounded_unicode_bytes_no_duplica
         assert a["retrieval"] == b["retrieval"] and a["answer_check"] == b["answer_check"]
         # The passage Pointer chose is the one shown, once, and marked as the answer.
         assert [e["evidence_id"] for e in b["evidence"]] == [a["answer_check"]["evidence_id"]]
-        assert b["evidence"][0]["roles"] == ["answer"] and b["evidence"][0]["excerpt_truncated"]
+        assert b["evidence"][0]["roles"] == ["answer"] and b["evidence"][0]["text"] == a["evidence"][0]["text"]
     assert full == saved and project_search(full, "full") == full
 
 

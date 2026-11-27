@@ -9,6 +9,8 @@ from symbiknow.api import mcp as server
 from symbiknow.library import storage
 from tests.api.test_mcp_review9 import populate, result_fixture
 
+pytestmark = pytest.mark.usefixtures("small_pages")
+
 
 def test_continuation_detects_in_place_refresh_changes(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DATA_DIR", tmp_path)

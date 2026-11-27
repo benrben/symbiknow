@@ -89,10 +89,16 @@ export type Link = {
   target_filename: string;
 };
 
+export type ScoredPassage = {
+  evidence_id: string;
+  score: number;
+};
+
 export type AnswerCheck = {
   status: "answers" | "related";
   score: number;
   evidence_id: string;
+  answering?: Array<ScoredPassage>;
 };
 
 export type LineNote = {

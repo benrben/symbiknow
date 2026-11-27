@@ -30,3 +30,11 @@ def local_pointer(monkeypatch):
 
     monkeypatch.setattr(senses, "available", lambda name: True)
     monkeypatch.setattr(senses, "pointer_scores", fake_pointer_scores)
+
+
+@pytest.fixture
+def small_pages(monkeypatch):
+    """The old 32 KiB compact page, so paging and continuation code (now only a safety net) stays tested."""
+    from symbiknow.search import projection
+
+    monkeypatch.setattr(projection, "COMPACT_BYTES", 32 * 1024)

@@ -5,7 +5,10 @@ import json
 
 import pytest
 
-from symbiknow.search.projection import COMPACT_BYTES, project_search
+from symbiknow.search.projection import project_search
+
+pytestmark = pytest.mark.usefixtures("small_pages")
+COMPACT_BYTES = 32 * 1024
 
 
 def unavailable_result(reason="Pointer is unavailable: turned off by settings"):

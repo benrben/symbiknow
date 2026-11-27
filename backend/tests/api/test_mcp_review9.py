@@ -13,7 +13,11 @@ from mcp import Client
 from symbiknow.search import index as search
 from symbiknow.api import mcp as server
 from symbiknow.library import storage
-from symbiknow.search.projection import COMPACT_BYTES, SDK_RESULT_BYTES, project_search
+from symbiknow.search.projection import project_search
+
+pytestmark = pytest.mark.usefixtures("small_pages")
+COMPACT_BYTES = 32 * 1024
+SDK_RESULT_BYTES = 128 * 1024
 
 
 def match(document_id="doc1", basis="text", text="The capital is Paris."):
@@ -43,7 +47,7 @@ def result_fixture(count, citations=1):
 
 
 @pytest.mark.parametrize("count", [0, 1, 8, 10, 62, 100])
-def test_all_projected_pages_keep_excerpts_order_and_roles(count):
+def test_all_projected_pages_keep_passages_order_and_roles(count):
     result = result_fixture(count, 3)
     seen, offset = [], 0
     while True:

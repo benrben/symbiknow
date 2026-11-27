@@ -72,7 +72,8 @@ def test_answered_when_the_best_passage_reaches_the_cutoff(library, local_pointe
         "reason": "Best passage scored 3.000, at or above the cut-off 3",
     }
     checks = {m["document_id"]: m["answer_check"] for m in result["matches"]}
-    assert checks["d0"] == {"status": "answers", "score": 3.0, "evidence_id": "d0:v1:t1"}
+    assert checks["d0"] == {"status": "answers", "score": 3.0, "evidence_id": "d0:v1:t1",
+                            "answering": [{"evidence_id": "d0:v1:t1", "score": 3.0}]}
     # d2 holds one of the three question words: -1.0 is below the cut-off, so only related.
     assert checks["d2"] == {"status": "related", "score": -1.0, "evidence_id": "d2:v1:t0"}
     assert checks["d1"]["status"] == "related" and checks["d1"]["score"] == -3.0
@@ -160,7 +161,7 @@ def test_ask_over_mcp_and_http_is_one_answer(library, local_pointer):
             properties = tool.input_schema["properties"]
             assert set(properties) == {"query", "limit", "folder", "group", "detail", "continuation"}
             assert properties["limit"]["default"] == pointer.ASK_LIMIT == 10
-            assert properties["limit"]["maximum"] == pointer.MAX_ASK_LIMIT == 30
+            assert properties["limit"]["maximum"] == pointer.MAX_ASK_LIMIT == 100
             assert "hosted" not in tool.description.lower() and "Pointer" in tool.description
             return await call(client, "ask", {"query": QUESTION, "folder": "reflax", "detail": "full"})
 
@@ -170,8 +171,8 @@ def test_ask_over_mcp_and_http_is_one_answer(library, local_pointer):
     assert result["answer"]["status"] == "answered" and result["answer"]["document_id"] == "d0"
     assert [m["answer_check"] for m in browser["matches"]] == [m["answer_check"] for m in result["matches"]]
     assert "evaluation" not in result and "related" not in result
-    too_many = http.post("/api/ask", json={"query": "hello", "limit": 31}, headers=UI)
-    assert too_many.status_code == 400 and "between 1 and 30" in too_many.json()["error"]
+    too_many = http.post("/api/ask", json={"query": "hello", "limit": 101}, headers=UI)
+    assert too_many.status_code == 400 and "between 1 and 100" in too_many.json()["error"]
 
 
 def test_ask_job_compact_page_names_the_answering_passage(library, local_pointer):

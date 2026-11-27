@@ -980,7 +980,7 @@ def search(
     ] = False,
     detail: Annotated[
         Literal["compact", "full"],
-        Field(description="compact: short query-centred excerpts. full: all diagnostics."),
+        Field(description="compact: whole passages that matter (Ask: every answering passage). full: every passage and diagnostics."),
     ] = "compact",
     continuation: Annotated[
         str | None,
@@ -988,7 +988,7 @@ def search(
     ] = None,
 ) -> dict[str, Any]:
     """Search the current version of every document. Returns matches with cited
-    evidence excerpts (not whole files; use download), plus answer in answer mode."""
+    whole passages (not whole files; use download), plus answer in answer mode."""
     application()
     from symbiknow.search.metrics import CURRENT, stage
     from symbiknow.search.projection import COMPACT_BYTES, project_search
@@ -1035,7 +1035,7 @@ def search(
                 with INDEX_LOCK:
                     current_revision = revisions(DATA_DIR)
             with stage("projection"):
-                projected = project_search(result, detail, offset=offset, query=query)
+                projected = project_search(result, detail, offset=offset)
                 if not projected["matches"] and not offset:
                     if hints := _hints(query, folder, group, result):
                         projected["hints"] = hints
@@ -1094,7 +1094,7 @@ def submit_search(
     ] = False,
     detail: Annotated[
         Literal["compact", "full"],
-        Field(description="compact: short query-centred excerpts. full: all diagnostics."),
+        Field(description="compact: whole passages that matter (Ask: every answering passage). full: every passage and diagnostics."),
     ] = "compact",
     continuation: Annotated[
         str | None,
@@ -1136,9 +1136,11 @@ def ask(
 
     Retrieves files as search does, then Symbiknow's Pointer model scores every retrieved passage against the
     question. answer.status is "answered" (document_id, version, evidence_id and score of the best passage; its text
-    is in matches), "not_found" (the best passage scored below the cut-off, so the library has no answer) or
-    "unavailable" (Pointer is off; matches are still returned). Each match has answer_check: answers or related.
-    Word the final answer yourself from the cited passage and quote its evidence_id.
+    is in matches), "not_found" (no passage reached the cut-off; nothing is confirmed, but the closest passages are
+    still in matches, best first, so read them) or "unavailable" (Pointer is off; matches are still returned). Each
+    match has answer_check: answers or related; answer_check.answering lists every passage of that file that reached
+    the cut-off, and matches carry those passages whole. A big question may read up to 100 files; it just takes
+    longer. Word the final answer yourself from the cited passages and quote their evidence_id.
     """
     if not 1 <= limit <= MAX_ASK_LIMIT:
         raise SearchRequestError(f"Ask reads between 1 and {MAX_ASK_LIMIT} files")
@@ -1201,8 +1203,7 @@ def get_job(job_id: str, detail: Literal["compact", "full"] = "compact", cursor:
         def next_cursor(position):
             return base64.urlsafe_b64encode(json.dumps([binding, position]).encode()).decode()
         try:
-            value["result"] = project_search(result, detail, offset=offset, continuation=next_cursor,
-                                             query=record["payload"]["args"]["query"])
+            value["result"] = project_search(result, detail, offset=offset, continuation=next_cursor)
         except ValueError as exc:
             raise SearchRequestError(str(exc)) from None
         args = record["payload"]["args"]

@@ -19,7 +19,7 @@ description: Chooses the right Symbiknow search mode, reads results correctly, a
 
 Grep takes a command like `grep -in "cache"`. It allows `-i -F -E -w -x -v -n -e`, with no paths and no shell. It runs over extracted text in scope.
 
-`limit` is 1–100 for `search`. For `ask` it is 1–30 files (default 10); every passage of each file is scored.
+`limit` is 1–100 for `search`. For `ask` it is also 1–100 files (default 10); every passage of each file is scored, so more files take longer.
 
 ## Scope
 
@@ -44,10 +44,10 @@ Cite `document_id`, `version` and `evidence_id` for every fact.
 | `answer.status` | Meaning |
 |---|---|
 | `answered` | The best passage scored at or above the cut-off. `document_id`, `version`, `evidence_id` and `score` name it; its text is in `matches`. Word the answer yourself from that passage and cite it |
-| `not_found` | No retrieved passage reached the cut-off. The library probably has no answer, but this is not proof; try `keyword` with exact terms or a narrower `folder` |
+| `not_found` | No retrieved passage reached the cut-off, so nothing is confirmed. The closest passages are still in `matches`, best first: read them, because the answer is often there in other words. If they do not answer it, try `keyword` with exact terms or a narrower `folder` |
 | `unavailable` | Pointer is off or its weights are missing, so nothing was scored. Matches are still returned; read them yourself and say the answer was not checked |
 
-Each match has `answer_check`: `answers` (its best passage reached the cut-off) or `related` (it did not), with the `score` and the best passage's `evidence_id`. More than one match can answer; compare them before you state a fact. A higher score is a better match, not a guarantee that the passage is true or current.
+Each match has `answer_check`: `answers` (its best passage reached the cut-off) or `related` (it did not), with the `score` and the best passage's `evidence_id`. `answer_check.answering` lists every passage of that file that reached the cut-off, and the match carries each of them whole. A big question can read more files with a higher `limit` (up to 100); it just takes longer. More than one match can answer; compare them before you state a fact. A higher score is a better match, not a guarantee that the passage is true or current.
 
 ## Avoid these mistakes
 

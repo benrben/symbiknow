@@ -25,10 +25,11 @@ from symbiknow import senses
 # from the app's hybrid search on Eyes: 3.0 keeps 119/152 right answers on top (cut 0: 127) and refuses 73/90 tricks
 # (81%); 4.0 keeps 105 and refuses 82/90; 5.0 keeps 86 and refuses 88/90. SYMBIKNOW_ANSWER_LOGIT overrides it.
 ANSWER_LOGIT = 3.0
-# Ask retrieves this many files (every passage of each is scored); callers may ask for up to MAX_ASK_LIMIT.
+# Ask retrieves this many files (every passage of each is scored); callers may ask for up to MAX_ASK_LIMIT, the same
+# window search allows. A bigger question just takes longer.
 ASK_LIMIT = 10
 SEARCH_PASSAGES_PER_FILE = 2
-MAX_ASK_LIMIT = 30
+MAX_ASK_LIMIT = 100
 
 
 def _cap():
@@ -117,24 +118,26 @@ def judge(matches, scores):
     """Local answer from Pointer scores. Returns (matches, answer) and gives every scored match an answer_check.
 
     answer_check: status "answers" when the match's best passage reaches the cut-off, else "related"; score and
-    evidence_id of that best passage. answer: "answered" (best passage overall reaches the cut-off, with its document,
-    version, evidence_id and score), "not_found" (it does not; score is the best one seen) or "unavailable" (Pointer
-    is off or its weights are missing: no passage was scored, retrieval still stands)."""
+    evidence_id of that best passage; answering lists every passage of the match at or above the cut-off, best first.
+    answer: "answered" (best passage overall reaches the cut-off, with its document, version, evidence_id and score),
+    "not_found" (it does not; score is the best one seen) or "unavailable" (Pointer is off or its weights are missing:
+    no passage was scored, retrieval still stands)."""
     if scores is None:
         reason = senses.stats()["pointer"]["reason"] or "Pointer could not score the passages"
         return matches, {"status": "unavailable", "reason": f"Pointer is unavailable: {reason}"}
     cutoff = answer_logit()
     top = None
     for match in matches:
-        best = None
-        for passage in match["evidence"]:
-            score = scores.get(id(passage))
-            if score is not None and (best is None or score > best[0]):
-                best = (score, passage)
-        if best is None:
+        scored = sorted(((scores[id(p)], i, p) for i, p in enumerate(match["evidence"]) if id(p) in scores),
+                        key=lambda item: (-item[0], item[1]))
+        if not scored:
             continue
+        best = (scored[0][0], scored[0][2])
         match["answer_check"] = {"status": "answers" if best[0] >= cutoff else "related",
                                  "score": best[0], "evidence_id": best[1]["evidence_id"]}
+        if best[0] >= cutoff:
+            match["answer_check"]["answering"] = [{"evidence_id": p["evidence_id"], "score": s}
+                                                  for s, _, p in scored if s >= cutoff]
         if top is None or best[0] > top[0]:
             top = (best[0], match, best[1])
     if top is None:
@@ -145,7 +148,8 @@ def judge(matches, scores):
                          "evidence_id": passage["evidence_id"], "score": score,
                          "reason": f"Best passage scored {score:.3f}, at or above the cut-off {cutoff:g}"}
     return matches, {"status": "not_found", "score": score,
-                     "reason": f"Best passage scored {score:.3f}, below the cut-off {cutoff:g}; the library has no answer"}
+                     "reason": f"Best passage scored {score:.3f}, below the cut-off {cutoff:g}; nothing was confirmed, "
+                               "so read the closest passages in matches"}
 
 
 def confirm(matches, answer):

@@ -312,6 +312,22 @@
       ],
       "additionalProperties": true
     },
+    "ScoredPassage": {
+      "type": "object",
+      "properties": {
+        "evidence_id": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "evidence_id",
+        "score"
+      ],
+      "additionalProperties": true
+    },
     "AnswerCheck": {
       "type": "object",
       "properties": {
@@ -326,6 +342,12 @@
         },
         "evidence_id": {
           "type": "string"
+        },
+        "answering": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScoredPassage"
+          }
         }
       },
       "required": [

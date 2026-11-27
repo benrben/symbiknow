@@ -92,6 +92,8 @@ class SearchService:
         matches, revision = self.refresh(matches, folder, group)
         if evaluate:
             answer = pointer.confirm(matches, answer)
+            if newer := pointer.newer(matches, answer):
+                answer["newer"] = newer
         return DomainResult(
             {
                 "matches": matches,
@@ -109,6 +111,7 @@ class SearchService:
         # Refresh display metadata after model latency, and validate every
         # returned evidence reference against the still-current stored passage.
         from symbiknow.search.index import revisions
+        from symbiknow.search.dates import stated_date
 
         from time import perf_counter
         from symbiknow.search.metrics import add, stage
@@ -150,6 +153,8 @@ class SearchService:
                 identity, version = match["document_id"], match["version"]
                 refs = [r.get("evidence_id") for r in match.get("evidence", [])]
                 requested.extend((identity, version, ref) for ref in refs)
+                # The first passage holds the title and any "Updated:" line (search/dates.py).
+                requested.append((identity, version, f"{identity}:{version}:t0"))
                 for link in json.loads(states.get(identity, {}).get("links_json", "[]")):
                     requested.append((identity, version, link.get("source_chunk_id")))
                     requested.append(
@@ -183,6 +188,9 @@ class SearchService:
                     created_at=row.get("created_at", ""),
                     organization_status=row["organization_status"],
                 )
+                head = resolve(match["document_id"], match["version"], f"{match['document_id']}:{match['version']}:t0")
+                if dated := stated_date(match.get("filename", ""), (head or {}).get("text", ""), match["created_at"]):
+                    match["dated"] = dated
                 match["links"] = [
                     dict(link, filename=states[link["document_id"]]["filename"])
                     for link in json.loads(row.get("links_json", "[]"))

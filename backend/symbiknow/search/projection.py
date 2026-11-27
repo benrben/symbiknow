@@ -31,6 +31,7 @@ def _entry(original):
             "filename",
             "mime_type",
             "created_at",
+            "dated",
             "folder",
             "groups",
             "status",

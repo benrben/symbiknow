@@ -28,11 +28,22 @@ class Evidence(TypedDict):
     provenance: Provenance
 
 
+class NewerAnswer(TypedDict):
+    """Another file that also answers and speaks for a later date than the answer's file."""
+    document_id: str
+    version: str
+    filename: str
+    evidence_id: str
+    score: float
+    date: str
+
+
 class SearchAnswer(TypedDict):
     """Local answer to an evaluated search (Ask). Pointer scored every retrieved passage against the question.
 
     answered: the best passage overall reached the cut-off; document_id, version, evidence_id and score name it.
-    not_found: no passage reached the cut-off (score is the best one seen); the library has no answer.
+    not_found: no passage reached the cut-off (score is the best one seen); nothing is confirmed, read the matches.
+    newer: other answering files that speak for a later date; the answer may be an old value they replaced.
     unavailable: Pointer is off or its weights are missing, so nothing was scored (reason says why).
     not_requested / pending: a plain search / an Ask job still running."""
     status: Literal["answered", "not_found", "unavailable", "not_requested", "pending"]
@@ -41,6 +52,7 @@ class SearchAnswer(TypedDict):
     evidence_id: NotRequired[str]
     score: NotRequired[float]
     reason: NotRequired[str]
+    newer: NotRequired[list[NewerAnswer]]
 
 
 class StoredLink(TypedDict):
@@ -133,6 +145,12 @@ class FactChanges(TypedDict):
     status: NotRequired[Literal["not_recorded"]]
 
 
+class Dated(TypedDict):
+    """The date a document speaks for (search/dates.py): its Updated line, title, filename, or upload date."""
+    date: str
+    source: Literal["updated", "title", "filename", "saved"]
+
+
 class Doc(IdentityFields):
     evidence_revision: NotRequired[str]
     filename: str
@@ -143,6 +161,7 @@ class Doc(IdentityFields):
     organization_status: NotRequired[str]
     size: NotRequired[int]
     created_at: NotRequired[str]
+    dated: NotRequired[Dated]
     index_error: NotRequired[str]
     evidence: NotRequired[list[Evidence]]
     excerpt: NotRequired[str]

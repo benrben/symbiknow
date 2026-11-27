@@ -145,6 +145,38 @@
       ],
       "additionalProperties": true
     },
+    "NewerAnswer": {
+      "type": "object",
+      "properties": {
+        "document_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "evidence_id": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_id",
+        "version",
+        "filename",
+        "evidence_id",
+        "score",
+        "date"
+      ],
+      "additionalProperties": true
+    },
     "SearchAnswer": {
       "type": "object",
       "properties": {
@@ -171,6 +203,12 @@
         },
         "reason": {
           "type": "string"
+        },
+        "newer": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NewerAnswer"
+          }
         }
       },
       "required": [
@@ -568,6 +606,27 @@
       ],
       "additionalProperties": true
     },
+    "Dated": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "updated",
+            "title",
+            "filename",
+            "saved"
+          ]
+        }
+      },
+      "required": [
+        "date",
+        "source"
+      ],
+      "additionalProperties": true
+    },
     "Doc": {
       "type": "object",
       "properties": {
@@ -606,6 +665,9 @@
         },
         "created_at": {
           "type": "string"
+        },
+        "dated": {
+          "$ref": "#/$defs/Dated"
         },
         "index_error": {
           "type": "string"

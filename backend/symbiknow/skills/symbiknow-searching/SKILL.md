@@ -49,6 +49,8 @@ Cite `document_id`, `version` and `evidence_id` for every fact.
 
 Each match has `answer_check`: `answers` (its best passage reached the cut-off) or `related` (it did not), with the `score` and the best passage's `evidence_id`. `answer_check.answering` lists every passage of that file that reached the cut-off, and the match carries each of them whole. A big question can read more files with a higher `limit` (up to 100); it just takes longer. More than one match can answer; compare them before you state a fact. A higher score is a better match, not a guarantee that the passage is true or current.
 
+Each match has `dated`: the date the document speaks for (`source` is its `updated` line, `title`, `filename`, or the `saved` upload date). Libraries keep old plans next to current status pages, so when files give different values, prefer the newest `dated` and say that the older one disagrees. `answer.newer` lists other answering files dated later than the answer's file; read them before you state the answer.
+
 ## Avoid these mistakes
 
 - Treating a title or folder as evidence. Read the passage.

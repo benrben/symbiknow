@@ -43,6 +43,15 @@ export type Evidence = {
   provenance: Provenance;
 };
 
+export type NewerAnswer = {
+  document_id: string;
+  version: string;
+  filename: string;
+  evidence_id: string;
+  score: number;
+  date: string;
+};
+
 export type SearchAnswer = {
   status: "answered" | "not_found" | "unavailable" | "not_requested" | "pending";
   document_id?: string;
@@ -50,6 +59,7 @@ export type SearchAnswer = {
   evidence_id?: string;
   score?: number;
   reason?: string;
+  newer?: Array<NewerAnswer>;
 };
 
 export type StoredLink = {
@@ -152,6 +162,11 @@ export type FactChanges = {
   status?: "not_recorded";
 };
 
+export type Dated = {
+  date: string;
+  source: "updated" | "title" | "filename" | "saved";
+};
+
 export type Doc = {
   document_id: string;
   version: string;
@@ -164,6 +179,7 @@ export type Doc = {
   organization_status?: string;
   size?: number;
   created_at?: string;
+  dated?: Dated;
   index_error?: string;
   evidence?: Array<Evidence>;
   excerpt?: string;

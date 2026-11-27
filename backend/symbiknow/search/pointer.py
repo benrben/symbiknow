@@ -163,3 +163,21 @@ def confirm(matches, answer):
             return answer
     return {"status": "unavailable",
             "reason": "The answering passage changed or was removed while answering; ask again"}
+
+
+def newer(matches, answer):
+    """Other files that also answer (at or above the cut-off) and speak for a later date than the answer's file,
+    newest first: the answer may be an old value that a newer document replaced. Empty when there are none."""
+    if answer.get("status") != "answered":
+        return []
+    by_id = {m["document_id"]: m for m in matches}
+    base = (by_id.get(answer["document_id"], {}).get("dated") or {}).get("date")
+    if not base:
+        return []
+    found = [{"document_id": m["document_id"], "version": m["version"], "filename": m.get("filename", ""),
+              "evidence_id": m["answer_check"]["evidence_id"], "score": m["answer_check"]["score"],
+              "date": m["dated"]["date"]}
+             for m in matches
+             if m["document_id"] != answer["document_id"] and (m.get("answer_check") or {}).get("status") == "answers"
+             and (m.get("dated") or {}).get("date", "") > base]
+    return sorted(found, key=lambda item: item["date"], reverse=True)

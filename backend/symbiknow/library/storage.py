@@ -751,8 +751,13 @@ def delete_document(data_dir, document_id, expected_version):
             )
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".tmp")
+        receipt = {"document_id": document_id, "version": head}
+        from symbiknow.brain import access
+
+        if (deleted_by := access.current_written_by()) is not None:  # brain mode: keep who removed it
+            receipt["deleted_by"] = deleted_by
         with temporary.open("w") as handle:
-            json.dump({"document_id": document_id, "version": head}, handle)
+            json.dump(receipt, handle)
             handle.flush()
             os.fsync(handle.fileno())
         temporary.replace(path)

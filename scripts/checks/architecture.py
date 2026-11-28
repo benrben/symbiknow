@@ -98,6 +98,7 @@ def check_source(source, relative):
                 "backend/symbiknow/organization/corrections.py",
                 "backend/symbiknow/organization/projects.py",
                 "backend/symbiknow/senses/store.py",
+                "backend/symbiknow/brain/keys.py",
             }:
                 fail(node, "opens database outside its declared owner")
             if relative not in INFRASTRUCTURE and (

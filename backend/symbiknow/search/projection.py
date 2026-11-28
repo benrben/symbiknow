@@ -37,6 +37,7 @@ def _entry(original):
             "status",
             "organization_status",
             "retrieval",
+            "written_by",  # brain mode only
         )
         if k in original
     }

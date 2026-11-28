@@ -121,6 +121,73 @@
       "required": [],
       "additionalProperties": true
     },
+    "WrittenBy": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "factory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "person": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "actor",
+        "factory",
+        "job",
+        "agent",
+        "person"
+      ],
+      "additionalProperties": true
+    },
     "Evidence": {
       "type": "object",
       "properties": {
@@ -514,6 +581,12 @@
         },
         "mime_type": {
           "type": "string"
+        },
+        "written_by": {
+          "$ref": "#/$defs/WrittenBy"
+        },
+        "resolved_written_by": {
+          "$ref": "#/$defs/WrittenBy"
         }
       },
       "required": [
@@ -739,6 +812,9 @@
         },
         "description": {
           "type": "string"
+        },
+        "written_by": {
+          "$ref": "#/$defs/WrittenBy"
         }
       },
       "required": [
@@ -1548,7 +1624,6 @@
       "required": [
         "documents",
         "count",
-        "total_originals",
         "revision",
         "has_more",
         "next_cursor",
@@ -1729,6 +1804,9 @@
         },
         "target_version": {
           "type": "string"
+        },
+        "written_by": {
+          "$ref": "#/$defs/WrittenBy"
         }
       },
       "required": [

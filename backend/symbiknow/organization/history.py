@@ -84,7 +84,8 @@ def history(context, document_id, *, limit=50, cursor=None):
                                         action="manual-folder-override", actor=manual.get("actor"),
                                         timestamp=manual.get("timestamp", manual.get("created_at")),
                                         reason=manual.get("reason"), version=manual.get("version"),
-                                        document_id=identity, value=manual.get("folder"))))
+                                        document_id=identity, value=manual.get("folder"),
+                                        **({"written_by": manual["written_by"]} if manual.get("written_by") else {}))))
         events.sort(key=lambda item: item[0])
         more = len(events) > limit
         return dict(document_id=identity, current=current, entries=[event for _, event in events[:limit]],

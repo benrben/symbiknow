@@ -14,6 +14,8 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from symbiknow.api import brain_http
+from symbiknow.brain.config import brain_mode
 from symbiknow.api import mcp as server
 from symbiknow.library import storage
 from symbiknow.organization.policy import clean_text
@@ -534,14 +536,19 @@ class LocalProtection:
             parsed = urlsplit("http://" + host)
             origin = headers.get(b"origin", b"").decode()
             allowed = parsed.hostname in ("localhost", "127.0.0.1", "::1")
-            if origin and origin != "http://" + host:
-                allowed = False
-            if scope["path"].startswith("/api/") and scope["method"] not in ("GET", "HEAD"):
-                allowed = (
-                    allowed
-                    and origin == "http://" + host
-                    and headers.get(b"x-symbiknow-ui") == b"1"
-                )
+            # Brain mode: Factory Anything's server proxies /api/* with the admin bearer from loopback instead of a
+            # browser origin and x-symbiknow-ui; the host check above still applies. Always False in Ben's mode.
+            if brain_http.admin_request(scope):
+                pass
+            else:
+                if origin and origin != "http://" + host:
+                    allowed = False
+                if scope["path"].startswith("/api/") and scope["method"] not in ("GET", "HEAD"):
+                    allowed = (
+                        allowed
+                        and origin == "http://" + host
+                        and headers.get(b"x-symbiknow-ui") == b"1"
+                    )
             if not allowed:
                 await JSONResponse({"error": "Local same-origin access required"}, status_code=403)(
                     scope, receive, send
@@ -571,7 +578,10 @@ def create_app():
     app.router.lifespan_context = lifespan
     app.router.routes.extend(agents.routes())
     app.router.routes.append(Route("/api/{action}", api, methods=["GET", "POST"]))
+    if brain_mode():
+        app.router.routes.extend(brain_http.routes())  # key admin API (admin token, loopback only)
     if BUILD.exists():
         app.router.routes.append(Mount("/", app=StaticFiles(directory=BUILD, html=True)))
+    app.add_middleware(brain_http.BrainAccess)  # inert unless brain mode is on; LocalProtection stays outermost
     app.add_middleware(LocalProtection)
     return app

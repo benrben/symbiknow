@@ -318,7 +318,13 @@ class LibraryService:
     def delete_item(self, action, args):
         from symbiknow.search.index import remove_document
 
+        from symbiknow.brain import access
         from symbiknow.library.storage import object_write
+
+        if action == "delete-document":
+            access.require_delete_document(args["document_id"])
+        elif access.restricted() is not None:
+            raise access.AccessDenied("This key may not delete folders")
         guard = object_write(self.context.DATA_DIR, args["document_id"]) if action == "delete-document" else nullcontext()
         with guard, self.context.write_lock, INDEX_LOCK:
             if action == "delete-document":

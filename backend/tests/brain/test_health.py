@@ -9,7 +9,11 @@ from symbiknow.brain import models, runtime
 
 
 @pytest.fixture(autouse=True)
-def fresh_state():
+def fresh_state(monkeypatch):
+    # start_model_fetch() does os.environ.setdefault("SYMBIKNOW_SENSES_DIR", ...). Without a recorded original value
+    # monkeypatch cannot undo that, and every later real-model test then looked for models in a deleted tmp folder.
+    monkeypatch.setenv("SYMBIKNOW_SENSES_DIR", "placeholder")
+    monkeypatch.delenv("SYMBIKNOW_SENSES_DIR")
     runtime.STATE.reset()
     yield
     runtime.STATE.reset()

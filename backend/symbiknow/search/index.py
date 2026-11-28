@@ -1195,7 +1195,9 @@ def relationship_rows(data_dir, document_id):
 
 
 def _without_target(row, target_id):
-    cites = lambda item: target_id in (item.get("document_id"), item.get("target_document_id"))
+    def cites(item):
+        return target_id in (item.get("document_id"), item.get("target_document_id"))
+
     decision = json.loads(row["organization_json"] or "{}")
     for key in ("links", "link_evaluations"):
         if key in decision:

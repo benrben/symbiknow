@@ -38,9 +38,14 @@ def test_read_only_install_gets_an_executable_copy(tmp_path, monkeypatch):
     def refuse(self, mode):
         raise PermissionError("read-only file system")
 
-    monkeypatch.setattr(native.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
-    # chmod is refused for the installed original (read-only), so an executable copy is made in the temp folder
-    monkeypatch.setattr(Path, "chmod", lambda self, mode: os.chmod(self, mode) if "tmp" in str(self) else refuse(self, mode))
+    temp = tmp_path / "tmp"
+    monkeypatch.setattr(native.tempfile, "gettempdir", lambda: str(temp))
+    # chmod is refused for the installed original (read-only), so an executable copy is made in the temp folder.
+    # Compare against the temp folder itself: on Linux every pytest path already contains "tmp" (/tmp/pytest-...).
+    monkeypatch.setattr(
+        Path, "chmod",
+        lambda self, mode: os.chmod(self, mode) if Path(self).is_relative_to(temp) else refuse(self, mode),
+    )
     found = native.packaged("tool", root=tmp_path, tag="linux-x86_64")
     assert found is not None and str(found).startswith(str(tmp_path / "tmp")) and os.access(found, os.X_OK)
 

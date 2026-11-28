@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { searchEvidence, passagePreview } from "../../search/evidence";
 import Markdown from "../../reader/components/Markdown";
 import { browseExcerpt } from "../presentation";
-import { api, kind, useDataRevision, type Doc, type CardPreview } from "../../../shared/api/client";
+import { api, kind, thumbnailUrl, useDataRevision, type Doc, type CardPreview } from "../../../shared/api/client";
 import { Image as ImageIcon } from "lucide-react";
 import { DocumentIcon as FileText } from "../../../shared/components/KnowledgeIcons";
 export default function ContentCard({
@@ -109,7 +109,7 @@ export default function ContentCard({
         <img
           loading="lazy"
           alt={doc.filename}
-          src={`/api/thumbnail?id=${encodeURIComponent(doc.document_id)}&version=${encodeURIComponent(doc.version)}`}
+          src={thumbnailUrl(doc)}
           onError={() => setFailed(true)}
         />
       ) : table?.length ? (

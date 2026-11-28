@@ -377,6 +377,23 @@ async def api(request: Request):
                 found = await run_in_threadpool(changes, server.DATA_DIR, p["id"], p.get("version"))
                 return JSONResponse(found or {"document_id": p["id"], "version": p.get("version"), "items": [],
                                               "status": "not_recorded"})
+            # --- brain screens: read-only views of the senses, same services as the MCP tools ---
+            if action in {"focus", "imagine", "changed-since"}:
+                from symbiknow.senses import notes as brain_notes
+
+                try:
+                    if action == "focus":
+                        return JSONResponse(await run_in_threadpool(
+                            brain_notes.focus, server.DATA_DIR, p.get("task", ""), int(p.get("limit", "5"))))
+                    if action == "imagine":
+                        lines = await run_in_threadpool(
+                            brain_notes.affected_lines, server.DATA_DIR, p.get("old", ""), p.get("new", ""))
+                        return JSONResponse({"lines": lines})
+                    return JSONResponse(await run_in_threadpool(
+                        brain_notes.changed_since, server.DATA_DIR, p.get("since", ""), int(p.get("limit", "50"))))
+                except (ValueError, FileNotFoundError) as error:
+                    return JSONResponse({"error": str(error)}, status_code=400)
+            # --- end brain screens ---
             if action == "document":
                 return JSONResponse(
                     await run_in_threadpool(

@@ -1,4 +1,5 @@
 import type { JobResponse } from "./contracts.generated";
+import { runtime, apiUrl, rebaseServerUrl } from "../runtime";
 import { useSyncExternalStore } from "react";
 import type { Doc, Evidence, Link, Library, CardPreview, LineNote, NotesPage } from "./contracts.generated.ts";
 export type {
@@ -191,11 +192,11 @@ export async function api<T>(
   const controller = new AbortController();
   const shared: SharedRequest = { controller, consumers: 0, settled: false, promise: Promise.resolve() };
   const work = (async () => {
-    const response = await fetch("/api/" + action, {
+    const response = await fetch(apiUrl(action), {
       signal: read ? controller.signal : signal,
       ...(args ? {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Symbiknow-UI": "1" },
+        headers: { "Content-Type": "application/json", ...runtime.writeHeaders },
         body: JSON.stringify(args),
       } : {}),
     });
@@ -257,7 +258,11 @@ export function kind(d: Doc) {
   return d.mime_type.startsWith("text/") ? "Text" : "File";
 }
 export const fileUrl = (d: Doc, download = false) =>
-  `/api/${download ? "download" : "original"}?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}`;
+  apiUrl(`${download ? "download" : "original"}?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}`);
+export const thumbnailUrl = (d: Pick<Doc, "document_id" | "version">) =>
+  apiUrl(`thumbnail?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}`);
+export const pdfPageUrl = (d: Pick<Doc, "document_id" | "version">, page: number) =>
+  apiUrl(`pdf-page?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}&page=${page}`);
 export function location(e: Evidence) {
   const page = e.provenance.page ?? e.provenance.pages?.[0]?.page_no;
   return page
@@ -266,9 +271,7 @@ export function location(e: Evidence) {
 }
 export function hashFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./hash.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = runtime.createHashWorker();
     worker.onmessage = ({ data }) => {
       worker.terminate();
       if (data.error) reject(new Error(data.error));
@@ -400,7 +403,7 @@ export async function uploadFile(
 
 /** Tokens stay in memory and WebSocket subprotocol headers, never in URLs. */
 export function assistantSocket(session: { session_id: string; token: string }): WebSocket {
-  const url = new URL(`/api/agent-chat/${encodeURIComponent(session.session_id)}`, window.location.href);
+  const url = new URL(apiUrl(`agent-chat/${encodeURIComponent(session.session_id)}`), window.location.href);
   url.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return new WebSocket(url, ["symbiknow-assistant", `token.${session.token}`]);
 }

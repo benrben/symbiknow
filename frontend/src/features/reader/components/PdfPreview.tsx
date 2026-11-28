@@ -1,7 +1,7 @@
 import { downloadOriginal } from "../../../shared/api/client";
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
-import { fileUrl, type Doc } from "../../../shared/api/client";
+import { fileUrl, pdfPageUrl, type Doc } from "../../../shared/api/client";
 import { readPreview } from "../preview";
 
 export default function PdfPreview({ doc }: { doc: Doc }) {
@@ -19,7 +19,7 @@ export default function PdfPreview({ doc }: { doc: Doc }) {
     setError("");
     setLoading(true);
     readPreview(
-      `/api/pdf-page?id=${encodeURIComponent(doc.document_id)}&version=${encodeURIComponent(doc.version)}&page=${page}`,
+      pdfPageUrl(doc, page),
       controller.signal,
     )
       .then(async (response) => {

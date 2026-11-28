@@ -2,6 +2,8 @@
 export const defaultWords = {
   "answerMark.answersTheQuestion": "Answers the question",
   "answerMark.viewThePassageIn": "Answers the question: view the passage in {name}",
+  "app.failed": "Something went wrong while showing this screen.",
+  "app.retry": "Try again",
   "askAnswer.aFileInYourLibrary": "a file in your library",
   "askAnswer.answer": "Answer",
   "askAnswer.answerFound": "Answer found",
@@ -623,7 +625,6 @@ export const defaultWords = {
   "sidebar.recent": "Recent",
   "sidebar.removeFolder": "Remove folder…",
   "sidebar.rename": "Rename…",
-  "sidebar.symbiknow": "Symbiknow",
   "sidebar.unfiled": "Unfiled",
   "sidebar.unfiledCount": "Unfiled {count}",
   "transferPanel.aNewCopyWasSaved": "A new copy was saved. Possible duplicates:",

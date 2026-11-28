@@ -16,7 +16,11 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Mapping
 
-from mcp.server.mcpserver.exceptions import ToolError
+try:
+    from mcp.server.mcpserver.exceptions import ToolError
+except ImportError:  # domain-only installs (the CI read-path benchmark) have no MCP SDK; MCP callers always do
+    class ToolError(Exception):
+        """Stand-in so AccessDenied stays importable without the MCP SDK."""
 
 from symbiknow.brain import keys
 from symbiknow.brain.config import admin_token, brain_mode

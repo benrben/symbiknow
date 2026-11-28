@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   ArrowRight,
   ArrowUp,
+  FileCode2,
   FileText,
   FolderOpen,
   Maximize2,
   Minimize2,
+  PanelRight,
   Plus,
   Search,
   ShieldCheck,
@@ -33,6 +35,7 @@ import { ModelPicker, rememberModel } from "./ModelPicker";
 import { toolLabels, toolRegistry } from "./toolRegistry";
 import type { OpenDocument } from "./cards/ToolCards";
 import { TransferReceipt } from "./cards/ToolCards";
+import { Canvas, type CanvasPage } from "./Canvas";
 import "./assistant.css";
 export type BrowserCommand = (
   name: string,
@@ -56,6 +59,8 @@ function closeUnusedSession(session: AgentSession) {
 
 const widthKey = "symbiknow.assistant.width";
 const minWidth = 320, maxWidth = 560, defaultWidth = 420;
+const splitKey = "symbiknow.assistant.canvas-split";
+const minSplit = 300, minCanvas = 360, defaultSplit = 440;
 
 export default function Assistant({
   context: viewContext,
@@ -89,13 +94,46 @@ export default function Assistant({
     [draft, setDraft] = useState("");
   const [stopping, setStopping] = useState(false),
     [submitted, setSubmitted] = useState(false);
-  const [expanded, setExpanded] = useState(() => {
+  // The chat always opens docked; Expand is for this visit only.
+  const [expanded, setExpanded] = useState(false);
+  // Canvas pages live only in this chat: the agent writes them, the user reads them beside it.
+  const [canvas, setCanvas] = useState<{ pages: CanvasPage[]; active: string; open: boolean }>({
+    pages: [],
+    active: "",
+    open: false,
+  });
+  const canvasShown = canvas.open;
+  const full = expanded || canvasShown;
+  const placePage = (page: CanvasPage) =>
+    setCanvas((current) => ({
+      pages: current.pages.some((item) => item.title === page.title)
+        ? current.pages.map((item) => (item.title === page.title ? page : item))
+        : [...current.pages, page].slice(-12),
+      active: page.title,
+      open: true,
+    }));
+  const [canvasWide, setCanvasWide] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const [chatSplit, setChatSplit] = useState(() => {
     try {
-      return localStorage.getItem("symbiknow.assistant.expanded") === "1";
+      return Number(localStorage.getItem(splitKey)) || defaultSplit;
     } catch {
-      return false;
+      return defaultSplit;
     }
   });
+  const split = (value: number) => {
+    const room = body.current?.clientWidth || window.innerWidth;
+    const next = Math.round(Math.min(Math.max(minSplit, room - minCanvas), Math.max(minSplit, value)));
+    setChatSplit(next);
+    return next;
+  };
+  const rememberSplit = (value: number) => {
+    try {
+      localStorage.setItem(splitKey, String(value));
+    } catch {
+      /* Preference storage may be disabled. */
+    }
+  };
   const [width, setWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(widthKey));
@@ -113,7 +151,7 @@ export default function Assistant({
       root.style.setProperty("--assistant-top", `${Math.max(0, content?.getBoundingClientRect().top ?? 68)}px`);
     };
     root.style.setProperty("--assistant-w", `${width}px`);
-    if (expanded) root.style.removeProperty("--assistant-dock");
+    if (full) root.style.removeProperty("--assistant-dock");
     else root.style.setProperty("--assistant-dock", `${width}px`);
     place();
     const observer = new ResizeObserver(place);
@@ -124,7 +162,7 @@ export default function Assistant({
       window.removeEventListener("resize", place);
       for (const name of ["--assistant-top", "--assistant-w", "--assistant-dock"]) root.style.removeProperty(name);
     };
-  }, [visible, width, expanded]);
+  }, [visible, width, full]);
   const rememberWidth = (value: number) => {
     try {
       localStorage.setItem(widthKey, String(value));
@@ -243,6 +281,22 @@ export default function Assistant({
           expiry > Date.now()
         ) {
           handled.current.add(value.id);
+          if (value.name === "show_canvas") {
+            const args = record(value.args);
+            const page: CanvasPage = {
+              title: String(args.title || "Canvas").slice(0, 200),
+              format: args.format === "html" ? "html" : "markdown",
+              content: String(args.content || ""),
+            };
+            placePage(page);
+            reply({
+              type: "ui_result",
+              id: value.id,
+              ok: true,
+              result: { ok: true, shown: true, title: page.title, format: page.format },
+            });
+            return;
+          }
           const controller = new AbortController();
           uiCommands.current.add(controller);
           const timer = window.setTimeout(
@@ -348,6 +402,7 @@ export default function Assistant({
     setSubmitted(false);
     setStopping(false);
     setStatus("");
+    setCanvas({ pages: [], active: "", open: false });
   }
   function close() {
     reset();
@@ -394,7 +449,7 @@ export default function Assistant({
         <aside
           ref={panel}
           tabIndex={-1}
-          className={`assistant-panel${expanded ? " assistant-expanded" : ""}`}
+          className={`assistant-panel${full ? " assistant-expanded" : ""}${canvasShown ? " assistant-with-canvas" : ""}`}
           id="assistant-panel"
           aria-label="Agent chat"
           onKeyDown={(event) => {
@@ -407,7 +462,7 @@ export default function Assistant({
         >
           <header className="assistant-header">
             <span className="assistant-header-icon">
-              <Sparkles size={18} />
+              <Sparkles size={16} />
             </span>
             <div className="assistant-heading">
               <strong>{session?.provider || "Ask an agent"}</strong>
@@ -416,7 +471,39 @@ export default function Assistant({
                   ? `${session.model_name || "CLI default"}${session.effort ? ` · ${session.effort} effort` : ""}`
                   : "Your local CLI · Your account"}
               </small>
+              {session && (
+                <span
+                  className="assistant-connection"
+                  data-connected={connected}
+                  title={connected ? "Connected · Changes require approval" : "Reconnecting…"}
+                >
+                  <span
+                    className={connected ? "assistant-online-dot" : "assistant-offline-dot"}
+                    aria-hidden="true"
+                  />
+                  <span className={connected ? "sr-only" : undefined}>
+                    {connected ? "Connected" : "Reconnecting…"}
+                  </span>
+                </span>
+              )}
             </div>
+            <ContextSummary
+              context={context}
+              policy={contextPolicy}
+              update={updateContextPolicy}
+              connected={connected}
+            />
+            {session && (
+              <button
+                type="button"
+                aria-label={canvasShown ? "Hide canvas" : "Show canvas"}
+                title={canvasShown ? "Hide canvas" : "Show canvas"}
+                aria-pressed={canvasShown}
+                onClick={() => setCanvas({ ...canvas, open: !canvasShown })}
+              >
+                <PanelRight size={16} />
+              </button>
+            )}
             {session && (
               <button
                 type="button"
@@ -432,34 +519,32 @@ export default function Assistant({
                   )
                 }
               >
-                <Plus size={18} />
+                <Plus size={17} />
               </button>
             )}
             <button
               type="button"
-              aria-label={expanded ? "Shrink chat" : "Expand chat"}
+              aria-label={full ? "Shrink chat" : "Expand chat"}
+              title={full ? "Shrink chat" : "Expand chat"}
               onClick={() => {
-                const next = !expanded;
+                // Shrinking also tucks the canvas away; its pages stay for the header toggle.
+                const next = !full;
                 setExpanded(next);
-                try {
-                  localStorage.setItem("symbiknow.assistant.expanded", next ? "1" : "0");
-                } catch {
-                  /* Preference storage may be disabled. */
-                }
+                if (!next) setCanvas({ ...canvas, open: false });
               }}
             >
-              {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
-            <button type="button" aria-label="Close agent chat" onClick={close}>
-              <X size={18} />
+            <button type="button" aria-label="Close agent chat" title="Close" onClick={close}>
+              <X size={17} />
             </button>
           </header>
-          <ContextSummary
-            context={context}
-            policy={contextPolicy}
-            update={updateContextPolicy}
-            connected={connected}
-          />
+          <div
+            ref={body}
+            className={`assistant-body${canvasWide ? " assistant-canvas-wide" : ""}`}
+            style={{ "--chat-split": `${chatSplit}px` } as CSSProperties}
+          >
+          <div className="assistant-main">
           {!session ? (
             <ModelPicker
               providers={providers}
@@ -473,17 +558,6 @@ export default function Assistant({
             />
           ) : (
             <>
-              <div className="assistant-session-strip">
-                <span
-                  className={
-                    connected ? "assistant-online-dot" : "assistant-offline-dot"
-                  }
-                />
-                {connected ? "Connected" : "Reconnecting…"}
-                <span>
-                  <ShieldCheck size={14} aria-hidden="true" /> Changes require approval
-                </span>
-              </div>
               <Thread
                 runs={state.runs}
                 provider={session.provider}
@@ -505,6 +579,23 @@ export default function Assistant({
                 renderTool={(raw) => {
                   const tool = { ...raw, label: toolLabels[raw.name] };
                   const Card = toolRegistry[tool.name]?.card;
+                  const page = record(tool.args);
+                  if (tool.name === "show_canvas" && tool.state === "done")
+                    return (
+                      <button
+                        type="button"
+                        className="assistant-canvas-card"
+                        disabled={!canvas.pages.some((item) => item.title === page.title)}
+                        onClick={() => setCanvas({ ...canvas, active: String(page.title), open: true })}
+                      >
+                        {page.format === "html" ? <FileCode2 size={15} /> : <FileText size={15} />}
+                        <span>
+                          <strong>{String(page.title || "Canvas")}</strong>
+                          <small>{page.format === "html" ? "HTML" : "Markdown"} · Canvas</small>
+                        </span>
+                        <ArrowRight size={14} aria-hidden="true" />
+                      </button>
+                    );
                   return tool.preview ? (
                     <ApprovalCard
                       tool={tool}
@@ -609,7 +700,9 @@ export default function Assistant({
                     placeholder="Ask about your library…"
                   />
                   <div className="assistant-compose-actions">
-                    <small>Enter to send · Shift + Enter for a new line</small>
+                    <small title="Enter to send · Shift + Enter for a new line">
+                      <ShieldCheck size={13} aria-hidden="true" /> Changes require approval
+                    </small>
                     {running && (
                       <button
                         type="button"
@@ -628,9 +721,11 @@ export default function Assistant({
                     <button
                       type="submit"
                       className="assistant-primary"
+                      aria-label="Send"
+                      title="Send · Enter"
                       disabled={!connected || running || !draft.trim()}
                     >
-                      <ArrowUp size={16} /> Send
+                      <ArrowUp size={16} />
                     </button>
                   </div>
                 </div>
@@ -647,7 +742,56 @@ export default function Assistant({
               )}
             </div>
           )}
-          {!expanded && (
+          </div>
+          {canvasShown && !canvasWide && (
+            <div
+              className="assistant-split"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize canvas"
+              aria-valuemin={minSplit}
+              aria-valuenow={chatSplit}
+              tabIndex={0}
+              title="Drag to resize · double-click to reset"
+              onDoubleClick={() => rememberSplit(split(defaultSplit))}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                const handle = event.currentTarget;
+                const left = body.current?.getBoundingClientRect().left || 0;
+                handle.setPointerCapture(event.pointerId);
+                const move = (e: PointerEvent) => split(e.clientX - left);
+                const up = (e: PointerEvent) => {
+                  handle.removeEventListener("pointermove", move);
+                  handle.removeEventListener("pointerup", up);
+                  rememberSplit(split(e.clientX - left));
+                };
+                handle.addEventListener("pointermove", move);
+                handle.addEventListener("pointerup", up);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                event.preventDefault();
+                event.stopPropagation();
+                rememberSplit(split(chatSplit + (event.key === "ArrowRight" ? 40 : -40)));
+              }}
+            />
+          )}
+          {canvasShown && (
+            <Canvas
+              pages={canvas.pages}
+              active={canvas.active}
+              select={(title) => setCanvas({ ...canvas, active: title })}
+              add={placePage}
+              wide={canvasWide}
+              setWide={setCanvasWide}
+              close={(title) => {
+                const pages = canvas.pages.filter((item) => item.title !== title);
+                setCanvas({ pages, active: pages.at(-1)?.title || "", open: pages.length > 0 });
+              }}
+            />
+          )}
+          </div>
+          {!full && (
             <div
               className="assistant-resizer"
               role="separator"

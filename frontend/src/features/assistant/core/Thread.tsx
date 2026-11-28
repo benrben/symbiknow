@@ -38,7 +38,7 @@ function ToolGroup({
   renderTool: (tool: ToolState) => ReactNode;
   toolLabel: (name: string) => string;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState<boolean>();
   const pending = tools.some((t) => t.state === "awaiting_approval");
   const active = tools.some((t) =>
     ["preparing", "running", "approved"].includes(t.state),
@@ -48,6 +48,11 @@ function ToolGroup({
       t.state === "error" ||
       (t.state === "done" && record(t.result).ok === false),
   );
+  // Plain reads fold to one line; approvals, failures and canvas pages stay in view.
+  const open =
+    pending ||
+    (expanded ??
+      (failed || tools.some((t) => t.preview !== undefined || t.name === "show_canvas")));
   const Icon = pending
     ? Pause
     : active
@@ -61,8 +66,8 @@ function ToolGroup({
       <button
         type="button"
         className="assistant-group-toggle"
-        aria-expanded={expanded || pending}
-        onClick={() => setExpanded(!expanded)}
+        aria-expanded={open}
+        onClick={() => setExpanded(!open)}
         disabled={pending}
       >
         <Icon
@@ -77,10 +82,10 @@ function ToolGroup({
         <span title={summary}>{summary}</span>
         <ChevronDown
           size={14}
-          className={expanded || pending ? "assistant-chevron-open" : ""}
+          className={open ? "assistant-chevron-open" : ""}
         />
       </button>
-      {(expanded || pending) && (
+      {open && (
         <div className="assistant-tool-steps">
           {tools.map((t) => (
             <div key={t.id} className="assistant-step">

@@ -181,3 +181,18 @@ async def test_replay_is_bounded_and_contiguous():
 def test_schema_rejects_invalid_arguments(value):
     with pytest.raises(ValueError):
         validate(value, SCHEMA)
+
+
+async def test_ui_commands_reach_the_browser_whole_while_cards_are_trimmed():
+    from symbiknow.api.agents.symbiknow import display_payload
+
+    session = await started(display=display_payload)
+    try:
+        page = "x" * 9000
+        await session.emit("tool_call_args", id="call", args={"content": page})
+        await session.emit("ui_command", id="ui", name="show_canvas", args={"content": page})
+        card, command = session.replay(session.sequence - 2)
+        assert card["args"]["content"].endswith("[truncated in chat]")
+        assert command["args"]["content"] == page
+    finally:
+        await session.close()

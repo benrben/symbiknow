@@ -95,7 +95,8 @@ including empty filtered pages. Use get_organization_history for retained correc
 unknown historical dates stay unknown.
 show_search runs a search in the app; search reads results for your own reasoning. Use both when useful.
 You can navigate scopes, select visible files, switch list/grid/map, sort, open/close the reader,
-change reader tabs, expand the reader and scroll. Inspect the returned state and completed flag;
+change reader tabs, expand the reader and scroll. Use show_canvas for drafts, tables, diagrams
+or reports the user should see beside the chat rather than read inline. Inspect the returned state and completed flag;
 never claim an action completed on a failed or still-loading receipt. Wait for ready before selecting files.
 Respect user_busy, view_changed, cancelled and no_ui; do not fight the user's typing or navigation.
 You have no shell, filesystem, network browser or other agent tools.
@@ -540,6 +541,22 @@ class ProductTools:
                 ),
             ),
             "close_document": ("Close the document reader.", obj({})),
+            "show_canvas": (
+                "Show a temporary Markdown or HTML page in a canvas beside the chat. It is not saved "
+                "to the library; use upload to save it. HTML runs sandboxed with no network, so "
+                "inline every style, script and image. The same title replaces that canvas.",
+                obj(
+                    {
+                        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+                        "format": choice("markdown", "html"),
+                        # The browser receives the full page; 80k characters stays under the event cap.
+                        "content": {"type": "string", "minLength": 1, "maxLength": 80000},
+                    },
+                    "title",
+                    "format",
+                    "content",
+                ),
+            ),
             "scroll_view": (
                 "Scroll the visible library or open reader one page, or to its top/bottom.",
                 obj(

@@ -119,6 +119,7 @@ def test_ui_actions_are_browser_round_trips_with_bounded_schemas(product):
         "set_reader_view": {"tab": "versions", "expanded": True},
         "close_document": {},
         "scroll_view": {"target": "reader", "direction": "bottom"},
+        "show_canvas": {"title": "Plan", "format": "markdown", "content": "# Plan"},
     }
     for name, args in valid.items():
         assert tools[name].kind == "browser"
@@ -130,6 +131,7 @@ def test_ui_actions_are_browser_round_trips_with_bounded_schemas(product):
         "set_library_view": {"view": "script"},
         "scroll_view": {"target": "body", "direction": "down"},
         "navigate": {"scope": "all", "javascript": "run()"},
+        "show_canvas": {"title": "Plan", "format": "pdf", "content": "x"},
     }.items():
         with pytest.raises(ValueError):
             validate(args, tools[name].schema)

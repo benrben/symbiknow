@@ -131,6 +131,8 @@ test("inspect exact metadata before Start; narrow and clear every outbound conte
   expect(Object.keys(sent).sort()).toEqual(
     ["context_policy", "open_document", "reader_expanded", "reader_tab"].sort(),
   );
+  // The context dropdown closed when Send was clicked; open it again.
+  await review.locator("> summary").click();
   await review.getByRole("button", { name: "Clear chat context" }).click();
   await expect(review).toContainText("No current view metadata is shared");
   await expect
@@ -388,6 +390,9 @@ test("Stop, explicit Continue/Retry and reconnect preserve completed steps witho
   await expect(
     page.getByText("Recovered answer.", { exact: true }),
   ).toHaveCount(1);
+  // Read steps start folded; open them to see the receipts.
+  for (const toggle of await page.locator('.assistant-group-toggle[aria-expanded="false"]').all())
+    await toggle.click();
   await expect(
     page.getByText("42 characters read · End of extracted text"),
   ).toHaveCount(1);
@@ -462,6 +467,10 @@ test("agent evidence navigation keeps exact file/version/evidence IDs and report
     },
   });
   agent.emit("run_finished", { status: "completed" });
+  await expect(page.getByText("Complete", { exact: true }).last()).toBeVisible();
+  // Read steps start folded; open them to see the receipts.
+  for (const toggle of await page.locator('.assistant-group-toggle[aria-expanded="false"]').all())
+    await toggle.click();
   await page
     .getByRole("button", { name: "Show evidence", exact: true })
     .click();

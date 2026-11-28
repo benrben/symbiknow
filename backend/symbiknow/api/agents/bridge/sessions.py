@@ -109,7 +109,8 @@ class Session:
             "run_id": self.run_id if run_id is None else run_id,
             "seq": self.sequence,
             "timestamp": int(time.time() * 1000),
-            **deepcopy(self.display(payload)),
+            # The browser executes UI commands, so their arguments must arrive whole.
+            **deepcopy(payload if event_type == "ui_command" else self.display(payload)),
         }
         size = len(json.dumps(event).encode())
         if size > 512 * 1024:

@@ -540,7 +540,7 @@ test("model and effort selection, ordered activity, safe Markdown and new-chat p
   await expect(page.locator(".assistant-model-used")).toHaveText(
     "Model: native-capable-v2",
   );
-  await page.getByRole("button", { name: "1 step Search library" }).click();
+  // Steps start folded to one line; the summary opens and closes them.
   await expect(page.locator(".assistant-tool")).toHaveCount(0);
   await page.getByRole("button", { name: "1 step Search library" }).click();
   await expect(page.locator(".assistant-tool")).toBeVisible();
@@ -975,6 +975,10 @@ test("read receipts show text coverage and answer checking does not claim the li
     },
   });
   agent.emit("run_finished", { status: "completed" });
+  await expect(page.getByText("Complete", { exact: true }).last()).toBeVisible();
+  // Read steps start folded; open them to see the receipts.
+  for (const toggle of await page.locator('.assistant-group-toggle[aria-expanded="false"]').all())
+    await toggle.click();
   await expect(page.locator(".assistant-tool").first()).toContainText(
     "12000 characters read · More text available",
   );
@@ -1157,4 +1161,91 @@ test("search errors are reported without blocking independent reader actions", a
   await expect(
     page.getByLabel("Document inspector", { exact: true }),
   ).toHaveCount(0);
+});
+
+test("agent canvas shows Markdown and sandboxed HTML beside the chat", async ({
+  page,
+}) => {
+  await page.route("**/api/agents", (route) =>
+    route.fulfill({
+      json: {
+        agents: [
+          { id: "fake", name: "Fixture agent", available: true, installed: true, version: "Fixture", reason: "Test only", untested: false },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/agent-sessions", (route) =>
+    route.fulfill({ json: { session_id: "fixture", token: "test-token", provider: "Fixture agent" } }),
+  );
+  const results: Record<string, unknown>[] = [];
+  let seq = 0;
+  await page.routeWebSocket("**/api/agent-chat/fixture", (ws) => {
+    const emit = (type: string, extra: Record<string, unknown> = {}) =>
+      ws.send(JSON.stringify({ type, seq: ++seq, session_id: "fixture", run_id: "run", ...extra }));
+    ws.onMessage((data) => {
+      const message = JSON.parse(String(data));
+      if (message.type === "ui_result") results.push(message);
+      if (message.type !== "send") return;
+      emit("run_started", { message: message.message });
+      const pages = [
+        ["md", "Weekly notes", "markdown", "# Weekly notes\n\n| Item | State |\n|---|---|\n| Draft | Done |"],
+        ["html", "Chart", "html", "<p id='out'>waiting</p><script>document.getElementById('out').textContent = 'ran:' + (window.parent === window ? 'top' : 'framed')</script>"],
+      ];
+      for (const [id, title, format, content] of pages) {
+        emit("tool_call_started", { id, name: "show_canvas", kind: "browser" });
+        emit("tool_call_args", { id, args: { title, format, content } });
+        emit("ui_command", { id: `ui-${id}`, name: "show_canvas", args: { title, format, content }, expires_at: Date.now() + 15000 });
+        emit("tool_call_result", { id, result: { ok: true } });
+      }
+      emit("run_finished", { status: "complete" });
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ask an agent", exact: true }).click();
+  await page.getByRole("button", { name: /Fixture agent/ }).click();
+  await page.getByRole("button", { name: "Start chat", exact: true }).click();
+  await page.getByLabel("Message Fixture agent").fill("Make a page");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const canvas = page.getByRole("region", { name: "Canvas" });
+  await expect(canvas).toBeVisible();
+  expect(results.map((result) => result.ok)).toEqual([true, true]);
+  // The canvas widens the chat, and the newest page is the one shown.
+  await expect(page.getByRole("button", { name: "Shrink chat" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Chart", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const frame = canvas.locator("iframe");
+  await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  await expect(page.frameLocator(".assistant-canvas iframe").locator("#out")).toHaveText("ran:framed");
+  await page.getByRole("button", { name: "Weekly notes", exact: true }).click();
+  await expect(canvas.getByRole("heading", { name: "Weekly notes" })).toBeVisible();
+  await expect(canvas.locator("table")).toBeVisible();
+  await page.getByRole("button", { name: "Show source" }).click();
+  await expect(canvas.locator("pre")).toContainText("| Draft | Done |");
+  // Hiding the canvas keeps its pages; the card in the chat brings one back.
+  await page.getByRole("button", { name: "Hide canvas" }).click();
+  await expect(canvas).toHaveCount(0);
+  await page.getByRole("button", { name: /Chart HTML · Canvas/ }).click();
+  await expect(page.getByRole("button", { name: "Chart", exact: true })).toHaveAttribute("aria-pressed", "true");
+  // A library file opens as another tab, and the line between chat and canvas resizes them.
+  await page.getByRole("button", { name: "Add a file to the canvas" }).click();
+  await page.getByLabel("Find a file to add").fill("release");
+  await page
+    .getByRole("dialog", { name: "Add a file to the canvas" })
+    .getByRole("button", { name: /release-plan/ })
+    .click();
+  await expect(page.getByRole("button", { name: "release-plan", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(canvas).toContainText("From your library");
+  const split = page.getByRole("separator", { name: "Resize canvas" });
+  const before = Number(await split.getAttribute("aria-valuenow"));
+  await split.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(split).toHaveAttribute("aria-valuenow", String(before + 40));
+  await page.getByRole("button", { name: "Chart", exact: true }).click();
+  expect(
+    // The agent's own page is its content, not app chrome.
+    (await new AxeBuilder({ page }).include(".assistant-panel").exclude(".assistant-canvas iframe").analyze()).violations,
+  ).toEqual([]);
+  for (const name of ["Chart", "Weekly notes", "release-plan"])
+    await page.getByRole("button", { name: `Close ${name}` }).click();
+  await expect(canvas).toHaveCount(0);
 });

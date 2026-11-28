@@ -84,6 +84,8 @@ test("chat keyboard opening, Escape, and focus return", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.locator(".assistant-panel")).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(page.locator(".assistant-context-review > summary")).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Expand chat" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator(".assistant-panel")).toHaveCount(0);

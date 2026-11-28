@@ -346,19 +346,6 @@
   color: var(--error);
   line-height: 1.5;
 }
-.assistant-session-strip {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
-  font-size: var(--text-sm);
-  color: var(--chat-muted);
-  background: var(--chat-soft);
-  border-bottom: 1px solid var(--border);
-}
-.assistant-session-strip > span:last-child {
-  margin-left: auto;
-}
 .assistant-online-dot,
 .assistant-offline-dot {
   width: 6px;
@@ -919,9 +906,6 @@
   .assistant-compose-actions small {
     max-width: 140px;
   }
-  .assistant-session-strip {
-    padding: var(--space-xs) var(--space-sm);
-  }
 }
 
 /* Keep every control reachable when a mobile keyboard or landscape viewport
@@ -1022,9 +1006,6 @@
 .assistant-suggestions button { text-align: left; }
 .assistant-suggestions button > svg:last-child { color: var(--accent); }
 /* Safety and status text stays readable. */
-.assistant-session-strip { font-size: var(--text-sm); padding: var(--space-xs) var(--space-sm); color: var(--text); }
-.assistant-session-strip > span:last-child { display: inline-flex; align-items: center; gap: var(--space-2xs); font-weight: 600; }
-.assistant-session-strip > span:last-child svg { color: var(--success); }
 .assistant-compose-actions small, .assistant-context { font-size: var(--text-sm); color: color-mix(in srgb, var(--text) 78%, var(--surface)); }
 .assistant-status { font-size: var(--text-sm); }
 /* Send reads as a button even when it can't be used yet. */
@@ -1038,4 +1019,586 @@
   max-width: 760px;
   margin-inline: auto;
   width: 100%;
+}
+
+/* One header row: who you are talking to, its state, the shared context and the controls. */
+.assistant-header {
+  gap: var(--space-2xs);
+  min-height: 48px;
+  padding: var(--space-2xs) var(--space-xs) var(--space-2xs) var(--space-sm);
+}
+.assistant-header-icon {
+  width: 24px;
+  height: 24px;
+  background: none;
+}
+.assistant-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  overflow: hidden;
+}
+.assistant-heading strong {
+  flex: none;
+  font-weight: 550;
+}
+.assistant-heading small {
+  margin: 0;
+  min-width: 0;
+}
+.assistant-connection {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2xs);
+  align-self: center;
+  font-size: var(--text-sm);
+  color: var(--warning);
+}
+.assistant-header > button {
+  color: var(--chat-muted);
+}
+.assistant-header > button:hover,
+.assistant-header > button[aria-pressed="true"] {
+  color: var(--text);
+}
+.assistant-header {
+  position: relative;
+}
+/* The dropdown hangs from the header, so it stays inside even the narrow docked panel. */
+.assistant-header .assistant-context-review {
+  flex: none;
+  border: 0;
+}
+.assistant-header .assistant-context-review > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: 28px;
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--chat-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  list-style: none;
+  white-space: nowrap;
+}
+.assistant-header .assistant-context-review > summary::-webkit-details-marker {
+  display: none;
+}
+.assistant-header .assistant-context-review > summary:hover,
+.assistant-header .assistant-context-review[open] > summary {
+  color: var(--text);
+  background: var(--chat-soft);
+}
+.assistant-header .assistant-context-body {
+  position: absolute;
+  top: calc(100% + var(--space-2xs));
+  right: var(--space-xs);
+  z-index: 5;
+  width: min(380px, calc(100% - var(--space-md)));
+  max-height: min(60dvh, 420px);
+  padding: var(--space-xs) var(--space-sm) var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-float);
+}
+
+/* Chat and canvas share the space under the header; the line between them drags. */
+.assistant-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.assistant-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.assistant-with-canvas .assistant-main {
+  flex: 0 0 var(--chat-split, 440px);
+}
+.assistant-canvas-wide .assistant-main {
+  display: none;
+}
+.assistant-split {
+  position: relative;
+  flex: none;
+  width: 9px;
+  margin-inline: -4px;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+}
+.assistant-split::before {
+  content: "";
+  position: absolute;
+  inset: 0 4px;
+  background: var(--border);
+  transition: background var(--duration-fast), inset var(--duration-fast);
+}
+.assistant-split::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 5px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: var(--radius-pill);
+  background: var(--border-field);
+  opacity: 0;
+  transition: opacity var(--duration-fast);
+}
+.assistant-split:hover::before,
+.assistant-split:focus-visible::before,
+.assistant-split:active::before {
+  inset: 0 3px;
+  background: var(--accent);
+}
+.assistant-split:hover::after,
+.assistant-split:focus-visible::after {
+  opacity: 1;
+}
+.assistant-split:focus-visible {
+  outline: none;
+}
+
+/* Full-page chat reads like a page: a centred column, a quiet bubble for you, plain text for the agent. */
+.assistant-expanded .assistant-thread-content {
+  padding-block: var(--space-lg);
+}
+.assistant-expanded .assistant-answer {
+  font-size: 15px;
+  line-height: 1.65;
+}
+.assistant-expanded .assistant-user > p {
+  font-size: 15px;
+}
+.assistant-run + .assistant-run {
+  margin-top: var(--space-lg);
+  padding-top: 0;
+  border-top: 0;
+}
+.assistant-user {
+  border: 0;
+  border-radius: var(--radius-card);
+  padding: var(--space-xs) var(--space-sm);
+}
+.assistant-user > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.assistant-speaker strong {
+  font-weight: 500;
+}
+.assistant-avatar {
+  width: 22px;
+  height: 22px;
+}
+
+/* The composer floats: no rule above it, one rounded field, a round send. */
+.assistant-composer {
+  border-top: 0;
+  padding: var(--space-2xs) var(--space-sm) var(--space-sm);
+}
+.assistant-input-box {
+  border-radius: 16px;
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
+}
+.assistant-compose-actions small {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+.assistant-compose-actions small svg {
+  color: var(--success);
+}
+.assistant-panel .assistant-compose-actions .assistant-primary {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+/* A canvas a tool made, as a link back to it. */
+.assistant-canvas-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: left;
+}
+.assistant-canvas-card:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--chat-soft);
+}
+.assistant-canvas-card > svg:first-child {
+  color: var(--accent);
+}
+.assistant-canvas-card > span {
+  flex: 1;
+  min-width: 0;
+}
+.assistant-canvas-card strong,
+.assistant-canvas-card small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-canvas-card strong {
+  font-weight: 500;
+}
+.assistant-canvas-card small {
+  color: var(--chat-muted);
+  font-size: var(--text-sm);
+}
+
+/* The canvas: browser-like tabs over a sheet of paper, tools at the right. */
+.assistant-canvas {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-sidebar);
+}
+.assistant-canvas-header {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2xs);
+  min-height: 42px;
+  padding: var(--space-xs) var(--space-xs) 0;
+}
+.assistant-canvas-tabs {
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3xs);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.assistant-canvas-tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  max-width: 220px;
+  min-height: 34px;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  color: var(--chat-muted);
+  transition: background var(--duration-fast), color var(--duration-fast);
+}
+.assistant-canvas-tab:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+}
+.assistant-canvas-tab[data-active="true"] {
+  background: var(--surface);
+  color: var(--text);
+}
+.assistant-canvas-tab[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 var(--space-sm) auto;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--accent);
+}
+.assistant-canvas-tab > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 var(--space-2xs) 0 var(--space-sm);
+  border: 0;
+  background: none;
+  font-size: var(--text-sm);
+}
+.assistant-canvas-tab > button > svg {
+  color: var(--accent);
+}
+.assistant-canvas-tab > button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-canvas-tab > .assistant-canvas-close {
+  margin-right: var(--space-2xs);
+  padding: var(--space-2xs);
+  min-height: 0;
+  border-radius: var(--radius-sm);
+  opacity: 0;
+}
+.assistant-canvas-tab:hover > .assistant-canvas-close,
+.assistant-canvas-tab[data-active="true"] > .assistant-canvas-close,
+.assistant-canvas-tab > .assistant-canvas-close:focus-visible {
+  opacity: 0.75;
+}
+.assistant-canvas-tab > .assistant-canvas-close:hover {
+  opacity: 1;
+  background: var(--chat-soft);
+}
+.assistant-canvas-add {
+  position: relative;
+  flex: none;
+  align-self: center;
+  margin-right: auto;
+}
+.assistant-canvas-add > button,
+.assistant-canvas-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--chat-muted);
+}
+.assistant-canvas-add > button:hover,
+.assistant-canvas-add > button[aria-expanded="true"],
+.assistant-canvas-actions button:hover,
+.assistant-canvas-actions button[aria-pressed="true"] {
+  background: var(--chat-soft);
+  color: var(--text);
+}
+.assistant-canvas-actions {
+  display: flex;
+  flex: none;
+  align-self: center;
+  gap: var(--space-3xs);
+}
+.assistant-canvas-picker {
+  position: absolute;
+  top: calc(100% + var(--space-2xs));
+  left: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, 70vw);
+  max-height: min(60dvh, 440px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+.assistant-canvas-picker-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-bottom: 1px solid var(--border);
+  color: var(--chat-muted);
+}
+.assistant-panel .assistant-canvas-picker-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  padding: var(--space-2xs) 0;
+}
+.assistant-canvas-picker-search input:focus {
+  outline: none;
+}
+.assistant-canvas-picker ul {
+  margin: 0;
+  padding: var(--space-2xs);
+  list-style: none;
+  overflow: auto;
+}
+.assistant-canvas-picker li > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  width: 100%;
+  padding: var(--space-xs);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  text-align: left;
+}
+.assistant-canvas-picker li > button:hover:not(:disabled),
+.assistant-canvas-picker li > button:focus-visible {
+  background: var(--chat-soft);
+}
+.assistant-canvas-picker li > button > svg {
+  color: var(--accent);
+}
+.assistant-canvas-picker li > button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-canvas-picker li > button > small {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--chat-muted);
+  font-size: var(--text-sm);
+}
+.assistant-canvas-picker-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: var(--space-sm);
+  color: var(--chat-muted);
+  font-size: var(--text-sm);
+}
+.assistant-canvas-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+.assistant-canvas-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.assistant-canvas-page[data-format="html"] {
+  overflow: hidden;
+  padding: var(--space-sm);
+}
+.assistant-canvas-page iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--page-white);
+  box-shadow: 0 0 0 1px var(--border), 0 8px 24px var(--shadow-tint);
+}
+.assistant-canvas-markdown {
+  padding: var(--space-xl) var(--space-xl) var(--space-2xl);
+}
+.assistant-canvas-markdown .assistant-answer {
+  max-width: 720px;
+  margin-inline: auto;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.assistant-canvas-markdown .assistant-answer h1 {
+  font-size: var(--text-2xl);
+  line-height: 1.15;
+  letter-spacing: var(--tracking-display);
+  margin-bottom: var(--space-md);
+}
+.assistant-canvas-markdown .assistant-answer h2 {
+  font-size: var(--text-lg);
+  margin-top: var(--space-lg);
+}
+.assistant-canvas-markdown .assistant-answer pre {
+  max-height: none;
+}
+.assistant-canvas-markdown .assistant-answer table {
+  display: table;
+  width: 100%;
+}
+.assistant-canvas-source {
+  margin: 0;
+  min-height: 100%;
+  padding: var(--space-lg);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-canvas-note {
+  flex: none;
+  margin: 0;
+  padding: var(--space-2xs) var(--space-sm);
+  border-top: 1px solid var(--border);
+  color: var(--chat-muted);
+  font-size: var(--text-sm);
+}
+.assistant-canvas-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  color: var(--chat-muted);
+  text-align: center;
+}
+.assistant-canvas-empty > svg {
+  color: var(--accent);
+}
+.assistant-canvas-empty p {
+  max-width: 300px;
+  margin: 0;
+  line-height: 1.6;
+}
+.assistant-canvas-empty button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: none;
+}
+.assistant-canvas-empty button:hover {
+  border-color: var(--accent);
+}
+
+/* Too narrow for both: the canvas takes the panel, and the header toggle brings the chat back. */
+@media (max-width: 899px) {
+  .assistant-with-canvas .assistant-main,
+  .assistant-split {
+    display: none;
+  }
+  .assistant-canvas-markdown {
+    padding: var(--space-md);
+  }
+}
+@media (max-width: 600px) {
+  .assistant-heading small {
+    display: none;
+  }
+}
+@media (max-height: 600px) {
+  .assistant-body {
+    flex: 0 0 auto;
+  }
+  .assistant-main > * {
+    flex-shrink: 0;
+  }
+}
+/* A phone keeps the header to one row: the context pill shrinks to its icon. */
+@media (max-width: 600px) {
+  .assistant-context-count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

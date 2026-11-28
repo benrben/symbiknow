@@ -29,6 +29,7 @@ import json
 import os
 import random
 import re
+import shutil
 import signal
 import statistics
 import subprocess
@@ -110,6 +111,7 @@ class Mcp:
 
 
 def listener_pid(port: int) -> int | None:
+    """The pid listening on the port (needs `lsof`; on a slim Linux image: apt-get install lsof)."""
     out = subprocess.run(["lsof", "-nP", f"-tiTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout.split()
     return int(out[0]) if out else None
 
@@ -130,6 +132,9 @@ def tree_rss_mb(pid: int) -> float:
 
 
 def footprint_mb(pid: int) -> float | None:
+    """The macOS physical footprint; None where the `footprint` tool does not exist (Linux)."""
+    if shutil.which("footprint") is None:
+        return None
     text = subprocess.run(["footprint", "-p", str(pid)], capture_output=True, text=True).stdout
     match = re.search(r"Footprint:\s*([\d.]+)\s*(KB|MB|GB)", text)
     if not match:
@@ -280,7 +285,7 @@ async def measure(mcp: Mcp, files, server: Server, brain: bool, settle: float):
         out["poll_max_ms"] = round(max(latencies) * 1000, 0)
         out["target_in_top3"] = f"{hits}/{len(latencies)}"
         out["peak_rss_mb"] = round(peak["rss"], 0)
-        out["footprint_after_searches_mb"] = round(peak["footprint"], 0)
+        out["footprint_after_searches_mb"] = round(peak["footprint"], 0) or None
         if brain:
             latencies, hits = [], 0
             for name, _, query in files[20:40]:

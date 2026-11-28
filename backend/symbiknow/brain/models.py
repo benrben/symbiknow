@@ -138,7 +138,7 @@ def _fetch_http(base: str, relative: str, part: Path, progress: Progress, size: 
             raise ModelFetchError(message)
         progress.add(offset)
         with part.open("ab") as out:
-            for block in response.iter_bytes(CHUNK):
+            for block in response.iter_bytes():  # as they arrive: a cut keeps what came
                 out.write(block)
                 progress.add(len(block))
             out.flush()

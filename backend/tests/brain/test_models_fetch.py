@@ -1,6 +1,7 @@
 import hashlib
 import http.server
 import json
+import socket
 import threading
 from functools import partial
 from pathlib import Path
@@ -187,3 +188,69 @@ def test_shipped_manifest_matches_the_repository_and_sizes_cover_it():
     expected = {f"{name}/{path}" for name, files in shipped.items() for path in files}
     assert set(models.sizes()) == expected
     assert models.total_bytes() == sum(models.sizes().values()) > 700_000_000
+
+
+class DroppingHandler(RangeHandler):
+    """Like RangeHandler, but the first `drops` requests for `victim` send half the body and cut the connection."""
+    victim = ""
+    drops = 1
+
+    def do_GET(self):
+        cls = type(self)
+        if self.path.lstrip("/") != cls.victim or cls.drops <= 0:
+            return super().do_GET()
+        cls.drops -= 1
+        cls.requests.append((self.path, self.headers.get("Range")))
+        data = Path(self.translate_path(self.path)).read_bytes()
+        start = int(self.headers["Range"].split("=")[1].rstrip("-")) if self.headers.get("Range") else 0
+        body = data[start:]
+        self.send_response(206 if start else 200)
+        if start:
+            self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body[: len(body) // 2])
+        self.wfile.flush()
+        self.connection.shutdown(socket.SHUT_RDWR)  # the rest never arrives
+        self.close_connection = True
+
+
+@pytest.fixture
+def dropping(tmp_path):
+    source = write_source(tmp_path / "web")
+    DroppingHandler.requests, DroppingHandler.missing, DroppingHandler.honour_range = [], set(), True
+    DroppingHandler.victim, DroppingHandler.drops = "eyes/model.safetensors", 1
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), partial(DroppingHandler, directory=str(source)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/"
+    server.shutdown()
+
+
+def test_a_connection_cut_halfway_is_retried_with_a_range_request(tiny, tmp_path, dropping):
+    root = tmp_path / "senses"
+    waits = []
+    progress = models.ensure_models(root, source=dropping, wait=waits.append)
+    data = FILES["eyes/model.safetensors"]
+    assert (root / "eyes/model.safetensors").read_bytes() == data
+    assert not list(root.rglob("*.part"))
+    requests = [r for r in DroppingHandler.requests if r[0] == "/eyes/model.safetensors"]
+    assert requests[0][1] is None  # the first request starts at zero and is cut
+    resumed = int(requests[1][1].removeprefix("bytes=").rstrip("-"))
+    assert 0 < resumed < len(data)  # the retry asks only for the rest
+    assert len(waits) == 1
+    snapshot = progress.snapshot()
+    assert snapshot["done_bytes"] == snapshot["total_bytes"] == sum(map(len, FILES.values()))  # no byte counted twice
+
+
+def test_when_every_attempt_is_cut_a_restart_resumes_from_the_part_file(tiny, tmp_path, dropping):
+    root = tmp_path / "senses"
+    DroppingHandler.drops = 100  # the network stays bad for the whole first run
+    with pytest.raises(models.ModelFetchError, match="eyes/model.safetensors"):
+        models.ensure_models(root, source=dropping, attempts=3, wait=lambda seconds: None)
+    part = root / "eyes/model.safetensors.part"
+    kept = part.stat().st_size
+    assert 0 < kept < len(FILES["eyes/model.safetensors"])  # the half that arrived is kept, never thrown away
+    DroppingHandler.drops, DroppingHandler.requests = 0, []  # the network is back; this is the restart
+    models.ensure_models(root, source=dropping)
+    assert (root / "eyes/model.safetensors").read_bytes() == FILES["eyes/model.safetensors"]
+    assert DroppingHandler.requests[0] == ("/eyes/model.safetensors", f"bytes={kept}-")

@@ -584,9 +584,11 @@ def submit_upload_folder(
         # The expiry owner uses the same lock: staging and admission form one
         # operation, so an actively retried input cannot disappear between them.
         try:
-            return _wait_for(application().jobs.start("folder-upload", {"input": identity}, job_id), wait_seconds)
+            started = application().jobs.start("folder-upload", {"input": identity}, job_id)
         except ValueError as exc:
             raise TransferRequestError(str(exc)) from exc
+    # Wait outside write_lock: the job worker needs that lock to commit.
+    return _wait_for(started, wait_seconds)
 
 
 def download_folder(

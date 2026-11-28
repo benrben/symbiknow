@@ -15,7 +15,6 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from symbiknow.api import brain_http
-from symbiknow.brain.config import brain_mode
 from symbiknow.api import mcp as server
 from symbiknow.brain.config import brain_mode
 from symbiknow.library import storage
@@ -572,7 +571,9 @@ def create_brain_app():
     brain_runtime.start_model_fetch(server.DATA_DIR)  # downloads in the background; /health reports progress
     app.router.routes.append(Route("/health", brain_health, methods=["GET"]))
     app.router.routes.append(Route("/api/{action}", api, methods=["GET", "POST"]))
-    app.add_middleware(LocalProtection)
+    app.router.routes.extend(brain_http.routes())  # key admin API (admin token, loopback only)
+    app.add_middleware(brain_http.BrainAccess)  # 401 without a valid bearer; /health stays open
+    app.add_middleware(LocalProtection)  # outermost: the host check and the admin-bearer exception
     return app
 # --- end brain mode ---
 
@@ -600,10 +601,7 @@ def create_app():
     app.router.lifespan_context = lifespan
     app.router.routes.extend(agents.routes())
     app.router.routes.append(Route("/api/{action}", api, methods=["GET", "POST"]))
-    if brain_mode():
-        app.router.routes.extend(brain_http.routes())  # key admin API (admin token, loopback only)
     if BUILD.exists():
         app.router.routes.append(Mount("/", app=StaticFiles(directory=BUILD, html=True)))
-    app.add_middleware(brain_http.BrainAccess)  # inert unless brain mode is on; LocalProtection stays outermost
     app.add_middleware(LocalProtection)
     return app

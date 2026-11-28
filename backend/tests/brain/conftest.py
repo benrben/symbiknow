@@ -87,6 +87,7 @@ class Library:
     kb: object      # Factory B: reads Shared, writes Factories / B
     admin: object
     docs: dict
+    url: str = ""
 
 
 @pytest.fixture
@@ -122,3 +123,34 @@ def library(brain, monkeypatch):
     ingestion.index_document(brain.root, unfiled, b"The unfiled cat.", FixtureEmbedder())
     docs["u1"] = unfiled
     return Library(brain, ka, kb, admin, docs)
+
+
+@pytest.fixture
+def served(library, monkeypatch):
+    """The brain app on a real loopback port (uvicorn in a thread, shared library, fixture embedder)."""
+    import socket
+    import threading
+
+    import uvicorn
+
+    from symbiknow.api import http as ui
+    from symbiknow.brain import runtime
+
+    monkeypatch.setattr(runtime, "start_model_fetch", lambda data_dir: None)  # never download models in a test
+    runtime.STATE.reset()
+    runtime.STATE.models_ready.set()
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    web = uvicorn.Server(uvicorn.Config(ui.create_app(), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=web.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 20
+    while not web.started and thread.is_alive() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert web.started
+    library.url = f"http://127.0.0.1:{port}"
+    yield library
+    web.should_exit = True
+    thread.join(timeout=20)
+    runtime.STATE.reset()

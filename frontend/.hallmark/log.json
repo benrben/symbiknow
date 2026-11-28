@@ -1,0 +1,21 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "ink",
+  "hero": "none",
+  "nav": "the shell, kept",
+  "footer": "none",
+  "imagery": "none",
+  "photos": [],
+  "signature": "the ruled catalogue, a tag only when a file needs attention",
+  "waived": [
+   "22",
+   "39b"
+  ],
+  "prompt": "a local knowledge library where people and agents store, search and read their files, with evidence and versions",
+  "date": "2026-10-30"
+ }
+]

@@ -25,7 +25,10 @@
 .sidebar .import-formats { position: relative; flex-shrink: 0; padding: 0 var(--space-md) var(--space-sm); background: none; border: 0; color: var(--text-secondary); }
 .sidebar .import-formats summary { font-size: var(--text-sm); }
 .import-formats-detail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.sidebar .import-formats-body { position: absolute; bottom: calc(100% + var(--space-2xs)); left: var(--space-xs); z-index: 30; width: min(440px, calc(100vw - 32px)); padding: var(--space-xs) var(--space-md); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-raised); box-shadow: var(--shadow-float); color: var(--text); line-height: 1.55; }
+.sidebar .import-formats-body { position: absolute; bottom: calc(100% + var(--space-2xs)); left: var(--space-xs); right: var(--space-xs); z-index: 30; box-sizing: border-box; max-height: calc(100vh - 120px); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-xs) var(--space-md); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-raised); box-shadow: var(--shadow-float); color: var(--text); font-size: var(--text-sm); line-height: 1.4; }
+.sidebar .import-formats-body p { margin-block: var(--space-xs); }
+/* On a phone the sidebar is a bar at the top, so the card opens downward over the page, inside the screen. */
+@media (max-width: 760px) { .sidebar .import-formats-body { bottom: auto; top: calc(100% + var(--space-2xs)); left: var(--space-md); right: var(--space-md); max-height: calc(100vh - 140px); } }
 
 /* The featured file is one quiet line; its actions read as links until hovered. */
 .focus-actions button:not(.primary) { border-color: transparent; background: transparent; color: var(--text-secondary); }
@@ -66,9 +69,12 @@
 }
 .heading-spaces { flex: 1 1 200px; min-width: 0; }
 .heading-spaces:empty { display: none; }
-@media (max-width: 760px) { .heading-spaces { flex: 0 0 auto; } }
-.heading-spaces .space-shelves { padding-block: var(--space-4xs); }
-.heading-spaces .space-tile { min-height: 30px; padding-block: 0; }
+@media (max-width: 760px) { .heading-spaces { flex: 0 1 auto; max-width: 100%; } }
+/* Folder chips wrap onto a second line instead of scrolling, and a long name shortens with an ellipsis, so no chip is ever cut. */
+.heading-spaces .space-shelves { flex-wrap: wrap; overflow: visible; padding-block: var(--space-4xs); }
+.heading-spaces .space-tile { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 30px; padding-block: 0; }
+.heading-spaces .space-tile > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.heading-spaces .space-tile > small { flex: none; white-space: nowrap; }
 
 /* The file list's caption carries the featured file on the same row. */
 .working-files > .section-caption { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); }

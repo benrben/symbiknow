@@ -176,10 +176,15 @@ def test_twenty_writers_upload_their_own_files(served):
             listed, cursor = {}, None
             while True:
                 page = await call(admin, "list_documents", {"limit": 100, "cursor": cursor})
-                while "documents" not in page:
-                    await asyncio.sleep(0.2)
-                    page = await call(admin, "get_job", {"job_id": page["job_id"]})
-                    page = page.get("result", page)
+                if "documents" not in page:  # the listing is still being prepared: wait for its job to finish
+                    job_id = page["job_id"]
+                    while True:
+                        job = await call(admin, "get_job", {"job_id": job_id})
+                        if job["status"] == "completed":
+                            page = job["result"]
+                            break
+                        assert job["status"] != "failed", job
+                        await asyncio.sleep(0.2)
                 listed.update({d["document_id"]: d for d in page["documents"]})
                 cursor = page.get("next_cursor")
                 if not page.get("has_more"):

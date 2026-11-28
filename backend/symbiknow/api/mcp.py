@@ -534,7 +534,9 @@ def upload_folder(
     return transfer(folder, files, request_id)
 
 
-@mcp.tool(name="upload_folder", structured_output=True)
+@mcp.tool(name="upload_folder", structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
 def submit_upload_folder(
     folder: Annotated[
         str, Field(description="Destination library folder, e.g. Projects / Apollo.")
@@ -619,7 +621,9 @@ def download_folder(
     return transfer(folder, transfer_id, offset, length)
 
 
-@mcp.tool(name="download_folder", structured_output=True)
+@mcp.tool(name="download_folder", structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
 def submit_download_folder(
     folder: Annotated[
         str,
@@ -668,7 +672,9 @@ def upload(files: list[UploadItem]) -> dict[str, Any]:
     return application().transfers.upload(files)
 
 
-@mcp.tool(name="upload", structured_output=True)
+@mcp.tool(name="upload", structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
 def submit_upload(files: list[UploadItem], wait_seconds: WaitSeconds = 0) -> dict[str, Any]:
     """Durably receive bounded chunks. A final chunk returns a job_id per file;
     get_job reports committed metadata after verification. Retry with the same request_id.
@@ -677,7 +683,9 @@ def submit_upload(files: list[UploadItem], wait_seconds: WaitSeconds = 0) -> dic
     return _wait_for_files(application().transfers.upload(files, background=True), wait_seconds)
 
 
-@mcp.tool(structured_output=True)
+@mcp.tool(structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
 def download(files: list[DownloadItem]) -> dict[str, Any]:
     """Read original byte ranges with pinned versions and integrity metadata."""
     return application().transfers.download(files)
@@ -1188,7 +1196,9 @@ def search(
 
 
 
-@mcp.tool(name="search", structured_output=True)
+@mcp.tool(name="search", structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
 def submit_search(
     query: str,
     mode: Annotated[
@@ -1239,7 +1249,9 @@ def submit_search(
     return search(query=query, mode=mode, limit=limit, folder=folder, group=group, evaluate=evaluate, detail=detail, continuation=continuation)
 
 
-@mcp.tool(structured_output=True)
+@mcp.tool(structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
 def ask(
     query: str,
     limit: Annotated[int, Field(ge=1, le=MAX_ASK_LIMIT, description="Files to retrieve; every passage of each is scored.")] = ASK_LIMIT,
@@ -1294,7 +1306,9 @@ def read_skill(
         raise ToolError(str(exc)) from exc
 
 
-@mcp.tool(structured_output=True)
+@mcp.tool(structured_output=True, annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False,
+))
 def get_job(job_id: str, detail: Literal["compact", "full"] = "compact", cursor: str | None = None) -> dict[str, Any]:
     """Read one durable job. Poll with backoff. Search results use bounded compact
     pages; pass next_cursor to this same job, or detail=full for diagnostics."""

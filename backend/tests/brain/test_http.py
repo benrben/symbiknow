@@ -235,3 +235,24 @@ def test_wait_seconds_returns_the_finished_job_inline(served):
 def base64_of(data):
     import base64
     return base64.b64encode(data).decode()
+
+
+READ_ONLY_TOOLS = {"search", "ask", "get_job", "download", "download_folder", "list_jobs", "focus", "notes", "imagine",
+                   "changed_since", "list_documents", "read_text", "get_taxonomy", "get_organization_history",
+                   "list_skills", "read_skill"}
+WRITE_TOOLS = {"upload", "upload_folder", "edit_text", "describe", "conclude", "check_note", "remove_file"}
+
+
+def test_read_only_tools_are_exactly_the_pure_reads(served):
+    async def run():
+        async with session(served.url, ADMIN_TOKEN) as client:
+            return (await client.list_tools()).tools
+
+    tools = {tool.name: tool for tool in asyncio.run(run())}
+    assert set(tools) == READ_ONLY_TOOLS | WRITE_TOOLS
+    # Factory Anything gives a read-only agent only readOnlyHint=true tools; no annotation counts as a write.
+    assert {n for n, t in tools.items() if t.annotations and t.annotations.read_only_hint is True} == READ_ONLY_TOOLS
+    for name in WRITE_TOOLS:
+        assert tools[name].annotations is not None and tools[name].annotations.read_only_hint is False, name
+    assert tools["remove_file"].annotations.destructive_hint is True
+    assert all(tools[n].annotations.destructive_hint is False for n in WRITE_TOOLS - {"remove_file"})

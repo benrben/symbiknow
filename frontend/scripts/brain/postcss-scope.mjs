@@ -71,7 +71,7 @@ export default function scope({ root = ".brain-root", prefix = "brain-", dropCla
             if (inKeyframes(rule)) return;
             const parts = rule.selectors.filter((sel) => !dropped(sel));
             if (!parts.length) { rule.remove(); return; }
-            rule.selectors = parts.map(transformSelector);
+            rule.selectors = [...new Set(parts.flatMap((sel) => transformSelector(sel).split(/,\s*(?![^(]*\))/)))];
           });
           // Empty at-rules left behind by dropped rules.
           css.walkAtRules((at) => { if (/^(media|supports|container)$/.test(at.name) && at.nodes && !at.nodes.length) at.remove(); });

@@ -22,4 +22,5 @@ cpSync(path.join(root, "brain-package/package.json"), path.join(out, "package.js
 if (existsSync(path.join(root, "brain-package/README.md"))) cpSync(path.join(root, "brain-package/README.md"), path.join(out, "README.md"));
 writeFileSync(path.join(out, ".npmignore"), "");
 run("node", ["scripts/check-brain-bundle.mjs"]);
+run("node", ["scripts/brain/audit-css.mjs", "--strict"]);
 console.log("brain-ui is ready in", out);

@@ -834,6 +834,7 @@ export default function BrainShell(props: ShellProps) {
   return (
     <div
       data-density={density}
+      data-browsing={browsing ? "" : undefined}
       className={
         "app connected-app " +
         (showSearch ? "searching " : "") +
@@ -920,6 +921,7 @@ export default function BrainShell(props: ShellProps) {
         }}
       />
       <div className="workspace">
+        <SectionNav view={view} onChange={onView} />
         <SearchBar
           inputRef={input}
           query={query}
@@ -967,7 +969,6 @@ export default function BrainShell(props: ShellProps) {
             </Menu.Root>
           }
         />
-        <SectionNav view={view} onChange={onView} />
         {browsing && <TransferPanel {...transfers} />}
         <div
           className={

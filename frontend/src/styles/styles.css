@@ -766,7 +766,7 @@ main {
 .card-prose pre {
   padding: var(--space-xs);
   background: var(--surface-subtle);
-  font: 11px/1.5 monospace;
+  font: 11px/1.5 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -936,7 +936,7 @@ main {
 }
 .canvas-document.selected {
   border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow: var(--shadow-ring);
 }
 .canvas-document.context-card {
   border-style: dashed;
@@ -1214,7 +1214,7 @@ main {
 .prose pre {
   padding: var(--space-sm);
   background: var(--surface-subtle);
-  font: 13px/20px monospace;
+  font: 13px/20px var(--font-mono);
   overflow: auto;
   max-width: 100%;
   white-space: pre;

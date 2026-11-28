@@ -13,6 +13,7 @@ import {
 } from "../../../shared/api/client";
 import ContentCard from "./ContentCard";
 import { AnswerMark } from "../../search/components/AnswerMark";
+import { WrittenBy } from "../../brain/WrittenBy";
 import "./file-list.css";
 import { useT, kindWord } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
@@ -161,6 +162,7 @@ export default function FileList(p: {
         </small>
         {organizationStatus(d) && <small className="file-organization-status" data-state="waiting">{organizationStatus(d)}</small>}
         {p.search && p.evaluate && <AnswerMark doc={d} onEvidence={() => p.onEvidence(d)} />}
+        {p.search && <WrittenBy record={d} />}
       </span>
   );
   const date = (d: Doc) => (

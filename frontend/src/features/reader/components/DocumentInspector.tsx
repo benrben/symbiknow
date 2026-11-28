@@ -57,6 +57,8 @@ import { readPreview } from "../preview";
 import { useT, kindWord } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
 import { useCssValues } from "../../../shared/root";
+import { WrittenBy } from "../../brain/WrittenBy";
+import ImagineCheck from "../../brain/ImagineCheck";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -841,6 +843,16 @@ export default function DocumentInspector(p: {
                 }}
               />
             )}
+            {!historical && detail && ["Text", "Markdown", "HTML", "CSV", "Word"].includes(kind(doc)) && (
+              <ImagineCheck
+                selection={() => window.getSelection()?.toString() ?? ""}
+                onOpen={(ref) => {
+                  const query = new URLSearchParams({ id: ref.document_id, section: "summary" });
+                  if (ref.version) query.set("version", ref.version);
+                  void api<{ document: Doc }>("document?" + query).then((found) => p.onSelect(found.document), () => undefined);
+                }}
+              />
+            )}
             {matched && (
               <section className="search-context" aria-label={t("documentInspector.searchContext")}>
                 {p.evaluate && <AnswerMark doc={matched} />}
@@ -1018,6 +1030,7 @@ export default function DocumentInspector(p: {
                       <small>
                         {v.filename} · {v.size?.toLocaleString()} {t("documentInspector.bytes")}</small>
                     </button>
+                    <WrittenBy record={v} />
                     {v.fact_changes && (
                       <FactChanges
                         documentId={p.doc.document_id}

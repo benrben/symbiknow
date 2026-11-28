@@ -2,7 +2,7 @@
 .written-by { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); color: var(--text-secondary); font-size: var(--text-sm); }
 .written-by-part { display: inline-flex; align-items: center; gap: var(--space-2xs); padding: 0 var(--space-xs); border: 1px solid var(--border); border-radius: var(--radius-pill); line-height: var(--line-height); }
 
-.brain-nav { display: flex; flex-wrap: wrap; gap: var(--space-2xs); padding: var(--space-xs) var(--space-md) 0; border-bottom: 1px solid var(--border); }
+.brain-nav { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-2xs); padding: var(--space-2xs) var(--space-md) 0; border-bottom: 1px solid var(--border); }
 .brain-nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: var(--space-xs) var(--space-sm); color: var(--text-secondary); }
 .brain-nav button:hover { background: var(--surface-subtle); color: var(--text); }
 .brain-nav button[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
@@ -15,7 +15,8 @@
 .brain-panel-heading p { margin: var(--space-2xs) 0 0; }
 .brain-form { display: flex; flex-direction: column; gap: var(--space-2xs); }
 .brain-form label { font-size: var(--text-sm); color: var(--text-secondary); }
-.brain-form textarea, .brain-form input, .brain-form select { font: inherit; resize: vertical; }
+.brain-form textarea, .brain-form input, .brain-form select { font: inherit; resize: vertical; padding: var(--space-xs) var(--space-sm); color: var(--text); background: var(--surface); border: 1px solid var(--border-field); border-radius: var(--radius-control); }
+.app:not([data-browsing]) .tool-explanation { display: none; }
 .brain-form-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-xs); }
 .brain-form-row textarea { flex: 1 1 320px; }
 .brain-segments { display: inline-flex; flex-wrap: wrap; gap: var(--space-2xs); }
@@ -49,5 +50,5 @@
 .brain-table th, .brain-table td { padding: var(--space-xs) var(--space-sm); text-align: start; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .brain-table thead th { color: var(--text-secondary); font-weight: 400; font-size: var(--text-sm); border-bottom-color: var(--border-strong); }
 .brain-table tbody th { font-weight: 500; }
-.brain-table-actions { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+.brain-table-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2xs); }
 @media (max-width: 760px) { .brain-nav { padding-inline: var(--space-sm); } .brain-table-actions { justify-content: flex-start; } }

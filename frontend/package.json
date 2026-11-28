@@ -10,7 +10,10 @@
     "test:performance": "playwright test --config playwright.performance.config.ts",
     "test:quality": "playwright test --config playwright.quality.config.ts",
     "test:mobile": "playwright test --config playwright.mobile.config.ts",
-    "test:unit": "node --test tests/unit/*.test.mjs"
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "brain:build": "node scripts/brain/build.mjs",
+    "brain:demo": "vite -c brain-demo/vite.config.ts",
+    "brain:pack": "node scripts/brain/build.mjs && npm pack ./brain-dist"
   },
   "dependencies": {
     "@fontsource-variable/epilogue": "^5.3.0",

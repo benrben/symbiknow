@@ -44,10 +44,12 @@ export default function OrganizationPanel(p: {
                   <button type="button" className="link-button" onClick={() => p.onShow(path)} title={path}>{path.split(" / ").at(-1)}</button>
                 </th>
                 <td>{counts[path]}</td>
-                <td className="brain-table-actions">
+                <td>
+                  <div className="brain-table-actions">
                   <button type="button" onClick={() => p.onEdit("rename-folder", path)} aria-label={t("organization.renameFolder", { name: path })}><Pencil size={14} aria-hidden="true" /> {t("organization.rename")}</button>
                   <button type="button" onClick={() => p.onEdit("move-folder", path)} aria-label={t("organization.moveFolder", { name: path })}><FolderInput size={14} aria-hidden="true" /> {t("organization.move")}</button>
                   <button type="button" className="menu-danger" onClick={() => p.onDelete(path, counts[path])} aria-label={t("organization.removeFolder", { name: path })}><Trash2 size={14} aria-hidden="true" /> {t("organization.remove")}</button>
+                  </div>
                 </td>
               </tr>
             );
@@ -55,7 +57,7 @@ export default function OrganizationPanel(p: {
           <tr>
             <th scope="row"><button type="button" className="link-button" onClick={() => p.onShow("")}>{t("organization.unfiled")}</button></th>
             <td>{unfiled}</td>
-            <td className="brain-table-actions"><span className="secondary">{t("organization.unfiledHint")}</span></td>
+            <td><span className="secondary">{t("organization.unfiledHint")}</span></td>
           </tr>
         </tbody>
       </table>

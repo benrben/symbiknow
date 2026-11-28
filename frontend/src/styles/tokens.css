@@ -43,6 +43,9 @@
   --mark-claude-soft: #cc8e6b1f;
   --mark-codex: #79ae9f;
   --mark-codex-soft: #79ae9f1f;
+  --preview-surface: #202124;
+  --preview-ink: #eceef2;
+  --preview-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   --radius-sm: 6px;
   --radius-control: 10px;
   --radius-card: 12px;
@@ -74,6 +77,11 @@
   --tracking-display: -0.03em;
   --shadow-tint: #02020257;
   --shadow-float: 0 12px 28px var(--shadow-tint);
+  --shadow-rest: 0 1px 2px var(--shadow-tint);
+  --shadow-drop: 0 6px 12px var(--shadow-tint);
+  --shadow-lift: 0 8px 16px var(--shadow-tint);
+  --shadow-ring: inset 0 0 0 1px var(--accent);
+  --shadow-edge: inset 3px 0 0 var(--accent);
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -107,6 +115,8 @@
   --dot: #c4c4c1;
   --mark-claude: #9a5328;
   --mark-codex: #246556;
+  --preview-surface: #ffffff;
+  --preview-ink: #252932;
   --shadow-tint: #16161629;
   --shadow-float: 0 12px 28px var(--shadow-tint);
 }

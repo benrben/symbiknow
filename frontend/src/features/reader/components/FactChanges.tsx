@@ -5,19 +5,20 @@ import {
   type FactChangeCounts,
   type FactChanges as Changes,
 } from "../../../shared/api/client";
+import { useT, defaultT, type T } from "../../../shared/words";
 
 const SHOWN = 40;
 
-export function factChangeSummary(counts: FactChangeCounts) {
+export function factChangeSummary(counts: FactChangeCounts, t: T = defaultT) {
   const parts = [];
-  if (counts.changed)
-    parts.push(`${counts.changed} fact${counts.changed === 1 ? "" : "s"} changed`);
-  if (counts.added) parts.push(`${counts.added} added`);
-  if (counts.removed) parts.push(`${counts.removed} removed`);
-  return parts.join(" · ") || "No facts changed";
+  if (counts.changed) parts.push(t("factChanges.factsChanged", { count: counts.changed }));
+  if (counts.added) parts.push(t("factChanges.addedCount", { count: counts.added }));
+  if (counts.removed) parts.push(t("factChanges.removedCount", { count: counts.removed }));
+  return parts.join(" · ") || t("factChanges.noFactsChanged");
 }
 
 function Row({ item }: { item: FactChange }) {
+  const t = useT();
   if (item.kind === "changed")
     return (
       <li data-kind="changed">
@@ -28,7 +29,7 @@ function Row({ item }: { item: FactChange }) {
     );
   return (
     <li data-kind={item.kind}>
-      <span className="fact-change-kind">{item.kind === "added" ? "Added" : "Removed"}</span>{" "}
+      <span className="fact-change-kind">{item.kind === "added" ? t("factChanges.added") : t("factChanges.removed")}</span>{" "}
       {item.kind === "added" ? item.new : item.old}
     </li>
   );
@@ -40,6 +41,7 @@ export default function FactChanges(p: {
   version: string;
   counts: FactChangeCounts;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
   const [data, setData] = useState<Changes>();
@@ -62,7 +64,7 @@ export default function FactChanges(p: {
       live = false;
     };
   }, [open, data, p.documentId, p.version]);
-  const summary = factChangeSummary(p.counts);
+  const summary = factChangeSummary(p.counts, t);
   const listed = p.counts.changed + p.counts.added + p.counts.removed;
   if (!listed) return <p className="fact-changes secondary">{summary}</p>;
   const items = (data?.items || []).filter((i) =>
@@ -80,17 +82,17 @@ export default function FactChanges(p: {
         {summary}
       </button>
       {open && (
-        <div className="fact-changes-list" role="region" aria-label={`What changed in ${p.version}`}>
+        <div className="fact-changes-list" role="region" aria-label={t("factChanges.whatChangedIn", { version: p.version })}>
           {error ? (
-            <p role="alert">Could not load the changes: {error}</p>
+            <p role="alert">{t("factChanges.couldNotLoadTheChanges")}{" "}{error}</p>
           ) : !data ? (
-            <p className="secondary">Loading…</p>
+            <p className="secondary">{t("factChanges.loading")}</p>
           ) : (
             <>
               <p className="secondary">
-                Since {data.previous || "the previous version"}
+                {t("factChanges.since")}{" "}{data.previous || t("factChanges.thePreviousVersion")}
                 {reworded
-                  ? ` · ${reworded} reworded line${reworded === 1 ? "" : "s"} kept the same fact`
+                  ? " · " + t("factChanges.rewordedKeptTheSameFact", { count: reworded })
                   : ""}
               </p>
               <ul>
@@ -100,7 +102,7 @@ export default function FactChanges(p: {
               </ul>
               {!all && items.length > SHOWN && (
                 <button type="button" onClick={() => setAll(true)}>
-                  Show all {items.length}
+                  {t("factChanges.showAll")}{" "}{items.length}
                 </button>
               )}
             </>

@@ -65,7 +65,7 @@
 .focus-copy > p { font-size: var(--text-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
 .focus-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-lg); }
 .focus-actions button { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-control); }
-.focus-document .content-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-control); height: 150px; max-height: 150px; min-height: 0; overflow: hidden; padding: var(--space-sm); margin: 0; align-self: center; transform: rotate(1deg); box-shadow: 0 8px 16px var(--shadow-tint); }
+.focus-document .content-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-control); height: 150px; max-height: 150px; min-height: 0; overflow: hidden; padding: var(--space-sm); margin: 0; align-self: center; transform: rotate(1deg); box-shadow: var(--shadow-lift); }
 .focus-document .card-prose { font-size: var(--text-sm); line-height: 1.6; }
 .focus-document .card-prose h1, .focus-document .card-prose h2 { font-size: var(--text-ui); }
 .working-files { min-width: 0; }
@@ -235,7 +235,7 @@
 .menu a[role="menuitem"] { color: inherit; text-decoration: none; }
 /* Ask/grep helper floats over the page so switching modes never shifts the layout. */
 .connected-app .topbar + .tool-explanation, .tool-explanation { position: relative; height: 0; padding: 0; border: 0; background: none; overflow: visible; z-index: 25; }
-.tool-explanation > span { position: absolute; top: 0; left: 0; right: 0; display: block; padding: var(--space-xs) var(--space-lg); background: var(--surface-subtle); border-bottom: 1px solid var(--border); box-shadow: 0 6px 12px var(--shadow-tint); }
+.tool-explanation > span { position: absolute; top: 0; left: 0; right: 0; display: block; padding: var(--space-xs) var(--space-lg); background: var(--surface-subtle); border-bottom: 1px solid var(--border); box-shadow: var(--shadow-drop); }
 @media (max-width: 760px) { .tool-explanation > span { padding: var(--space-xs) var(--space-md); } }
 /* Ask's fixed method reads as a label, not a dropdown. */
 .ask-method { display: inline-flex; align-items: center; padding: var(--space-2xs) var(--space-sm); border: 1px dashed var(--border); border-radius: var(--radius-pill); cursor: default; white-space: nowrap; max-width: none; }
@@ -248,8 +248,8 @@
 .connected-workspace { gap: var(--space-md); }
 /* Selected rows stand out: stronger fill and a left accent bar. */
 .connected-app .file-list tbody tr.selected { background: color-mix(in srgb, var(--accent) 20%, var(--surface)); }
-.connected-app .file-list tbody tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-.connected-app .grid-file.selected { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); box-shadow: inset 0 0 0 1px var(--accent), inset 3px 0 0 var(--accent); }
+.connected-app .file-list tbody tr.selected td:first-child { box-shadow: var(--shadow-edge); }
+.connected-app .grid-file.selected { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); box-shadow: var(--shadow-ring), var(--shadow-edge); }
 /* Secondary text is easier to read. */
 .file-description > .file-readiness, .file-description > .file-organization-status, .grid-file .file-description > .file-readiness, .grid-file .file-description > .file-organization-status { font-size: var(--text-sm); line-height: 15px; color: color-mix(in srgb, var(--text) 78%, var(--surface)); }
 .section-caption > span { font-size: var(--text-sm); color: color-mix(in srgb, var(--text) 78%, var(--surface)); }

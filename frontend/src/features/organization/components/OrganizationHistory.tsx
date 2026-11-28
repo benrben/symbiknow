@@ -6,12 +6,13 @@ import {
   type Job,
   type OrganizationHistoryPage as HistoryPage,
 } from "../../../shared/api/client";
+import { useT, tNow } from "../../../shared/words";
 
 function changedValue(value: unknown): string {
-  if (typeof value === "string") return value || "Unfiled";
+  if (typeof value === "string") return value || tNow("organizationHistory.unfiled");
   if (Array.isArray(value))
     return (
-      value.filter((item) => typeof item === "string").join(", ") || "No topics"
+      value.filter((item) => typeof item === "string").join(", ") || tNow("organizationHistory.noTopics")
     );
   if (!value || typeof value !== "object") return "";
   const row = value as Record<string, unknown>;
@@ -24,6 +25,7 @@ export default function OrganizationHistory({
 }: {
   documentId: string;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false),
     [cursor, setCursor] = useState<string>();
   const [page, setPage] = useState<HistoryPage>(),
@@ -63,21 +65,18 @@ export default function OrganizationHistory({
       className="organization-history"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>Organization and connection history</summary>
+      <summary>{t("organizationHistory.organizationAndConnectionHistory")}</summary>
       {open && (
         <>
           <p className="secondary">
-            Recorded changes to this file across versions. Older decisions may
-            have no saved date or reviewer.
-          </p>
+            {t("organizationHistory.recordedChangesToThisFile")}</p>
           <button
             onClick={() => {
               setCursor(undefined);
               setRetry((n) => n + 1);
             }}
           >
-            Refresh organization history
-          </button>
+            {t("organizationHistory.refreshOrganizationHistory")}</button>
           {error ? (
             <p role="alert">
               {error}{" "}
@@ -87,37 +86,36 @@ export default function OrganizationHistory({
                   setRetry((n) => n + 1);
                 }}
               >
-                Reload history
-              </button>
+                {t("organizationHistory.reloadHistory")}</button>
             </p>
           ) : !page ? (
-            <p role="status">Loading history…</p>
+            <p role="status">{t("organizationHistory.loadingHistory")}</p>
           ) : (
             <>
-              {!page.entries.length && <p>No saved changes were returned.</p>}
+              {!page.entries.length && <p>{t("organizationHistory.noSavedChangesWereReturned")}</p>}
               <ol>
                 {page.entries.map((entry) => (
                   <li key={entry.id}>
                     <strong>{entry.action}</strong> ·{" "}
-                    {entry.version || "Version not recorded"}
-                    <p>{entry.reason || "Reason not recorded"}</p>
+                    {entry.version || t("organizationHistory.versionNotRecorded")}
+                    <p>{entry.reason || t("organizationHistory.reasonNotRecorded")}</p>
                     {changedValue(entry.value) && (
-                      <p>Recorded value: {changedValue(entry.value)}</p>
+                      <p>{t("organizationHistory.recordedValue")}{" "}{changedValue(entry.value)}</p>
                     )}
                     {entry.effective_owner !== undefined && (
                       <p>
-                        Project: {entry.effective_owner?.name || "Unassigned"}
+                        {t("organizationHistory.project")}{" "}{entry.effective_owner?.name || t("organizationHistory.unassigned")}
                       </p>
                     )}
                     {entry.target_document_id && (
                       <p>
-                        Connected file: {entry.target_document_id} ·{" "}
-                        {entry.target_version || "Version not recorded"}
+                        {t("organizationHistory.connectedFile")}{" "}{entry.target_document_id} ·{" "}
+                        {entry.target_version || t("organizationHistory.versionNotRecorded")}
                       </p>
                     )}
                     <small>
-                      {entry.actor || "Reviewer not recorded"} ·{" "}
-                      {entry.timestamp || "Date not recorded"}
+                      {entry.actor || t("organizationHistory.reviewerNotRecorded")} ·{" "}
+                      {entry.timestamp || t("organizationHistory.dateNotRecorded")}
                     </small>
                   </li>
                 ))}
@@ -129,15 +127,13 @@ export default function OrganizationHistory({
               ))}
               {cursor && (
                 <button onClick={() => setCursor(undefined)}>
-                  First history page
-                </button>
+                  {t("organizationHistory.firstHistoryPage")}</button>
               )}
               {page.has_more && (
                 <button
                   onClick={() => setCursor(page.next_cursor || undefined)}
                 >
-                  Next history page
-                </button>
+                  {t("organizationHistory.nextHistoryPage")}</button>
               )}
             </>
           )}

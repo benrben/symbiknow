@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { searchEvidence, passagePreview } from "../../search/evidence";
 import Markdown from "../../reader/components/Markdown";
 import { browseExcerpt } from "../presentation";
-import { api, kind, useDataRevision, type Doc, type CardPreview } from "../../../shared/api/client";
+import { api, kind, thumbnailUrl, useDataRevision, type Doc, type CardPreview } from "../../../shared/api/client";
 import { Image as ImageIcon } from "lucide-react";
 import { DocumentIcon as FileText } from "../../../shared/components/KnowledgeIcons";
+import { useT, kindWord } from "../../../shared/words";
 export default function ContentCard({
   doc,
   search = false,
@@ -18,6 +19,7 @@ export default function ContentCard({
   query?: string;
   compactPreview?: boolean;
 }) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [table, setTable] = useState<string[][]>();
   const [visible, setVisible] = useState(false),
@@ -64,7 +66,7 @@ export default function ContentCard({
       setText(
         row ? passagePreview(row.evidence, 360, query, compactPreview) : "",
       );
-      setHeading(row?.role || "Retrieved passage");
+      setHeading(row?.role || t("contentCard.retrievedPassage"));
       setPending(false);
       return;
     }
@@ -103,13 +105,13 @@ export default function ContentCard({
     <div
       ref={ref}
       className={`content-card nodrag nowheel preview-${k.toLowerCase()}`}
-      aria-label={`${k} preview`}
+      aria-label={t("contentCard.kindPreview", { kind: kindWord(t, k) })}
     >
       {visible && !pending && !failed && (k === "Image" || k === "PDF") ? (
         <img
           loading="lazy"
           alt={doc.filename}
-          src={`/api/thumbnail?id=${encodeURIComponent(doc.document_id)}&version=${encodeURIComponent(doc.version)}`}
+          src={thumbnailUrl(doc)}
           onError={() => setFailed(true)}
         />
       ) : table?.length ? (
@@ -152,15 +154,15 @@ export default function ContentCard({
           {k === "Image" ? <ImageIcon size={18} /> : <FileText size={18} />}
           <span>
             {pending
-              ? "Loading preview…"
+              ? t("contentCard.loadingPreview")
               : failed
-                ? "Preview unavailable · Open or download"
-                : `${k} · Open or download`}
+                ? t("contentCard.previewUnavailableOpenOrDownload")
+                : t("contentCard.kindOpenOrDownload", { kind: kindWord(t, k) })}
           </span>
         </div>
       )}
       {visible && !pending && !failed && k === "PDF" && (
-        <span className="preview-page-label">Page 1</span>
+        <span className="preview-page-label">{t("contentCard.page1")}</span>
       )}
     </div>
   );

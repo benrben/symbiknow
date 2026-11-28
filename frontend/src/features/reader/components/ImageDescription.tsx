@@ -5,6 +5,7 @@ import {
   MAX_DESCRIPTION,
   type Doc,
 } from "../../../shared/api/client";
+import { useT } from "../../../shared/words";
 
 /** An image is searchable only through its description (search reads text only). Saving one makes a new version
  * with the same bytes, so the history shows every description the image had. */
@@ -13,6 +14,7 @@ export default function ImageDescription(p: {
   current: boolean;
   onSaved: (version: string) => void;
 }) {
+  const t = useT();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(p.doc.description || "");
   const [busy, setBusy] = useState(false);
@@ -42,15 +44,15 @@ export default function ImageDescription(p: {
   }
 
   return (
-    <section className="image-description" aria-label="Image description">
-      <h3>Description</h3>
+    <section className="image-description" aria-label={t("imageDescription.imageDescription")}>
+      <h3>{t("imageDescription.description")}</h3>
       {p.doc.description ? (
         !editing && <p>{p.doc.description}</p>
       ) : (
         <p className="secondary">
           {p.current
-            ? "This image is stored but not searchable yet. Search reads text only, so describe what it shows and what it is for."
-            : "This version has no description."}
+            ? t("imageDescription.thisImageIsStoredBut")
+            : t("imageDescription.thisVersionHasNoDescription")}
         </p>
       )}
       {open ? (
@@ -60,7 +62,7 @@ export default function ImageDescription(p: {
             void save();
           }}
         >
-          <label htmlFor={id}>What does this image show, and what is it for?</label>
+          <label htmlFor={id}>{t("imageDescription.whatDoesThisImageShow")}</label>
           <textarea
             id={id}
             rows={3}
@@ -68,23 +70,21 @@ export default function ImageDescription(p: {
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
-          {error && <p role="alert">Could not save the description: {error}</p>}
+          {error && <p role="alert">{t("imageDescription.couldNotSaveTheDescription")}{" "}{error}</p>}
           <div className="image-description-actions">
             <button type="submit" disabled={busy || !text.trim()}>
-              {busy ? "Saving…" : "Save as new version"}
+              {busy ? t("imageDescription.saving") : t("imageDescription.saveAsNewVersion")}
             </button>
             {editing && (
               <button type="button" onClick={() => setEditing(false)}>
-                Cancel
-              </button>
+                {t("imageDescription.cancel")}</button>
             )}
           </div>
         </form>
       ) : (
         p.current && (
           <button type="button" onClick={() => setEditing(true)}>
-            Change description
-          </button>
+            {t("imageDescription.changeDescription")}</button>
         )
       )}
     </section>

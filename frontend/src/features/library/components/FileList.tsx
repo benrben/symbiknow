@@ -13,7 +13,10 @@ import {
 } from "../../../shared/api/client";
 import ContentCard from "./ContentCard";
 import { AnswerMark } from "../../search/components/AnswerMark";
+import { WrittenBy } from "../../brain/WrittenBy";
 import "./file-list.css";
+import { useT, kindWord } from "../../../shared/words";
+import { usePortalContainer } from "../../../shared/root";
 export type SelectionEvent = Pick<
   MouseEvent,
   "metaKey" | "ctrlKey" | "shiftKey"
@@ -38,6 +41,8 @@ export default function FileList(p: {
   onVersions: (d: Doc) => void;
   onDelete: (d: Doc) => void;
 }) {
+  const t = useT();
+  const portalContainer = usePortalContainer();
   const [context, setContext] = useState("");
   const hoverRead = useRef<{ timer: ReturnType<typeof setTimeout>; controller: AbortController } | undefined>(undefined);
   const cancelHover = () => {
@@ -55,30 +60,27 @@ export default function FileList(p: {
       <Menu.Trigger asChild>
         <button
           className="icon row-menu"
-          aria-label={"File actions for " + d.filename}
-          title="File actions"
+          aria-label={t("fileList.fileActionsFor", { name: d.filename })}
+          title={t("fileList.fileActions")}
         >
           <MoreHorizontal size={16} />
         </button>
       </Menu.Trigger>
-      <Menu.Portal>
+      <Menu.Portal container={portalContainer}>
         <Menu.Content className="menu" align="end">
           <Menu.Item onSelect={() => p.onOpen(d)}>
-            <ExternalLink size={14} aria-hidden="true" /> Open
-          </Menu.Item>
+            <ExternalLink size={14} aria-hidden="true" /> {t("fileList.open")}</Menu.Item>
           <Menu.Item asChild>
-            <a href={fileUrl(d, true)} onClick={e => { e.preventDefault(); void downloadOriginal(d); }}><Download size={14} aria-hidden="true" /> Download</a>
+            <a href={fileUrl(d, true)} onClick={e => { e.preventDefault(); void downloadOriginal(d); }}><Download size={14} aria-hidden="true" /> {t("fileList.download")}</a>
           </Menu.Item>
           <Menu.Separator className="menu-separator" />
-          <Menu.Item onSelect={() => p.onUpdate(d)}><FilePlus2 size={14} aria-hidden="true" /> Update version…</Menu.Item>
+          <Menu.Item onSelect={() => p.onUpdate(d)}><FilePlus2 size={14} aria-hidden="true" /> {t("fileList.updateVersion")}</Menu.Item>
           <Menu.Item onSelect={() => p.onMove([d])}>
-            <FolderInput size={14} aria-hidden="true" /> Move to…
-          </Menu.Item>
-          <Menu.Item onSelect={() => p.onVersions(d)}><History size={14} aria-hidden="true" /> View versions</Menu.Item>
+            <FolderInput size={14} aria-hidden="true" /> {t("fileList.moveTo")}</Menu.Item>
+          <Menu.Item onSelect={() => p.onVersions(d)}><History size={14} aria-hidden="true" /> {t("fileList.viewVersions")}</Menu.Item>
           <Menu.Separator className="menu-separator" />
           <Menu.Item className="menu-danger" onSelect={() => p.onDelete(d)}>
-            <Trash2 size={14} aria-hidden="true" /> Delete document…
-          </Menu.Item>
+            <Trash2 size={14} aria-hidden="true" /> {t("fileList.deleteDocument")}</Menu.Item>
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>
@@ -86,26 +88,26 @@ export default function FileList(p: {
   const table = p.layout === "list";
   const folderLabel = (d: Doc) => {
     const path = d.folder || "";
-    if (!path) return "Unfiled";
+    if (!path) return t("fileList.unfiled");
     if (p.scope && path.startsWith(p.scope + " / "))
       return path.slice(p.scope.length + 3).split(" / ")[0];
-    if (path === p.scope) return "This folder";
+    if (path === p.scope) return t("fileList.thisFolder");
     return path;
   };
   const searchStatus = (d: Doc) => {
     switch (d.status?.trim().toLowerCase()) {
-      case "indexed": return "Search ready";
+      case "indexed": return t("fileList.searchReady");
       case "pending":
-      case "queued": return "Search queued";
+      case "queued": return t("fileList.searchQueued");
       case "indexing":
-      case "processing": return "Indexing";
-      case "unsupported": return "Search unsupported";
-      case "failed": return "Indexing failed";
-      case "empty": return "No extracted text";
-      case "disabled": return "Search disabled";
+      case "processing": return t("fileList.indexing");
+      case "unsupported": return t("fileList.searchUnsupported");
+      case "failed": return t("fileList.indexingFailed");
+      case "empty": return t("fileList.noExtractedText");
+      case "disabled": return t("fileList.searchDisabled");
       case undefined:
-      case "": return "Search status not reported";
-      default: return "Search status unknown";
+      case "": return t("fileList.searchStatusNotReported");
+      default: return t("fileList.searchStatusUnknown");
     }
   };
   const organizationStatus = (d: Doc) => {
@@ -113,16 +115,17 @@ export default function FileList(p: {
       case undefined:
       case "":
       case "evaluated": return "";
-      case "not_evaluated": return "Not placed in a folder yet";
-      default: return `Organization ${d.organization_status.replaceAll("_", " ")}`;
+      // "not_evaluated" only says nothing sorted it automatically; a file someone put in a folder is placed.
+      case "not_evaluated": return d.folder ? "" : t("fileList.notPlacedInAFolderYet");
+      default: return t("fileList.organizationStatus", { status: d.organization_status.replaceAll("_", " ") });
     }
   };
-  const answers = (d: Doc) => p.search && p.evaluate && d.answer_check?.status === "answers" ? "Answers the question" : "";
+  const answers = (d: Doc) => p.search && p.evaluate && d.answer_check?.status === "answers" ? t("fileList.answersTheQuestion") : "";
   const fileButton = (d: Doc) => (
     <button
       className="file-select"
-      aria-label={"Select " + d.filename}
-      aria-description={["Original saved", searchStatus(d), organizationStatus(d), answers(d)].filter(Boolean).join(" · ")}
+      aria-label={t("fileList.selectFile", { name: d.filename })}
+      aria-description={[t("fileList.originalSaved"), searchStatus(d), organizationStatus(d), answers(d)].filter(Boolean).join(" · ")}
       title={d.filename}
       aria-pressed={p.selectedIds.includes(d.document_id)}
       onClick={(e) => p.onSelect(d, e)}
@@ -153,13 +156,14 @@ export default function FileList(p: {
   );
   const fileStatus = (d: Doc) => (
       <span className="file-description file-readiness-meta">
-        <small className="file-readiness" data-state={searchStatus(d) === "Search ready" ? "ready" : "attention"} title={`Original saved · ${searchStatus(d)}`}>
-          <span>Original saved</span>
+        <small className="file-readiness" data-state={d.status?.trim().toLowerCase() === "indexed" ? "ready" : "attention"} title={`${t("fileList.originalSaved")} · ${searchStatus(d)}`}>
+          <span>{t("fileList.originalSaved")}</span>
           <span aria-hidden="true">·</span>
           <span>{searchStatus(d)}</span>
         </small>
         {organizationStatus(d) && <small className="file-organization-status" data-state="waiting">{organizationStatus(d)}</small>}
         {p.search && p.evaluate && <AnswerMark doc={d} onEvidence={() => p.onEvidence(d)} />}
+        {p.search && <WrittenBy record={d} />}
       </span>
   );
   const date = (d: Doc) => (
@@ -167,8 +171,8 @@ export default function FileList(p: {
       dateTime={d.created_at || undefined}
       title={
         d.created_at
-          ? "Latest saved version: " + new Date(d.created_at).toLocaleString()
-          : "Timestamp unavailable"
+          ? t("fileList.latestSavedVersion", { time: new Date(d.created_at).toLocaleString() })
+          : t("fileList.timestampUnavailable")
       }
     >
       {d.created_at
@@ -209,7 +213,7 @@ export default function FileList(p: {
           "file-list file-table " +
           (p.search ? "results-list search-table" : "")
         }
-        aria-label={p.search ? "Search results" : "Files"}
+        aria-label={p.search ? t("fileList.searchResults") : t("fileList.files")}
       >
         <colgroup>
           <col className="name-column" />
@@ -222,11 +226,11 @@ export default function FileList(p: {
         <thead>
           <tr className="file-columns">
             {[
-              ["filename", "Name"],
-              ["folder", "Folder"],
-              ["type", "Type"],
-              ["version", "Version"],
-              ["date", "Modified"],
+              ["filename", t("fileList.name")],
+              ["folder", t("fileList.folder")],
+              ["type", t("fileList.type")],
+              ["version", t("fileList.version")],
+              ["date", t("fileList.modified")],
             ].map(([field, name]) => {
               const sortable = ["filename", "type", "date"].includes(field);
               return (
@@ -247,7 +251,7 @@ export default function FileList(p: {
                   {sortable ? (
                     <button
                       onClick={() => p.onSort(field)}
-                      aria-label={"Sort by " + name}
+                      aria-label={t("fileList.sortBy", { name })}
                     >
                       {name}
                       {p.sort === field &&
@@ -264,7 +268,7 @@ export default function FileList(p: {
               );
             })}
             <th scope="col">
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{t("fileList.actions")}</span>
             </th>
           </tr>
         </thead>
@@ -288,12 +292,12 @@ export default function FileList(p: {
                 </span>
               </td>
               <td className="type-cell">
-                {kind(d) === "Markdown" ? "MD" : kind(d)}
+                {kind(d) === "Markdown" ? t("fileList.md") : kindWord(t, kind(d))}
               </td>
               <td className="version-cell">{d.version}</td>
               <td className="date-cell">{date(d)}</td>
               <td className="actions-cell">
-                <button className="row-open" aria-label={"Open " + d.filename} title="Open" onClick={(e) => p.onOpen(d, e.currentTarget)}>Open</button>
+                <button className="row-open" aria-label={t("fileList.openFile", { name: d.filename })} title={t("fileList.open")} onClick={(e) => p.onOpen(d, e.currentTarget)}>{t("fileList.open")}</button>
                 {actions(d)}
               </td>
             </tr>
@@ -304,7 +308,7 @@ export default function FileList(p: {
   return (
     <div
       className={"file-grid " + (p.search ? "results-list" : "")}
-      aria-label={p.search ? "Search results" : "Files"}
+      aria-label={p.search ? t("fileList.searchResults") : t("fileList.files")}
     >
       {p.docs.map((d) => (
         <div
@@ -328,7 +332,7 @@ export default function FileList(p: {
               compactPreview
             />
             <span className="file-card-meta">
-              <span title={d.folder || "Unfiled"}>
+              <span title={d.folder || t("fileList.unfiled")}>
                 {formatLabel(d)} · {folderLabel(d)}
               </span>
               <span>{d.version}</span>
@@ -336,12 +340,11 @@ export default function FileList(p: {
           </>
           <button
             className="card-preview-action"
-            aria-label={`Preview ${title(d)}`}
+            aria-label={t("fileList.previewFile", { name: title(d) })}
             onClick={(event) => p.onOpen(d, event.currentTarget)}
           >
             <Eye size={14} />
-            Preview
-          </button>
+            {t("fileList.preview")}</button>
           {actions(d)}
         </div>
       ))}

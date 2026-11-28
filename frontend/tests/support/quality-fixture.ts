@@ -39,6 +39,43 @@ export async function fixture(page: Page) {
       const i = Number((q.get("id") || "quality-0").split("-").at(-1)),
         doc = documents[i] || documents[0];
       if (endpoint === "notes") return route.fulfill({ json: { notes: [], count: 0 } });
+      // "Browse all originals" reads the catalog; without this route it got a document instead and went blank.
+      if (endpoint === "catalog") {
+        const offset = Number(q.get("cursor") || 0),
+          limit = Number(q.get("limit") || 50);
+        return route.fulfill({
+          json: {
+            documents: documents.slice(offset, offset + limit).map((d) => ({
+              ...d,
+              indexing_status: "indexed",
+              indexing_error: "",
+              searchable: true,
+              project: null,
+              topics: [],
+            })),
+            count: Math.min(limit, Math.max(0, 70 - offset)),
+            total_originals: 70,
+            total: 70,
+            has_more: offset + limit < 70,
+            next_cursor: offset + limit < 70 ? String(offset + limit) : null,
+            revision: "fixed",
+            filters: {},
+          },
+        });
+      }
+      if (endpoint === "taxonomy")
+        return route.fulfill({
+          json: {
+            items: [
+              { dimension: "folders", id: "Research / Guides", name: "Research / Guides", count: 70, definition: null },
+              { dimension: "statuses", id: "indexed", name: "indexed", count: 70, definition: null },
+            ],
+            revision: "fixed",
+            has_more: false,
+            next_cursor: null,
+            semantics: {},
+          },
+        });
       if (endpoint === "library") {
         const offset = Number(q.get("cursor") || q.get("offset") || 0),
           limit = Number(q.get("limit") || 60);

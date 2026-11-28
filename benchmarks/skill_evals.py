@@ -27,7 +27,12 @@ from symbiknow.cli.client import call  # noqa: E402
 
 FIXTURE = Path(__file__).parent / "fixtures/skill-evals.json"
 BRAIN_FIXTURE = Path(__file__).parent / "fixtures/brain-evals.json"
+FACTORY_FIXTURE = Path(__file__).parent / "fixtures/factory-brain-evals.json"
 PREFIX = "mcp__symbiknow__"
+# Tools the server marks readOnlyHint: true. A scenario with "read_only": true gets only these, like a read-only Factory
+# agent. This restricts the agent's tool list in the harness; it does not test the server's own key scopes.
+READ_ONLY_TOOLS = ("focus", "read_text", "list_documents", "notes", "imagine", "changed_since", "get_taxonomy",
+                   "list_jobs", "list_skills", "read_skill")
 
 
 def check_library(rule, library):
@@ -115,7 +120,7 @@ async def seed(url, documents):
             files = [{"relative_path": item["filename"],
                       "content_base64": base64.b64encode(item["text"].encode()).decode()}
                      for item in items]
-            await call(client, "upload_folder", {"folder": folder, "files": files, "request_id": str(uuid.uuid4())})
+            await call(client, "upload_folder", {"folder": folder, "files": files, "request_id": str(uuid.uuid5(uuid.NAMESPACE_URL, "seed/" + folder))})
         for _ in range(240):
             page = await call(client, "list_documents", {"limit": 100})
             rows = page.get("documents", [])
@@ -131,11 +136,13 @@ async def library_page(url):
 
 
 async def run_scenario(scenario, config, model, timeout, gate, system=None):
+    system = scenario.get("system") or system
+    allowed = [PREFIX + name for name in READ_ONLY_TOOLS] if scenario.get("read_only") else ["mcp__symbiknow"]
     command = [
         "claude", "-p", scenario["prompt"], "--output-format", "stream-json", "--verbose",
         "--model", model, "--mcp-config", str(config), "--strict-mcp-config",
         "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-        "--tools", "", "--permission-mode", "dontAsk", "--allowedTools", "mcp__symbiknow",
+        "--tools", "", "--permission-mode", "dontAsk", "--allowedTools", *allowed,
         *(["--append-system-prompt", system] if system else []),
     ]
     async with gate:
@@ -190,6 +197,8 @@ async def main(args):
     root = Path(args.root).resolve() if args.root else ROOT
     env = dict(os.environ, SYMBIKNOW_DATA_DIR=str(data_dir),
                HF_HOME=str((ROOT / "data/models").resolve()), PYTHONPATH=str(root / "backend"))
+    if args.brain:
+        env["SYMBIKNOW_BRAIN"] = "1"  # serve the worker instructions and skills, as `symbiknow-brain serve` does
     server = subprocess.Popen(
         [sys.executable, "-m", "symbiknow.api.mcp", "--web", "--port", str(args.port)],
         cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -210,7 +219,7 @@ async def main(args):
         config = data_dir.parent / f"{data_dir.name}-mcp.json"
         config.write_text(json.dumps({"mcpServers": {"symbiknow": {"type": "http", "url": url}}}))
         gate = asyncio.Semaphore(args.jobs)
-        system = Path(args.system_prompt).read_text() if args.system_prompt else None
+        system = Path(args.system_prompt).read_text() if args.system_prompt else fixture.get("system")
         # Scenarios run phase by phase (a brain test saves in one session and recalls in a later one); library rules
         # are checked against the library as it stands after the scenario's phase.
         results = []
@@ -255,6 +264,8 @@ if __name__ == "__main__":
     parser.add_argument("--fixture", default=str(FIXTURE), help=f"Scenario file; the brain set is {BRAIN_FIXTURE}")
     parser.add_argument("--output", default="artifacts/skill-evals")
     parser.add_argument("--model", default="haiku")
+    parser.add_argument("--brain", action="store_true", help="Run the server in brain mode (SYMBIKNOW_BRAIN=1); "
+                        f"the worker-agent set is {FACTORY_FIXTURE}")
     parser.add_argument("--system-prompt", help="File appended to each agent's system prompt, like a user's CLAUDE.md")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--timeout", type=float, default=300)

@@ -5,6 +5,7 @@ import {
   useState,
   type SetStateAction,
 } from "react";
+import { runtime } from "../runtime";
 export function readSaved<T>(key: string, fallback: T): T {
   try {
     const value = JSON.parse(localStorage.getItem(key) || "null");
@@ -31,7 +32,7 @@ export function save(key: string, value: unknown) {
   }
 }
 export const preferenceKey = (library: string, key: string) =>
-  `symbiknow.v2.${library}.${key}`;
+  `${runtime.storagePrefix}.${library}.${key}`;
 export function usePreference<T>(
   library: string | undefined,
   key: string,

@@ -1,4 +1,5 @@
 import { waitForJob, type Job } from "../../shared/api/client";
+import { tNow as t } from "../../shared/words";
 
 /** Ready artifacts need one read. Cold artifacts return their own durable job. */
 export async function readPreview(
@@ -18,12 +19,12 @@ export async function readPreview(
       }
       // Rendering can finish between the endpoint's cache check and job request.
       if (response.ok && result.ready === true) continue;
-      throw new Error(result.error || "Preview preparation unavailable");
+      throw new Error(result.error || t("preview.preparationUnavailable"));
     }
-    if (!response.ok) throw new Error("Preview unavailable");
+    if (!response.ok) throw new Error(t("preview.unavailable"));
     return response;
   }
   throw new Error(
-    "Preview preparation did not finish. Retry or download the original.",
+    t("preview.preparationNotFinished"),
   );
 }

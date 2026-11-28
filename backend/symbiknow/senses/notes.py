@@ -138,6 +138,11 @@ def affected_lines(data_dir, old, new, *, exclude=None, limit=MAX_NOTES_PER_CHAN
                 continue  # already states the new value
             found.append({"document_id": document_id, "version": version, "filename": filename, "line": line,
                           "line_number": index + 1, "details": stated})
+    from symbiknow.brain import access
+
+    if access.restricted() is not None:  # brain mode: lines in other keys' folders are not shown (before the limit)
+        visible = access.visible_document_ids({f["document_id"] for f in found})
+        found = [f for f in found if f["document_id"] in visible]
     scores = _similar(old, [f["line"] for f in found])
     if scores is not None:
         for item, score in zip(found, scores):
@@ -196,6 +201,12 @@ def conclude(data_dir, document_id, version, line, message, author, proof=None):
         raise ValueError("author is required: who is leaving this note")
     if not isinstance(message, str) or not message.strip() or len(message) > 2000:
         raise ValueError("message is required, at most 2000 characters")
+    from symbiknow.brain import access
+
+    try:
+        access.require_write_document(document_id)
+    except access.NotVisible:
+        raise ValueError(f"No stored lines for {document_id} {version}; use a current, indexed version") from None
     lines = store.lines_for(data_dir, document_id, version)
     if lines is None:
         raise ValueError(f"No stored lines for {document_id} {version}; use a current, indexed version")
@@ -205,6 +216,8 @@ def conclude(data_dir, document_id, version, line, message, author, proof=None):
             "version": version, "line": line, "line_number": lines.index(line) + 1, "kind": "agent",
             "status": "open", "author": author.strip(), "message": message.strip(), "details": [],
             "proof": proof or {}}
+    if written_by := access.current_written_by():
+        note["written_by"] = written_by  # brain mode: which key and actor wrote this note
     store.save_note(data_dir, note)
     return store.note(data_dir, note["id"])
 
@@ -220,11 +233,15 @@ def check(data_dir, note_id, outcome, reason, by):
     note = store.note(data_dir, note_id)
     if note is None:
         raise FileNotFoundError(f"No note {note_id}")
+    from symbiknow.brain import access
+
+    access.require_write_document(note["document_id"], message=f"No note {note_id}")
     if note["status"] != "open":
         raise ValueError(f"Note is already {note['status']}")
     if note["author"] == by.strip():
         raise ValueError("Nobody checks their own note; ask another agent or a person")
-    store.update_note(data_dir, note_id, status=outcome, resolved_by=by.strip(), reason=reason.strip())
+    checker = {"resolved_written_by": wb} if (wb := access.current_written_by()) else {}
+    store.update_note(data_dir, note_id, status=outcome, resolved_by=by.strip(), reason=reason.strip(), **checker)
     return store.note(data_dir, note_id)
 
 
@@ -236,7 +253,13 @@ def listing(data_dir, document_id=None, status="open", limit=100):
         raise ValueError(f"status must be one of {', '.join(STATUSES)}")
     if not 1 <= int(limit) <= 500:
         raise ValueError("limit must be between 1 and 500")
-    found = store.notes(data_dir, document_id=document_id, status=status, limit=int(limit))
+    from symbiknow.brain import access
+
+    scoped = access.restricted() is not None
+    found = store.notes(data_dir, document_id=document_id, status=status, limit=5000 if scoped else int(limit))
+    if scoped:  # brain mode: only notes on documents the key reads, filtered before the limit
+        visible = access.visible_document_ids({n["document_id"] for n in found})
+        found = [n for n in found if n["document_id"] in visible][:int(limit)]
     heads = metadata_many(data_dir, sorted({n["document_id"] for n in found})) if found else {}
     found = [dict(n, filename=head.get("filename", ""), mime_type=head.get("mime_type", "text/plain"))
              for n in found if (head := heads.get(n["document_id"]))]  # current name: renames show at once
@@ -255,12 +278,24 @@ def changed_since(data_dir, since, limit=50):
         moment = moment.replace(tzinfo=timezone.utc)
     if not 1 <= int(limit) <= 200:
         raise ValueError("limit must be between 1 and 200")
+    from symbiknow.brain import access
+    from symbiknow.library import storage
+
+    scoped = access.restricted() is not None
+    rows = store.changes_since(data_dir, int(moment.timestamp() * 1e9), 5000 if scoped else int(limit))
+    if scoped:  # brain mode: only versions of documents the key reads, filtered before the limit
+        visible = access.visible_document_ids({d for d, _, _ in rows})
+        rows = [row for row in rows if row[0] in visible][:int(limit)]
+    metadata = storage._read_metadata_many(data_dir, [(d, v) for d, v, _ in rows]) if rows else {}
     out = []
-    for document_id, version, payload in store.changes_since(data_dir, int(moment.timestamp() * 1e9), int(limit)):
+    for document_id, version, payload in rows:
         changed = [{"old": i["old"], "new": i["new"]} for i in payload.get("items", []) if i["kind"] == "changed"]
-        out.append({"document_id": document_id, "version": version, "previous": payload.get("previous"),
-                    "filename": payload.get("filename", ""), "counts": payload.get("counts", {}),
-                    "changed": changed[:20], "notes_created": payload.get("notes_created", 0)})
+        item = {"document_id": document_id, "version": version, "previous": payload.get("previous"),
+                "filename": payload.get("filename", ""), "counts": payload.get("counts", {}),
+                "changed": changed[:20], "notes_created": payload.get("notes_created", 0)}
+        if written_by := (metadata.get((document_id, version)) or {}).get("written_by"):
+            item["written_by"] = written_by
+        out.append(item)
     return {"since": moment.isoformat(), "versions": out, "count": len(out)}
 
 
@@ -272,11 +307,18 @@ def focus(data_dir, task, limit=5):
         raise ValueError("task is required")
     if not 1 <= int(limit) <= 20:
         raise ValueError("limit must be between 1 and 20")
+    from symbiknow.library.storage import metadata_many
+
     items = []
-    for match in find_documents(data_dir, task.strip(), mode="hybrid", limit=int(limit)):
+    found = find_documents(data_dir, task.strip(), mode="hybrid", limit=int(limit))
+    heads = metadata_many(data_dir, [m["document_id"] for m in found]) if found else {}
+    for match in found:
         open_notes = store.notes(data_dir, document_id=match["document_id"], status="open", limit=20)
+        head = heads.get(match["document_id"]) or {}
+        # Brain mode: who saved the version these passages come from.
+        writer = {"written_by": head["written_by"]} if head.get("version") == match["version"] and head.get("written_by") else {}
         items.append({"document_id": match["document_id"], "version": match["version"],
-                      "filename": match.get("filename", ""),
+                      "filename": match.get("filename", ""), **writer,
                       "passages": [{"evidence_id": e["evidence_id"], "text": e["text"]}
                                    for e in match.get("evidence", [])[:3]],
                       "open_notes": [{k: n.get(k) for k in ("id", "line", "line_number", "kind", "message", "author")}

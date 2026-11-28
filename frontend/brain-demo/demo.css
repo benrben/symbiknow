@@ -1,0 +1,6 @@
+.demo-page { display: flex; flex-direction: column; height: 100vh; }
+.demo-bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--c-surface); border-bottom: 1px solid var(--c-line); }
+.demo-bar button { border: 1px solid var(--c-line-strong); background: var(--c-surface); color: var(--c-fg); border-radius: 0.6rem; padding: 4px 12px; margin-inline-start: auto; font: inherit; cursor: pointer; }
+.demo-muted { color: var(--c-muted); font-size: 13px; }
+.demo-brain { flex: 1; min-height: 0; }
+.demo-page > footer { padding: 6px 16px; border-top: 1px solid var(--c-line); }

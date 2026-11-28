@@ -1,4 +1,5 @@
 import type { Doc, SearchAnswer } from "../../shared/api/client";
+import { tNow as t } from "../../shared/words";
 
 export function sortSearchMatches(matches: Doc[], sort: string, descending: boolean) {
   if (sort === "relevance") return matches;
@@ -57,8 +58,8 @@ export function reconcileSearchMatches(
 
 export function unavailableAnswerMessage() {
   return {
-    title: "Answer checking unavailable",
-    body: "Answer checking is not available right now, so these files are not checked. This does not mean the answer is missing. Switch to Search to browse related files.",
+    title: t("searchPresentation.answerCheckingUnavailable"),
+    body: t("searchPresentation.answerCheckingUnavailableBody"),
   };
 }
 
@@ -70,27 +71,27 @@ export function emptySearchMessage(
 ) {
   if (!evaluate)
     return {
-      title: "No matching files",
-      body: "Try different words, another mode, or a broader scope.",
+      title: t("searchPresentation.noMatchingFiles"),
+      body: t("searchPresentation.tryDifferentWords"),
     };
   if (unavailable) return unavailableAnswerMessage();
   if (answer.status === "not_found")
     return {
-      title: "Not found in your files",
-      body: "No file in this scope states it. Try different words or a wider scope.",
+      title: t("searchPresentation.notFound"),
+      body: t("searchPresentation.notFoundBody"),
     };
   return {
-    title: "No matching files",
-    body: "Try different words, another mode, or a broader scope.",
+    title: t("searchPresentation.noMatchingFiles"),
+    body: t("searchPresentation.tryDifferentWords"),
   };
 }
 
 /** A plain hint for how sure the local check is. The score is a raw model score, so it is never shown as a percentage. */
 export function answerSureness(score?: number) {
   if (typeof score !== "number" || !Number.isFinite(score)) return "";
-  if (score >= 6) return "Very sure";
-  if (score >= 4.5) return "Fairly sure";
-  return "Close call: read the passage to be sure";
+  if (score >= 6) return t("searchPresentation.verySure");
+  if (score >= 4.5) return t("searchPresentation.fairlySure");
+  return t("searchPresentation.closeCall");
 }
 
 // Cosine distance of the best semantic match at or beyond which nothing is a

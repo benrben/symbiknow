@@ -918,6 +918,16 @@ def evidence_batches(data_dir, document_id, version, batch_size=32):
 get_document_evidence = document_evidence
 
 
+def _allowed_condition(data_dir, table, roots):
+    """Prefilter for a key's read folders: each root plus its descendants, one OR group."""
+    from symbiknow.organization import readmodel
+
+    if "scope_keys" in table.schema.names and readmodel.ready(data_dir):
+        return "(" + " OR ".join(f"array_contains(scope_keys, {_literal(scope_tokens(root)[0])})" for root in roots) + ")"
+    from symbiknow.organization.store import scope_condition
+    return "(" + " OR ".join(scope_condition(data_dir, root) for root in roots) + ")"
+
+
 def find_documents(
     data_dir,
     query,
@@ -934,7 +944,12 @@ def find_documents(
     if not query.strip() or not 1 <= limit <= 100:
         raise ValueError("Provide a nonempty query and limit between 1 and 100")
     from symbiknow.search.metrics import add, stage, timed_lock
+    from symbiknow.brain import access
 
+    # Brain mode: a key reads only its folders. The limit applies after this filter, so nothing else is learned.
+    roots = access.readable_roots()
+    if roots is not None and not roots:
+        return []
     if mode == "grep":
         from symbiknow.search.grep import parse_command
         parse_command(query)
@@ -959,6 +974,8 @@ def find_documents(
             else:
                 from symbiknow.organization.store import scope_condition
                 conditions.append(scope_condition(data_dir, folder, group))
+        if roots is not None:
+            conditions.append(_allowed_condition(data_dir, table, roots))
         if mode == "grep":
             builder = table.search()
         elif mode == "keyword":
@@ -1003,6 +1020,7 @@ def find_documents(
                 or (
                     state["indexed_version"] != row["version"] or state["version"] != row["version"]
                 )
+                or (roots is not None and not access.covers(roots, state["folder"]))
             ):
                 continue
             if key not in matches:
@@ -1177,7 +1195,9 @@ def relationship_rows(data_dir, document_id):
 
 
 def _without_target(row, target_id):
-    cites = lambda item: target_id in (item.get("document_id"), item.get("target_document_id"))
+    def cites(item):
+        return target_id in (item.get("document_id"), item.get("target_document_id"))
+
     decision = json.loads(row["organization_json"] or "{}")
     for key in ("links", "link_evaluations"):
         if key in decision:

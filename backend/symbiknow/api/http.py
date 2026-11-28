@@ -14,7 +14,9 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from symbiknow.api import brain_http
 from symbiknow.api import mcp as server
+from symbiknow.brain.config import brain_mode
 from symbiknow.library import storage
 from symbiknow.organization.policy import clean_text
 from symbiknow.library.service import public
@@ -377,6 +379,23 @@ async def api(request: Request):
                 found = await run_in_threadpool(changes, server.DATA_DIR, p["id"], p.get("version"))
                 return JSONResponse(found or {"document_id": p["id"], "version": p.get("version"), "items": [],
                                               "status": "not_recorded"})
+            # --- brain screens: read-only views of the senses, same services as the MCP tools ---
+            if action in {"focus", "imagine", "changed-since"}:
+                from symbiknow.senses import notes as brain_notes
+
+                try:
+                    if action == "focus":
+                        return JSONResponse(await run_in_threadpool(
+                            brain_notes.focus, server.DATA_DIR, p.get("task", ""), int(p.get("limit", "5"))))
+                    if action == "imagine":
+                        lines = await run_in_threadpool(
+                            brain_notes.affected_lines, server.DATA_DIR, p.get("old", ""), p.get("new", ""))
+                        return JSONResponse({"lines": lines})
+                    return JSONResponse(await run_in_threadpool(
+                        brain_notes.changed_since, server.DATA_DIR, p.get("since", ""), int(p.get("limit", "50"))))
+                except (ValueError, FileNotFoundError) as error:
+                    return JSONResponse({"error": str(error)}, status_code=400)
+            # --- end brain screens ---
             if action == "document":
                 return JSONResponse(
                     await run_in_threadpool(
@@ -534,14 +553,20 @@ class LocalProtection:
             parsed = urlsplit("http://" + host)
             origin = headers.get(b"origin", b"").decode()
             allowed = parsed.hostname in ("localhost", "127.0.0.1", "::1")
-            if origin and origin != "http://" + host:
-                allowed = False
-            if scope["path"].startswith("/api/") and scope["method"] not in ("GET", "HEAD"):
-                allowed = (
-                    allowed
-                    and origin == "http://" + host
-                    and headers.get(b"x-symbiknow-ui") == b"1"
-                )
+            # Brain mode: there is no browser. Factory Anything's server proxies /api/* with the admin bearer from
+            # loopback, and BrainAccess (inside this layer) answers 401 or 403 for every other caller, so the browser
+            # origin and x-symbiknow-ui checks do not apply; the host check above still does. Off in Ben's mode.
+            if brain_mode():
+                pass
+            else:
+                if origin and origin != "http://" + host:
+                    allowed = False
+                if scope["path"].startswith("/api/") and scope["method"] not in ("GET", "HEAD"):
+                    allowed = (
+                        allowed
+                        and origin == "http://" + host
+                        and headers.get(b"x-symbiknow-ui") == b"1"
+                    )
             if not allowed:
                 await JSONResponse({"error": "Local same-origin access required"}, status_code=403)(
                     scope, receive, send
@@ -550,7 +575,30 @@ class LocalProtection:
         await self.app(scope, receive, send)
 
 
+# --- brain mode (headless server for other programs): no UI, no chat routes, GET /health ---
+async def brain_health(_request):
+    from symbiknow.brain import runtime as brain_runtime
+
+    return JSONResponse(brain_runtime.STATE.health(), headers={"Cache-Control": "no-store"})
+
+
+def create_brain_app():
+    from symbiknow.brain import runtime as brain_runtime
+
+    app = server.mcp.streamable_http_app()
+    brain_runtime.start_model_fetch(server.DATA_DIR)  # downloads in the background; /health reports progress
+    app.router.routes.append(Route("/health", brain_health, methods=["GET"]))
+    app.router.routes.append(Route("/api/{action}", api, methods=["GET", "POST"]))
+    app.router.routes.extend(brain_http.routes())  # key admin API (admin token, loopback only)
+    app.add_middleware(brain_http.BrainAccess)  # 401 without a valid bearer; /health stays open
+    app.add_middleware(LocalProtection)  # outermost: the host check and the admin-bearer exception
+    return app
+# --- end brain mode ---
+
+
 def create_app():
+    if brain_mode():
+        return create_brain_app()
     # SDK 2.3 enters server.lifespan once in its HTTP manager, sharing it across
     # all MCP sessions and the browser. Mounting a separate owner is unnecessary.
     app = server.mcp.streamable_http_app()

@@ -204,7 +204,25 @@ class TransferService:
             }]
         return result
 
+    def _guard_save(self, item):
+        """Brain mode: a key saves only into folders it may write; anything else looks like a missing document."""
+        from symbiknow.brain import access
+
+        principal = access.restricted()
+        if principal is None:
+            return
+        identity, expected = item.get("document_id"), item.get("expected_version")
+        if not identity or not expected:
+            raise access.AccessDenied(
+                "New files must be saved into a folder this key may write: use upload_folder with that folder")
+        folder = access.folder_of(identity)
+        # A document that does not exist and one the key may not read fail alike, and at once.
+        if folder is None or not access.covers(principal.readable, folder):
+            raise storage.VersionConflict(f"Expected {expected}, found no version")
+        access.require_write_folder(folder)
+
     def _save(self, item: dict, *, background=False) -> dict:
+        self._guard_save(item)
         content = self._decode(item.get("content_base64"))
         request_id = self._request_id(item.get("request_id"))
         metadata = {
@@ -385,6 +403,9 @@ class TransferService:
             raise ValueError("description is required: say what the image shows and what it is for")
         if not isinstance(expected_version, str) or not expected_version:
             raise ValueError("expected_version is required: the version you last saw")
+        from symbiknow.brain import access
+
+        access.require_write_document(document_id)
         current = self.context.originals.metadata(document_id)
         if not _is_image(current):
             raise ValueError("Descriptions are for images; to change this file, upload a new version of it")
@@ -401,6 +422,9 @@ class TransferService:
 
     def read_text(self, document_id, version=None) -> dict[str, Any]:
         """A text file's content as text, with its version, so an agent can quote or edit it without base64."""
+        from symbiknow.brain import access
+
+        access.require_read_document(document_id, version)
         current = self.context.originals.metadata(document_id, version)
         with self.context.originals.verified_file(document_id, current["version"]) as (path, _):
             text = _as_text(current, path.read_bytes())
@@ -412,6 +436,9 @@ class TransferService:
         whole file, and a stale expected_version is rejected as for uploads."""
         if not isinstance(expected_version, str) or not expected_version:
             raise ValueError("expected_version is required: the version you last read")
+        from symbiknow.brain import access
+
+        access.require_write_document(document_id)
         if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_TEXT_EDITS:
             raise ValueError(f"edits must list 1 to {MAX_TEXT_EDITS} changes")
         # The edits apply to the version the agent read; save_file then rejects it if a newer version exists, unless
@@ -480,9 +507,13 @@ class TransferService:
             failure["document_id"] = item["document_id"]
             if isinstance(exc, storage.VersionConflict) and str(exc).startswith("Expected"):
                 try:
+                    from symbiknow.brain import access
+
                     head = storage.current_version(
                         self.context.DATA_DIR, item["document_id"]
                     )
+                    if head and not access.visible_document_ids([item["document_id"]]):
+                        head = None  # a document this key cannot read looks like one that does not exist
                 except (ValueError, storage.StorageError):
                     head = None
                 if head:
@@ -505,6 +536,9 @@ class TransferService:
         results = []
         for item in files:
             try:
+                from symbiknow.brain import access
+
+                access.require_read_document(item.get("document_id"), item.get("version"))
                 offset = 0 if item.get("offset") is None else item["offset"]
                 length = self.context.MAX_CHUNK if item.get("length") is None else item["length"]
                 if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:

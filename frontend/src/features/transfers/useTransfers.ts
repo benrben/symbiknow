@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { tNow as t } from "../../shared/words";
 import { api, indexingLabel, invalidateResponses, isImage, uploadFile, type Detail, type Doc,
   type Library, type UploadReceipt, type UploadWarning } from "../../shared/api/client";
 
@@ -11,7 +12,7 @@ export type Transfer = {
   actionError?: string;
   actionBusy?: boolean;
   options?: { id: string; expected: string };
-  /** Images wait for one before uploading: Symbiknow searches text only. */
+  /** Images wait for one before uploading: search reads text only. */
   description?: string;
   document?: UploadReceipt;
   historical?: boolean;
@@ -47,7 +48,7 @@ export function useTransfers(options: {
     try {
       await latest.current.onStored(doc, !!item.options);
     } catch (error) {
-      patch(item.id, { actionError: `File stored. Library refresh failed: ${(error as Error).message}` });
+      patch(item.id, { actionError: t("useTransfers.storedRefreshFailed", { message: (error as Error).message }) });
     }
   }
   function enqueue(items: Transfer[]) {
@@ -115,7 +116,7 @@ export function useTransfers(options: {
           return row ? { ...item, document: { ...item.document!, status: row.status },
             historical: row.version !== item.document!.version,
             state: row.version === item.document!.version
-            ? indexingLabel(row.status) : "Stored · Historical version" } : item;
+            ? indexingLabel(row.status) : t("useTransfers.historicalVersion") } : item;
         }));
       } catch { /* Keep the stored receipt; the next poll retries status. */ }
       finally { busy = false; }

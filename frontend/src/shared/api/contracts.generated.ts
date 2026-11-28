@@ -36,6 +36,15 @@ export type Provenance = {
   headings?: Array<string>;
 };
 
+export type WrittenBy = {
+  key: string | null;
+  actor: string | null;
+  factory: string | null;
+  job: string | null;
+  agent: string | null;
+  person: boolean;
+};
+
 export type Evidence = {
   evidence_id: string;
   text: string;
@@ -142,6 +151,8 @@ export type LineNote = {
   reason?: string;
   filename?: string;
   mime_type?: string;
+  written_by?: WrittenBy;
+  resolved_written_by?: WrittenBy;
 };
 
 export type NotesPage = {
@@ -199,6 +210,7 @@ export type Doc = {
   answer_check?: AnswerCheck;
   fact_changes?: FactChangeCounts;
   description?: string;
+  written_by?: WrittenBy;
 };
 
 export type RenamedPaths = {
@@ -380,7 +392,7 @@ export type InventoryDocument = {
 export type InventoryPage = {
   documents: Array<InventoryDocument>;
   count: number;
-  total_originals: number;
+  total_originals?: number;
   total?: number;
   revision: string;
   has_more: boolean;
@@ -420,6 +432,7 @@ export type OrganizationHistoryEntry = {
   automatic_owner_suggestion?: InventoryProject | null;
   target_document_id?: string;
   target_version?: string;
+  written_by?: WrittenBy;
 };
 
 export type OrganizationHistoryPage = {

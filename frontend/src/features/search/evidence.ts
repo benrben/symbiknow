@@ -1,4 +1,5 @@
 import type { Doc, Evidence } from "../../shared/api/client";
+import { tNow as t } from "../../shared/words";
 
 // Presentation consumes backend decisions and their supplied, versioned windows.
 // It neither classifies passages nor promotes unknown references to citations.
@@ -12,7 +13,7 @@ export function searchEvidence(doc: Doc, evaluate = true) {
     )
     .map((e) => ({
       evidence: e,
-      role: best === e.evidence_id && answers ? "Answers the question" : "Retrieved passage",
+      role: best === e.evidence_id && answers ? t("evidence.answersTheQuestion") : t("evidence.retrievedPassage"),
       priority: best === e.evidence_id ? 0 : 3,
     }))
     .sort((a, b) => a.priority - b.priority);

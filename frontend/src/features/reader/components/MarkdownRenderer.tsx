@@ -1,6 +1,7 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Children, type ComponentProps, type ReactNode } from "react";
+import { useT } from "../../../shared/words";
 // One syntax and resource policy for the reader, Quick Look and bounded cards.
 // Raw HTML is ignored; remote images and active links are never rendered.
 export default function Markdown({
@@ -8,6 +9,7 @@ export default function Markdown({
   highlights = [],
   ...props
 }: ComponentProps<typeof ReactMarkdown> & { highlights?: string[] }) {
+  const t = useT();
   const highlighted = (children: ReactNode) =>
     Children.map(children, (child) =>
       typeof child === "string" &&
@@ -27,7 +29,7 @@ export default function Markdown({
       <div
         className="markdown-table-scroll"
         role="region"
-        aria-label="Document table"
+        aria-label={t("markdownRenderer.documentTable")}
         tabIndex={0}
       >
         <table>{children}</table>

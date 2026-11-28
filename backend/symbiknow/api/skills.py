@@ -12,7 +12,7 @@ from mcp.shared.exceptions import MCPError
 from mcp.types import INVALID_PARAMS, PaginatedRequestParams, RequestParams
 from mcp_types.version import is_version_at_least
 
-from symbiknow.skills.catalog import ROOT, load_catalog
+from symbiknow.skills.catalog import ROOT, available
 
 CACHING_VERSION = "2026-07-28"
 
@@ -40,7 +40,7 @@ class SkillsExtension(Extension):
     identifier = "io.modelcontextprotocol/skills"
 
     def __init__(self, root=ROOT):
-        self.skills = load_catalog(root)
+        self.skills = available(root)
 
     def resources(self):
         return [ResourceBinding(_resource(item)) for skill in self.skills.values() for item in skill.files]

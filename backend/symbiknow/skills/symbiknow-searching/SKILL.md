@@ -8,7 +8,7 @@ description: Chooses the right Symbiknow search mode, reads results correctly, a
 ## Recall like a brain
 
 - `ask` before you answer from memory, ask the user, or guess. The library may already hold the answer.
-- Scope to where it lives: `folder="Projects / <Project>"`, `"Ideas"`, `"Thoughts"`, `"Me"`. Leave `folder` out for questions that span projects.
+- Scope to where it lives with an exact folder name, such as `folder="Projects / <Project>"` or `folder="Factories / <Factory>"`. Leave `folder` out for questions that span folders you can read.
 - A file you know by name: `list_documents` with its folder, then `read_text` (text files) or `download`.
 - Not found is not proof. Try other words, a `keyword` search for exact names, or a wider scope before you say the library does not know.
 
@@ -22,7 +22,7 @@ description: Chooses the right Symbiknow search mode, reads results correctly, a
 | Unsure | `search` with `mode="hybrid"` (default) |
 | A question with one answer | `ask`, or `search` with `mode="answer"` |
 
-`ask` and `answer` mode run locally: Symbiknow's Pointer model scores every retrieved passage against the question. `evaluate=true` adds the same scoring to any mode.
+`ask` and `answer` mode run locally: Symbiknow's local answer model scores every retrieved passage against the question. `evaluate=true` adds the same scoring to any mode.
 
 Grep takes a command like `grep -in "cache"`. It allows `-i -F -E -w -x -v -n -e`, with no paths and no shell. It runs over extracted text in scope.
 
@@ -52,7 +52,7 @@ Cite `document_id`, `version` and `evidence_id` for every fact.
 |---|---|
 | `answered` | The best passage scored at or above the cut-off. `document_id`, `version`, `evidence_id` and `score` name it; its text is in `matches`, and `answer.line` is its single best line when the passage is a list or table. Word the answer yourself from that passage and cite it |
 | `not_found` | No retrieved passage reached the cut-off, so nothing is confirmed. The closest passages are still in `matches`, best first: read them, because the answer is often there in other words. If they do not answer it, try `keyword` with exact terms or a narrower `folder` |
-| `unavailable` | Pointer is off or its weights are missing, so nothing was scored. Matches are still returned; read them yourself and say the answer was not checked |
+| `unavailable` | The answer model is off or its weights are missing, so nothing was scored. Matches are still returned; read them yourself and say the answer was not checked |
 
 Each match has `answer_check`: `answers` (its best passage reached the cut-off) or `related` (it did not), with the `score` and the best passage's `evidence_id`. `answer_check.answering` lists every passage of that file that reached the cut-off, and the match carries each of them whole. A big question can read more files with a higher `limit` (up to 100); it just takes longer. More than one match can answer; compare them before you state a fact. A higher score is a better match, not a guarantee that the passage is true or current.
 

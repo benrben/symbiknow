@@ -1,0 +1,74 @@
+/* A copy of the colour tokens of Factory Anything's web/src/index.css (never imported from there), plus the page base it sets.
+   The demo page uses them as the host page would. */
+/* Semantic colour tokens. Components use `bg-surface`, `text-muted`, … and
+   never raw palette colours, so light/dark is defined in one place. */
+:root {
+  --c-canvas: #f7f6f3;
+  --c-surface: #ffffff;
+  --c-raised: #fbfaf8;
+  --c-sunken: #f0eee9;
+  --c-line: #e4e1da;
+  --c-line-strong: #cfcbc2;
+  --c-fg: #1c1a17;
+  --c-muted: #6b665d;
+  /* ≥ 4.5:1 for small text on canvas, surface, raised and sunken (was #8f897e, 3.0–3.5:1). */
+  --c-faint: #716b61;
+  --c-accent: #c2410c;
+  --c-accent-hover: #a8380a;
+  --c-accent-fg: #ffffff;
+  --c-accent-soft: #fdeee6;
+  --c-accent-text: #b13c0b;
+  --c-ok: #137a38; /* ≥ 4.6:1 on every light background, incl. sunken and ok-soft */
+  --c-ok-soft: #e7f5ec;
+  --c-warn: #955a06; /* ≥ 4.8:1 on every light background */
+  --c-warn-soft: #fdf5dc;
+  --c-bad: #b91c1c;
+  --c-bad-soft: #fde9e9;
+  --c-info: #1d4ed8;
+  --c-info-soft: #e8eefc;
+  --c-human: #efe9df;
+  --c-focus: #c2410c;
+  /* The logo tile and its F (as in the identity's header lockups). */
+  --c-brand: #c2410c;
+  --c-brand-fg: #faf8ee;
+  --shadow-card: 0 1px 2px rgb(28 26 23 / 0.05), 0 1px 1px rgb(28 26 23 / 0.03);
+  --shadow-pop: 0 12px 32px -8px rgb(28 26 23 / 0.22), 0 2px 6px rgb(28 26 23 / 0.08);
+}
+
+.dark {
+  --c-canvas: #141311;
+  --c-surface: #1c1b18;
+  --c-raised: #22201d;
+  --c-sunken: #100f0d;
+  --c-line: #2f2c28;
+  --c-line-strong: #423e38;
+  --c-fg: #ece9e3;
+  --c-muted: #a39d92;
+  /* ≥ 4.5:1 on every dark background (was #7d776d, 3.7–4.3:1). */
+  --c-faint: #908a7f;
+  --c-accent: #f08a4b;
+  --c-accent-hover: #f6a06b;
+  --c-accent-fg: #1c1208;
+  --c-accent-soft: #3a2316;
+  --c-accent-text: #f4a26f;
+  --c-ok: #4ade80;
+  --c-ok-soft: #15291c;
+  --c-warn: #facc15;
+  --c-warn-soft: #2e2710;
+  --c-bad: #f87171;
+  --c-bad-soft: #351817;
+  --c-info: #93b4fb;
+  --c-info-soft: #172038;
+  --c-human: #2c2925;
+  --c-focus: #f08a4b;
+  --c-brand: #ff8756;
+  --c-brand-fg: #20221e;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.4);
+}
+
+
+html { -webkit-text-size-adjust: 100%; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; font-family: "Inter", "Noto Sans Hebrew", ui-sans-serif, system-ui, sans-serif; }
+body { margin: 0; background: var(--c-canvas); color: var(--c-fg); font-size: 15px; line-height: 1.55; }
+:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; border-radius: 6px; }
+* , *::before, *::after { box-sizing: border-box; }

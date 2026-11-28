@@ -159,7 +159,7 @@ def test_ask_over_mcp_and_http_is_one_answer(library, local_pointer):
         async with Client(server.mcp) as client:
             tool = next(t for t in (await client.list_tools()).tools if t.name == "ask")
             properties = tool.input_schema["properties"]
-            assert set(properties) == {"query", "limit", "folder", "group", "detail", "continuation"}
+            assert set(properties) == {"query", "limit", "folder", "group", "detail", "continuation", "wait_seconds"}
             assert properties["limit"]["default"] == pointer.ASK_LIMIT == 10
             assert properties["limit"]["maximum"] == pointer.MAX_ASK_LIMIT == 100
             assert "hosted" not in tool.description.lower() and "Pointer" in tool.description

@@ -43,7 +43,7 @@ Never split a source original such as a contract, paper or export. Keep it exact
 
 ## Structure
 
-Use [the document template](assets/document-template.md). Project, idea, thought, person and lesson files have their own templates in `symbiknow-projects`, `symbiknow-thoughts` and `symbiknow-memory`.
+Use [the document template](assets/document-template.md). Some kinds of file have their own template in another skill, such as `factory-brain` (lessons, facts, fixes); use the ones your server lists.
 
 - **One job:** each document is a how-to, a reference, an explanation or a tutorial.
 - **Title:** states the exact subject.

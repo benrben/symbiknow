@@ -21,6 +21,16 @@ class Provenance(TypedDict, total=False):
     headings: list[str]
 
 
+class WrittenBy(TypedDict):
+    """Brain mode: who saved a version or note (the API key, and the X-Brain-Actor it reported)."""
+    key: str | None
+    actor: str | None
+    factory: str | None
+    job: str | None
+    agent: str | None
+    person: bool
+
+
 class Evidence(TypedDict):
     evidence_id: str
     text: str
@@ -127,6 +137,8 @@ class LineNote(TypedDict):
     reason: NotRequired[str]
     filename: NotRequired[str]
     mime_type: NotRequired[str]
+    written_by: NotRequired[WrittenBy]  # brain mode only: who left the note
+    resolved_written_by: NotRequired[WrittenBy]  # brain mode only: who checked it
 
 
 class NotesPage(TypedDict):
@@ -184,6 +196,7 @@ class Doc(IdentityFields):
     answer_check: NotRequired[AnswerCheck]
     fact_changes: NotRequired[FactChangeCounts]
     description: NotRequired[str]  # images only: what it shows and what it is for (its only searchable text)
+    written_by: NotRequired[WrittenBy]  # brain mode only
 
 
 RenamedPaths = TypedDict("RenamedPaths", {"from": str, "to": str})
@@ -359,7 +372,7 @@ class InventoryDocument(TypedDict):
 class InventoryPage(TypedDict):
     documents: list[InventoryDocument]
     count: int
-    total_originals: int
+    total_originals: NotRequired[int]  # absent for a brain-mode key: it never learns the library-wide count
     total: NotRequired[int]
     revision: str
     has_more: bool
@@ -399,6 +412,7 @@ class OrganizationHistoryEntry(TypedDict):
     automatic_owner_suggestion: NotRequired[InventoryProject | None]
     target_document_id: NotRequired[str]
     target_version: NotRequired[str]
+    written_by: NotRequired[WrittenBy]  # brain mode only
 
 
 class OrganizationHistoryPage(TypedDict):

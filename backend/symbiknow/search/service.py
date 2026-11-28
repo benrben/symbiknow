@@ -134,6 +134,7 @@ class SearchService:
     def refresh(self, matches, folder, group, expected_revision=None):
         # Refresh display metadata after model latency, and validate every
         # returned evidence reference against the still-current stored passage.
+        from symbiknow.brain import access
         from symbiknow.search.index import revisions
         from symbiknow.search.dates import stated_date
 
@@ -164,6 +165,10 @@ class SearchService:
                 states.update(self.context.evidence.document_statuses(target_ids))
             with stage("final_heads"):
                 heads = snapshot.heads_many(list(states.keys()))
+                # Brain mode: who saved each version (the head metadata is already loaded by the call above).
+                writers = {identity: dict(head["written_by"]) for identity, head in
+                           snapshot.metadata_many([m["document_id"] for m in matches]).items()
+                           if head and head.get("written_by")}
 
             def final_head(identity, role="final"):
                 # Role counts include final relationship endpoints separately.
@@ -204,6 +209,8 @@ class SearchService:
                     row["folder"] == folder or (folder and row["folder"].startswith(folder + " / "))
                 ):
                     continue
+                if not access.can_read(row["folder"]):
+                    continue
                 if group is not None and group not in row["groups"]:
                     continue
                 match.update(
@@ -212,6 +219,8 @@ class SearchService:
                     created_at=row.get("created_at", ""),
                     organization_status=row["organization_status"],
                 )
+                if writers.get(match["document_id"]):
+                    match["written_by"] = writers[match["document_id"]]
                 head = resolve(match["document_id"], match["version"], f"{match['document_id']}:{match['version']}:t0")
                 if dated := stated_date(match.get("filename", ""), (head or {}).get("text", ""), match["created_at"]):
                     match["dated"] = dated
@@ -219,6 +228,7 @@ class SearchService:
                     dict(link, filename=states[link["document_id"]]["filename"])
                     for link in json.loads(row.get("links_json", "[]"))
                     if link["document_id"] in states
+                    and access.can_read(states[link["document_id"]]["folder"])
                     and states[link["document_id"]]["version"] == link["version"]
                     and states[link["document_id"]]["indexed_version"] == link["version"]
                     and states[link["document_id"]]["status"] == "indexed"

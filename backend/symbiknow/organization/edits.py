@@ -161,6 +161,14 @@ def recover(data_dir):
         pass
 
 
+def _writer():
+    """Brain mode: who made this placement, kept with the assignment and shown in organization history."""
+    from symbiknow.brain import access
+
+    written_by = access.current_written_by()
+    return {"written_by": written_by} if written_by else {}
+
+
 def edit(action, args, context=None, *, operation_id=None):
     from symbiknow.core.application import current_application
     server = context or current_application()
@@ -236,7 +244,7 @@ def edit(action, args, context=None, *, operation_id=None):
 
         with _database(server.DATA_DIR) as db:
             db.executemany("INSERT OR REPLACE INTO assignments VALUES(?,?)", [
-                (identity, json.dumps({"folder": folder, "revision": str(uuid.uuid4())}))
+                (identity, json.dumps({"folder": folder, "revision": str(uuid.uuid4()), **_writer()}))
                 for identity, folder in destinations.items()])
             _publish(db, {"kind": "rename" if rename else "move", "paths": rename, "document_ids": list(destinations)})
         from symbiknow.organization import readmodel
@@ -315,7 +323,7 @@ def _edit_folder(action, args, context, operation_id):
                     row = rows.get(identity)
                     valid = row and row["version"] == heads.get(identity) == version and row["folder"] == old_folder
                     if valid:
-                        db.execute("INSERT OR REPLACE INTO assignments VALUES(?,?)", (identity, json.dumps({"folder": target, "revision": str(uuid.uuid4())})))
+                        db.execute("INSERT OR REPLACE INTO assignments VALUES(?,?)", (identity, json.dumps({"folder": target, "revision": str(uuid.uuid4()), **_writer()})))
                         applied.append(identity)
                     db.execute("UPDATE moves SET state=? WHERE operation=? AND id=?", ("applied" if valid else "skipped", operation_id, identity))
                 _publish(db, {"kind": "rename" if rename else "move", "paths": rename, "document_ids": applied})

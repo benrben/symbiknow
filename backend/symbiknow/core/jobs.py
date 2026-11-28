@@ -14,6 +14,7 @@ class JobService:
         self.wakes = []
         self.stop = threading.Event()
         self.threads = []
+        self.finished = threading.Condition()
 
     def start(self, kind, args, request_id=None):
         if kind in {"ask", "search"}:
@@ -21,18 +22,24 @@ class JobService:
                 raise ValueError("Use a nonempty query up to 8192 characters")
             if type(args.get("limit", 10)) is not int or not 1 <= args.get("limit", 10) <= 100:
                 raise ValueError("Use a search limit between 1 and 100")
-        result = self.context.work.start(kind, args, request_id)
+        from symbiknow.brain import access
+
+        by = access.job_owner()
+        result = self.context.work.start(kind, args, request_id, by=by)
         missing_catalog = kind == "library-catalog" and result["status"] == "completed" and not (
             self.context.catalog.taxonomy_ready() if args.get("read") == "taxonomy" else self.context.catalog.ready())
         if missing_catalog or (result["status"] == "failed" and kind in {"upload-commit", "folder-upload", "organization-edit", "library-catalog"}):
-            self.context.work.enqueue("jobs", result["job_id"], {"kind": kind, "args": args}, replace=True)
+            self.context.work.enqueue("jobs", result["job_id"], {"kind": kind, "args": args, **({"by": by} if by else {})}, replace=True)
             result["status"] = "queued"
         for wake in self.wakes:
             wake.set()
         return result
 
     def get(self, identity):
+        from symbiknow.brain import access
+
         record = self.context.work.get("jobs", identity)
+        access.require_job_visible(record["payload"].get("by"))
         result = record["result"]
         if result and record["payload"]["kind"] in {"ask", "search"}:
             args = record["payload"]["args"]
@@ -44,11 +51,37 @@ class JobService:
                 result["answer"] = confirm(matches, result["answer"])
         return {"job_id": identity, "status": record["state"], "result": result, "error": record["error"]}
 
+    def wait(self, identity, seconds):
+        """True once the job has finished (completed or failed) within `seconds`. Sleeps on a signal, not a spin."""
+        deadline = time.monotonic() + seconds
+        while True:
+            if self.context.work.get("jobs", identity)["state"] in ("completed", "failed"):
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            with self.finished:
+                self.finished.wait(min(remaining, 0.25))
+
     def process_one(self, kinds=None, *, exclude=False):
+        from symbiknow.brain import access
+
         items = self.context.work.claim("jobs", kinds=kinds, exclude=exclude)
         if not items:
             return False
         item = items[0]
+        try:
+            # Brain mode: the worker acts as the key that started the job, so its scopes and writer apply.
+            with access.use(access.principal_for_job(item["payload"].get("by"))):
+                return self._run_item(item)
+        except access.AccessDenied as error:
+            self.context.work.finish(item, error=str(error)[:500])
+            return True
+        finally:
+            with self.finished:
+                self.finished.notify_all()
+
+    def _run_item(self, item):
         kind, args = item["payload"]["kind"], item["payload"]["args"]
         started = time.perf_counter()
         try:

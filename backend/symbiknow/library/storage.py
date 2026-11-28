@@ -671,6 +671,11 @@ def save_file(
                 "version": version,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
+            from symbiknow.brain import access
+
+            if written_by := access.current_written_by():
+                # Brain mode: who saved this version (key, actor, factory/job/agent or person).
+                metadata["written_by"] = written_by
             metadata_bytes = json.dumps(metadata, ensure_ascii=False).encode()
             if len(metadata_bytes) > _METADATA_BYTES:
                 raise ValueError("Serialized version metadata exceeds the 16 MiB commit limit")

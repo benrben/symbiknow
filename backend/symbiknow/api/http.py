@@ -536,9 +536,10 @@ class LocalProtection:
             parsed = urlsplit("http://" + host)
             origin = headers.get(b"origin", b"").decode()
             allowed = parsed.hostname in ("localhost", "127.0.0.1", "::1")
-            # Brain mode: Factory Anything's server proxies /api/* with the admin bearer from loopback instead of a
-            # browser origin and x-symbiknow-ui; the host check above still applies. Always False in Ben's mode.
-            if brain_http.admin_request(scope):
+            # Brain mode: there is no browser. Factory Anything's server proxies /api/* with the admin bearer from
+            # loopback, and BrainAccess (inside this layer) answers 401 or 403 for every other caller, so the browser
+            # origin and x-symbiknow-ui checks do not apply; the host check above still does. Off in Ben's mode.
+            if brain_mode():
                 pass
             else:
                 if origin and origin != "http://" + host:

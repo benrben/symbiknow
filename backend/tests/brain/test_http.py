@@ -95,6 +95,8 @@ def test_ui_api_takes_the_admin_bearer_instead_of_the_browser_check(library, mon
     doc = library.docs["a1"]["document_id"]
     # No bearer: 401. A key: 403 (keys use MCP only). Admin bearer, no Origin, no x-symbiknow-ui: allowed.
     assert client.get("/api/progress").status_code == 401
+    assert client.post("/api/search", json={"query": "x"}).status_code == 401  # no bearer: 401, not a browser-origin 403
+    assert client.post("/api/search", json={"query": "x"}, headers={"Authorization": "Bearer " + key}).status_code == 403
     assert client.get("/api/progress", headers={"Authorization": "Bearer " + key}).status_code == 403
     assert client.post("/api/statuses", json={"document_ids": [doc]}, headers={"Origin": "http://127.0.0.1",
                                                                               "X-Symbiknow-UI": "1"}).status_code == 401

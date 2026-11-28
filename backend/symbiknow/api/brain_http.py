@@ -34,12 +34,6 @@ def loopback(scope) -> bool:
     return bool(client) and client[0] in LOOPBACK
 
 
-def admin_request(scope) -> bool:
-    """Brain mode, a loopback client and the admin bearer token: FA's host server, proxying the UI API."""
-    return (brain_mode() and loopback(scope)
-            and access.is_admin_secret(access.bearer(Headers(scope=scope))))
-
-
 def _requirement(path: str) -> str | None:
     """"admin" or "any" (an active key or the admin) for protected paths; None for paths this layer leaves alone."""
     if path in OPEN_PATHS:

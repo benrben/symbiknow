@@ -5,6 +5,7 @@
 /* Hallmark · waive 22 · ink and greys at zero chroma · the catalogue is printed in plain black, as the Ink theme asks */
 /* Hallmark · waive 39b · sort buttons at 24px inside the table head · the head row keeps the catalogue dense and each button fills its header cell */
 /* Hallmark · departs from Ink · failed files take a red tag where Ink keeps one colour · an outline would match the waiting tag and hide a failure */
+/* Hallmark · dropped "Original saved" and "Search ready" from view on files that are ready · the text stays for assistive tech and tests, and every other state still shows */
 /* Hallmark · dismissed 3 · the left rules are blockquotes in document text and evidence, not stripes on cards */
 /* Hallmark · dismissed 28a · a lazy preview image sits in a Cards view row, never the first paint of the file table */
 /* Hallmark · dismissed 49 · these are sentence links and buttons in panels, none wrapped at the widths rendered */
@@ -370,22 +371,6 @@ h4 {
 .switch[data-state="checked"] {
   background: var(--accent);
 }
-.switch-thumb {
-  display: block;
-  background: var(--surface-raised);
-  border-radius: 50%;
-  width: 16px;
-  height: 16px;
-  transition: transform var(--duration-fast);
-}
-.switch-thumb[data-state="checked"] {
-  transform: translateX(12px);
-}
-.tooltip-info {
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-}
 .scope-chips {
   display: flex;
   gap: var(--space-xs);
@@ -613,17 +598,6 @@ main {
 .file-row:focus-within .row-menu {
   opacity: 1;
 }
-.file-status {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  margin: 0;
-  transform: translateY(-50%);
-  font-size: var(--text-sm);
-  color: var(--warning);
-  background: var(--surface);
-  padding: 0 var(--space-3xs);
-}
 .answer-mark {
   display: flex;
   align-items: center;
@@ -676,10 +650,6 @@ main {
   white-space: pre-wrap;
   max-height: 100px;
   overflow: hidden;
-}
-.evidence-count {
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
 }
 .file-grid {
   padding: var(--space-md);
@@ -781,56 +751,6 @@ main {
   color: var(--text-secondary);
   padding: 0;
   text-align: left;
-}
-.subfolder-section {
-  padding: var(--space-sm) var(--space-md);
-  flex-shrink: 0;
-}
-.subfolder-section h3 {
-  margin-bottom: var(--space-xs);
-}
-.subfolder-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: var(--space-sm);
-}
-.subfolder-grid button {
-  padding: var(--space-xs) var(--space-sm);
-  justify-content: flex-start;
-  text-align: left;
-  min-width: 0;
-}
-.subfolder-grid button > svg {
-  flex-shrink: 0;
-}
-.subfolder-grid span {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.subfolder-grid strong {
-  font-size: var(--text-ui);
-  font-weight: 500;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.subfolder-grid small {
-  font-size: var(--text-sm);
-}
-.folder-content-label {
-  border-top: 1px solid var(--border);
-  margin: 0 var(--space-md);
-  padding-top: var(--space-xs);
-  flex-shrink: 0;
-}
-.folder-content-label h3 {
-  margin-bottom: var(--space-3xs);
-}
-.folder-content-label span {
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
 }
 .browse-footer {
   display: flex;
@@ -1589,8 +1509,7 @@ summary {
   top: 12px;
   border: 0;
 }
-.transfers,
-.rebuild-status {
+.transfers {
   font-size: var(--text-sm);
   background: var(--surface-subtle);
   border-bottom: 1px solid var(--border);
@@ -1599,8 +1518,7 @@ summary {
   overflow: auto;
   flex-shrink: 0;
 }
-.transfers > div,
-.rebuild-status {
+.transfers > div {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -1620,17 +1538,10 @@ summary {
   height: 5px;
   accent-color: var(--accent);
 }
-.transfers button,
-.rebuild-status button {
+.transfers button {
   min-height: 26px;
   font-size: var(--text-sm);
   padding: var(--space-3xs) var(--space-xs);
-}
-.rebuild-status > .icon {
-  margin-left: auto;
-}
-.rebuild-status details {
-  max-width: 100%;
 }
 .drop-overlay {
   position: fixed;
@@ -1920,7 +1831,6 @@ summary {
     padding-inline: var(--space-xs);
     gap: var(--space-xs);
   }
-  .tooltip-info,
   .topbar kbd {
     display: none;
   }

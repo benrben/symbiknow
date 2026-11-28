@@ -9,10 +9,6 @@
 .app.reader-expanded:not(:has(.assistant-panel)) > .sidebar-resizer {
   display: none;
 }
-.reader-back-library {
-  margin-bottom: var(--space-sm);
-  text-align: left;
-}
 .original-inventory > header {
   display: flex;
   justify-content: space-between;

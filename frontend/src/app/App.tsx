@@ -70,6 +70,7 @@ const empty: Library = {
 };
 export default function App() {
   const [assistantLauncher, setAssistantLauncher] = useState<HTMLButtonElement | null>(null);
+  const [spacesSlot, setSpacesSlot] = useState<HTMLDivElement | null>(null);
   const [assistantVisible, setAssistantVisible] = useState(false);
   const [library, setLibrary] = useState<Library>(empty),
     [loading, setLoading] = useState(true),
@@ -877,7 +878,7 @@ export default function App() {
         className="back-to-overview"
         onClick={() => setFreeformMap(false)}
       >
-        ← Readable map
+        Readable map
       </button>
       <Suspense
         fallback={
@@ -1028,6 +1029,7 @@ export default function App() {
           Object.values(library.folders).reduce((a, b) => a + b, 0)
         }
         status={status}
+        footer={<ImportFormats maxFileBytes={library.max_file_bytes} />}
         onDelete={(folder, count) =>
           setDeleteTarget({ kind: "folder", folder, count })
         }
@@ -1119,7 +1121,6 @@ export default function App() {
             </>
           }
         />
-        <ImportFormats maxFileBytes={library.max_file_bytes} />
         <TransferPanel {...transfers} />
         <div
           className={
@@ -1205,6 +1206,8 @@ export default function App() {
                   </p>}
                 </div>}
               </div>
+              {/* Folder chips render here from the workspace, so the heading stays one row. */}
+              <div className="heading-spaces" ref={setSpacesSlot} />
               <div className="heading-tools">
                 <div className="library-actions">
                   {view !== "map" && <select aria-label="File layout" title="File layout" value={layout}
@@ -1350,7 +1353,7 @@ export default function App() {
                   view === "map" ? (
                     canvas
                   ) : (
-                    <ConnectedWorkspace featured={focusDoc} selected={selected} folders={recent ? [] : childFolders}
+                    <ConnectedWorkspace featured={focusDoc} selected={selected} folders={recent ? [] : childFolders} spacesSlot={spacesSlot}
                       files={files} group={group} onOpen={openDoc} onFolder={setFolder}
                       onMap={() => { if (focusDoc) setSelectedIds([focusDoc.document_id]); setView("map"); setFreeformMap(false); }} />
                   )

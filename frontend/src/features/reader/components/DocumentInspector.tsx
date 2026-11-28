@@ -1,5 +1,6 @@
 import { readOriginalText, downloadOriginal } from "../../../shared/api/client";
 import { useEffect, useState, useRef, useId } from "react";
+import { createPortal } from "react-dom";
 import * as Tabs from "@radix-ui/react-tabs";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -79,11 +80,14 @@ export function Preview({
   highlights = [],
   libraryId,
   active = true,
+  toolSlot,
 }: {
   doc: Doc;
   highlights?: string[];
   libraryId?: string;
   active?: boolean;
+  // The inspector bar's place for find and section jump; inline when absent.
+  toolSlot?: HTMLElement | null;
 }) {
   const t = useT();
   const dataRevision = useDataRevision();
@@ -255,36 +259,43 @@ export function Preview({
         }
       />
     );
+  // One quiet row: jump to a section, or open the find field.
+  const toolbar = (
+    <div className="reader-toolbar">
+      <ReaderTools
+        content={proseRef}
+        ready={!loading}
+        identity={doc.document_id + ":" + doc.version}
+        libraryId={libraryId}
+      />
+      {headings.length > 0 && (
+        <label className="document-outline">
+          <span className="sr-only">{t("documentInspector.onThisPage")}</span>
+          <select
+            aria-label={t("documentInspector.onThisPage")}
+            value=""
+            onChange={(e) => {
+              const node = document.getElementById(e.target.value);
+              node?.scrollIntoView({ block: "start", behavior: "auto" });
+              node?.focus({ preventScroll: true });
+            }}
+          >
+            <option value="">{t("documentInspector.jumpToSection")}</option>
+            {headings.map((h) => (
+              <option key={h.id} value={h.id}>
+                {" ".repeat(Math.max(0, h.level - 1))}
+                {h.text}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
+  );
   if (k === "Markdown")
     return (
       <div className="document-text-preview">
-        <ReaderTools
-          content={proseRef}
-          ready={!loading}
-          identity={doc.document_id + ":" + doc.version}
-          libraryId={libraryId}
-        />
-        {headings.length > 0 && (
-          <label className="document-outline">
-            {t("documentInspector.onThisPage")}<select
-              aria-label={t("documentInspector.onThisPage")}
-              value=""
-              onChange={(e) => {
-                const node = document.getElementById(e.target.value);
-                node?.scrollIntoView({ block: "start", behavior: "auto" });
-                node?.focus({ preventScroll: true });
-              }}
-            >
-              <option value="">{t("documentInspector.jumpToSection")}</option>
-              {headings.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {" ".repeat(Math.max(0, h.level - 1))}
-                  {h.text}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        {toolSlot ? createPortal(toolbar, toolSlot) : toolbar}
         <div className="prose" ref={proseRef}>
           <Markdown
             highlights={highlights}
@@ -439,6 +450,7 @@ export default function DocumentInspector(p: {
   const portalContainer = usePortalContainer();
   const closeRef = useRef<HTMLButtonElement>(null);
   const readingContent = useRef<HTMLDivElement>(null);
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!p.expanded || p.hidden) return;
     const frame = requestAnimationFrame(() => closeRef.current?.focus());
@@ -705,6 +717,9 @@ export default function DocumentInspector(p: {
       aria-label={p.hidden ? undefined : t("documentInspector.documentInspector")}
       aria-hidden={p.hidden || undefined}
     >
+      <Tabs.Root value={tab} onValueChange={setTab}>
+        {/* One bar: title, meta, tabs and the reading tools; it stacks in the narrow inspector. */}
+        <div className="inspector-bar">
       <div className="inspector-heading">
         <div>
           <h2 title={doc.filename}>
@@ -799,7 +814,6 @@ export default function DocumentInspector(p: {
           </Menu.Portal>
         </Menu.Root>
       </div>
-      <Tabs.Root value={tab} onValueChange={setTab}>
         <Tabs.List className="tabs" aria-label={t("documentInspector.documentTabs")}>
           {[
             "preview",
@@ -832,6 +846,8 @@ export default function DocumentInspector(p: {
             </Tabs.Trigger>
           ))}
         </Tabs.List>
+        <div className="reader-tool-slot" ref={setToolSlot} />
+        </div>
         <div className="inspector-content" ref={readingContent}>
           {/* The original is pinned by ID/version and does not depend on links or metadata. */}
           <Tabs.Content value="preview">
@@ -885,6 +901,7 @@ export default function DocumentInspector(p: {
                 key={doc.document_id + ":" + doc.version}
                 libraryId={p.libraryId}
                 active={!p.hidden}
+                toolSlot={toolSlot}
                 doc={doc}
                 highlights={
                   p.evaluate && !historical && matched?.answer_check?.status === "answers"

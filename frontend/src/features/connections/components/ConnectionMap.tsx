@@ -582,7 +582,7 @@ export default function ConnectionMap(p: {
                   className="map-back-links"
                   onClick={() => p.onLink(undefined)}
                 >
-                  ← All connections for this file
+                  All connections for this file
                 </button>
               </>
             ) : (

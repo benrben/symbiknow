@@ -22,11 +22,13 @@ function DescribeImage({ item, describe }: { item: Transfer; describe: (item: Tr
 export function ImportFormats({ maxFileBytes }: { maxFileBytes: number }) {
   const t = useT();
   return <details className="import-formats">
-    <summary>{t("transferPanel.importFormatsSearchableOrStored")}</summary>
+    <summary>{t("transferPanel.importFormats")}<span className="import-formats-detail"> · {t("transferPanel.searchableOrStoredOnly")}</span></summary>
+    <div className="import-formats-body">
     <p>{t("transferPanel.searchableAfterIndexingTxtPython")}</p>
     <p>{t("transferPanel.storedOnlyPowerpointOlderOffice")}</p>
     <p>{t("transferPanel.imagesPngJpegWebpGif")}</p>
     <p>{t("transferPanel.upTo")}{" "}{Math.round(maxFileBytes / 1048576)} {t("transferPanel.mibPerFileImportCreates")}</p>
+    </div>
   </details>;
 }
 

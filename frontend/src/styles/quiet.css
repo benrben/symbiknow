@@ -1,0 +1,101 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: Ink · redesign: full · the full stamp is in styles/styles.css · v2.0.0 */
+/* Quiet chrome, the layer after Ink: the page title, the search field and Import carry weight; every other control is a plain word. */
+
+/* Labels sit one step above body text, not two. */
+:root:not([data-theme="light"]) button, :root:not([data-theme="light"]) .button, :root:not([data-theme="light"]) select { font-weight: 430; }
+:root[data-theme="light"] button, :root[data-theme="light"] .button, :root[data-theme="light"] select { font-weight: 470; }
+.jev-presence strong, .space-tile > strong, .focus-copy h2 { font-weight: 500; }
+.working-files .section-caption h2 { font-weight: 550; }
+
+/* Top bar: tools without frames, so the search field and Import lead. */
+.topbar .filters-button, .topbar .header-assistants > button, .topbar > .icon {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.topbar .filters-button:hover, .topbar .header-assistants > button:hover, .topbar > .icon:hover,
+.topbar .header-assistants > button[aria-expanded="true"] {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+.topbar .header-assistants > button[aria-expanded="true"] { border-color: var(--border); }
+.topbar .search-method-select { border-color: var(--border); color: var(--text-secondary); }
+
+/* Import formats is a footnote in the sidebar; its details open as a card above it. */
+.sidebar .import-formats { position: relative; flex-shrink: 0; padding: 0 var(--space-md) var(--space-sm); background: none; border: 0; color: var(--text-secondary); }
+.sidebar .import-formats summary { font-size: var(--text-sm); }
+.import-formats-detail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sidebar .import-formats-body { position: absolute; bottom: calc(100% + var(--space-2xs)); left: var(--space-xs); z-index: 30; width: min(440px, calc(100vw - 32px)); padding: var(--space-xs) var(--space-md); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-raised); box-shadow: var(--shadow-float); color: var(--text); line-height: 1.55; }
+
+/* The featured file is one quiet line; its actions read as links until hovered. */
+.focus-actions button:not(.primary) { border-color: transparent; background: transparent; color: var(--text-secondary); }
+.focus-actions button:not(.primary):hover { background: var(--surface-subtle); color: var(--text); }
+
+/* The reader: folder and title on one line, a quiet meta line, the tabs, then the text. */
+.app.reader-expanded .content > .inspector { padding-top: var(--space-sm); }
+.app.reader-expanded .inspector-heading { align-items: center; }
+.app.reader-expanded .inspector-heading > div { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); }
+.app.reader-expanded .inspector-heading > div > p { order: -1; margin: 0; font-size: var(--text-ui); color: var(--text-secondary); }
+.app.reader-expanded .inspector-heading > div > p::after { content: "/"; margin-left: var(--space-xs); color: var(--border-field); }
+.app.reader-expanded .inspector-heading h2 { margin: 0; font-size: var(--text-lg); line-height: 28px; }
+.app.reader-expanded .inspector-meta { margin-bottom: 0; }
+
+/* One search field per screen: the reader's find is an icon until it is used, beside the section jump. */
+.reader-toolbar { position: sticky; top: var(--pane-sticky-top); z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2xs); padding: var(--space-xs) 0; background: var(--surface); }
+.reader-toolbar .reader-tools { position: static; order: 2; flex-wrap: nowrap; padding: 0; border: 0; background: none; }
+.reader-toolbar .document-outline { position: static; padding: 0; border: 0; background: none; }
+.reader-toolbar .document-outline select { max-width: min(260px, 45vw); min-height: 32px; border-color: transparent; background-color: transparent; color: var(--text-secondary); }
+.reader-toolbar .document-outline select:hover { background-color: var(--surface-subtle); color: var(--text); }
+.reader-find { position: relative; flex: none; min-width: 0; }
+.reader-find > svg { position: absolute; left: 9px; color: var(--text-secondary); pointer-events: none; }
+.reader-find input { width: 32px; height: 32px; padding: 0 0 0 30px; border-color: transparent; background: transparent; cursor: pointer; transition: width var(--duration-fast); }
+.reader-find input::placeholder { color: transparent; }
+.reader-find input:hover { background: var(--surface-subtle); }
+.reader-find input:focus, .reader-find input:not(:placeholder-shown) { width: min(260px, 50vw); padding-right: var(--space-xs); border-color: var(--border-field); background: var(--surface-subtle); cursor: text; }
+.reader-find input:focus::placeholder { color: var(--text-secondary); }
+.reader-find input::-webkit-search-cancel-button { display: none; }
+.reader-toolbar .document-outline select { width: auto; field-sizing: content; }
+
+/* The library heading is one row: title and count, folder chips, then the view tools. */
+@media (min-width: 761px) {
+  .connected-app .content-heading { min-height: 0; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); padding: var(--space-sm) var(--space-lg); }
+  .connected-app .content-heading .location-heading { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-sm); }
+  .connected-app .content-heading .location-heading h1 { font-size: var(--text-xl); line-height: 32px; }
+  .connected-app .content-heading .location-heading > p { margin: 0; }
+  .connected-app .heading-tools { margin-left: auto; }
+}
+.heading-spaces { flex: 1 1 200px; min-width: 0; }
+.heading-spaces:empty { display: none; }
+.heading-spaces .space-shelves { padding-block: var(--space-4xs); }
+.heading-spaces .space-tile { min-height: 30px; padding-block: 0; }
+
+/* The file list's caption carries the featured file on the same row. */
+.working-files > .section-caption { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); }
+.working-files > .section-caption > h2 { flex: none; }
+.working-files > .section-caption .focus-document { flex: 1 1 320px; min-width: 0; padding: 0; border: 0; }
+.working-files > .section-caption .focus-copy { flex-wrap: nowrap; justify-content: flex-end; }
+.working-files > .section-caption .focus-copy > p.focus-meta { flex: 0 1 auto; }
+.working-files > .content-card { height: 150px; margin-bottom: var(--space-sm); box-shadow: none; }
+
+/* The expanded reader keeps its title, tabs, tools and actions on one bar above the text. */
+.inspector-bar { flex-shrink: 0; }
+@media (min-width: 761px) {
+  .app.reader-expanded .inspector-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-xs); border-bottom: 1px solid var(--border); }
+  .app.reader-expanded .inspector-bar > .inspector-heading, .app.reader-expanded .inspector-bar > .inspector-meta { display: contents; }
+  .app.reader-expanded .inspector-bar .inspector-heading > div { order: 1; flex: 0 1 auto; min-width: 0; margin-right: var(--space-sm); }
+  .app.reader-expanded .inspector-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app.reader-expanded .inspector-bar > .tabs { order: 2; align-self: stretch; border-bottom: 0; }
+  .app.reader-expanded .inspector-bar .tabs button { padding-inline: var(--space-sm); }
+  .app.reader-expanded .inspector-bar > .reader-tool-slot { order: 3; margin-left: auto; }
+  .app.reader-expanded .inspector-bar .inspector-meta > span { display: none; }
+  .app.reader-expanded .inspector-bar .inspector-meta > .freshness-trigger { order: 4; }
+  .app.reader-expanded .inspector-bar .inspector-meta > button.icon { order: 5; }
+  .app.reader-expanded .inspector-bar .reader-expand { order: 6; }
+  .app.reader-expanded .inspector-bar .reader-expand > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .app.reader-expanded .inspector-bar .close-inspector { order: 7; }
+  .app.reader-expanded .inspector-bar > * { margin-block: var(--space-2xs); }
+  .app.reader-expanded .inspector-bar > .tabs { margin-block: 0; }
+}
+.reader-tool-slot:empty { display: none; }
+.reader-tool-slot .reader-toolbar { position: static; padding: 0; background: none; }
+.sidebar:has(.import-formats[open]) { position: relative; z-index: 40; }

@@ -10,6 +10,7 @@ import "./styles/redesign.css";
 import "./styles/knowledge-icons.css";
 import "./styles/connected-workspace.css";
 import "./styles/ink.css";
+import "./styles/quiet.css";
 import "./features/appearance/preferences";
 // This app is the original, with its own name and logo.
 const words = { "sidebar.brandName": "Symbiknow" };

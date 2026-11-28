@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useId } from "react";
+import { useEffect, useRef, useState, useId, type ReactNode } from "react";
 import { Folder, Clock3, HardDrive, MoreHorizontal, ChevronRight, ChevronDown, Pencil, FolderInput, Trash2 } from "lucide-react";
 import { LibraryIcon as FileText, UnfiledIcon as Inbox } from "../../../shared/components/KnowledgeIcons";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -34,6 +34,7 @@ export default function Sidebar(p: {
   onChoose: (folder?: string, recent?: boolean) => void;
   onDelete: (folder: string, count: number) => void;
   onEdit: (action: "rename-folder" | "move-folder", folder: string) => void;
+  footer?: ReactNode;
 }) {
   const t = useT();
   const portalContainer = usePortalContainer();
@@ -321,6 +322,7 @@ export default function Sidebar(p: {
           </small>}
         </div>
       </div>
+      {p.footer}
     </aside>
   );
 }

@@ -22,6 +22,8 @@ input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea {
 
 /* The catalogue leads: spaces are one line, the featured file one strip. */
 .connected-workspace { display: flex; flex-direction: column; gap: var(--space-md); }
+.file-readiness[data-state="ready"] { inset-block-start: 0; inset-inline-end: 0; }
+.file-description.file-readiness-meta { position: relative; }
 .space-section .section-caption, .file-readiness[data-state="ready"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .space-shelves { display: flex; flex-wrap: nowrap; gap: var(--space-xs); max-height: none; overflow-x: auto; overflow-y: clip; padding: var(--space-4xs); scrollbar-width: thin; }
 .space-tile { display: inline-flex; flex: none; align-items: center; gap: var(--space-xs); min-height: 32px; padding: var(--space-2xs) var(--space-sm); border-radius: var(--radius-control); background: transparent; }
@@ -61,7 +63,7 @@ input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea {
 /* One container per screen: panels are rules, not boxes holding boxes. */
 .grid-file .content-card, .grid-file .card-prose { background: none; box-shadow: none; }
 .grid-file { box-shadow: none; }
-.folder-container { background: none; box-shadow: none; }
+.folder-container, .react-flow__node-folder { background: none; box-shadow: none; }
 .inventory-meta { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); }
 
 /* A phone reads names first: the row stacks, the filename takes the width. */
@@ -91,6 +93,9 @@ input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea {
 
 @media (max-width: 760px) {
   .file-hint-pointer { display: none; }
+  .focus-actions { flex-wrap: nowrap; width: 100%; }
+  .focus-actions button { flex: 1 1 auto; padding-inline: var(--space-xs); font-size: var(--text-sm); white-space: nowrap; justify-content: center; }
+  .connected-app .library-actions > .freshness-trigger, .connected-app .library-actions > .workspace-map-toggle { padding-inline: var(--space-xs); font-size: var(--text-sm); }
   .connected-app .heading-tools .library-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-xs); width: 100%; }
   .connected-app .library-actions > *, .connected-app .library-actions > .workspace-map-toggle { flex: none; width: auto; min-width: 0; grid-column: auto; }
   .file-table .actions-cell { display: block; text-align: left; }

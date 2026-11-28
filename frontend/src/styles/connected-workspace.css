@@ -59,8 +59,6 @@
 .space-tile > small { font-size: var(--text-sm); color: var(--text-secondary); }
 .space-tile:hover { background: var(--selection); border-color: var(--accent); }
 .focus-document { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, .75fr); gap: var(--space-lg); padding: var(--space-lg); border: 1px solid var(--border); border-radius: var(--radius-card); background: linear-gradient(115deg, var(--selection), var(--surface-subtle)); min-height: 192px; }
-.eyebrow { display: flex; align-items: center; gap: var(--space-xs); color: var(--accent); font-size: var(--text-sm); }
-.live-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .focus-copy h2 { font-size: var(--text-xl); line-height: 1.25; margin: var(--space-md) 0 var(--space-sm); font-weight: 550; overflow-wrap: anywhere; }
 .focus-copy > p { font-size: var(--text-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
 .focus-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-lg); }

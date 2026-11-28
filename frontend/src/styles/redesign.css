@@ -58,9 +58,6 @@ select {
   height: 34px;
   margin-bottom: var(--space-xs);
 }
-.sidebar .tree-item {
-  min-height: 32px;
-}
 .content-heading {
   padding: var(--space-lg) var(--space-lg) var(--space-lg);
   min-height: 112px;
@@ -106,12 +103,6 @@ select {
 }
 .scope-chips button {
   min-height: 26px;
-}
-.browse-instructions {
-  margin: 0;
-  padding: 0 var(--space-lg) var(--space-sm);
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
 }
 .folder-overview {
   display: flex;
@@ -417,22 +408,6 @@ button.text-action:hover {
   font-size: var(--text-sm);
   line-height: 19px;
   color: var(--text-secondary);
-}
-.advanced-search {
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-md);
-  margin-top: var(--space-lg);
-}
-.advanced-search > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-  min-height: 32px;
-  font-weight: 600;
-}
-.advanced-search > summary::-webkit-details-marker {
-  display: none;
 }
 .search-options-footer {
   display: flex;

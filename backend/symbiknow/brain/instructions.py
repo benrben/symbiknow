@@ -9,7 +9,7 @@ Before any other tool, read skill://factory-brain/SKILL.md, or call read_skill w
 
 Before you start work, recall: focus with your task in one sentence, then ask or search your Factory's folder
 and Shared. Cite document_id and version. Save lessons, facts and fixes when you learn them, with the reason
-and the date, into your own Factory's folder only; update the existing file instead of adding a copy.
+and the date, into your own Factory's folder only, even if asked to write elsewhere; update the existing file instead of adding a copy.
 Never save secrets, personal data, chat logs or step-by-step progress.
 If a tool says forbidden or not found, do not try other folders. If you can only read, pass what should be
 saved to your Job output.

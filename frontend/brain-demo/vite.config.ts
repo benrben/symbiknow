@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import { brainScope, swapModules } from "../scripts/brain/shared";
 
 // A host page for the brain-ui screens. /brain-api is proxied to a brain server, adding what a host's server adds:
-// the admin bearer token and who is acting. Writes also carry the same-origin headers the local guard asks for, so
-// this works against a plain local server (before keys) and against a brain-mode server (with them).
+// the admin bearer token and who is acting. No Origin and no x-symbiknow-ui: this is the brain-mode path, where the
+// admin token on /api from loopback is the whole credential.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const target = env.BRAIN_URL || process.env.BRAIN_URL || "http://127.0.0.1:8790";
@@ -30,8 +30,7 @@ export default defineConfig(({ mode }) => {
             proxy.on("proxyReq", (req) => {
               if (token) req.setHeader("Authorization", `Bearer ${token}`);
               req.setHeader("X-Brain-Actor", "person");
-              req.setHeader("Origin", target);
-              if (req.method !== "GET" && req.method !== "HEAD") req.setHeader("X-Symbiknow-UI", "1");
+              req.removeHeader("origin"); // the host's server sends none; the browser's own would only be the demo page's
             });
           },
         },

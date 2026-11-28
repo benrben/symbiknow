@@ -115,7 +115,8 @@ export default function FileList(p: {
       case undefined:
       case "":
       case "evaluated": return "";
-      case "not_evaluated": return t("fileList.notPlacedInAFolderYet");
+      // "not_evaluated" only says nothing sorted it automatically; a file someone put in a folder is placed.
+      case "not_evaluated": return d.folder ? "" : t("fileList.notPlacedInAFolderYet");
       default: return t("fileList.organizationStatus", { status: d.organization_status.replaceAll("_", " ") });
     }
   };

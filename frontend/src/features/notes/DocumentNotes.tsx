@@ -205,6 +205,7 @@ export default function DocumentNotes(p: { doc: Doc; onOpenFile: (doc: Doc) => v
                     {n.reason ? `: ${n.reason}` : ""}
                   </p>
                   <WrittenBy record={n} />
+                  {n.resolved_written_by && <WrittenBy value={n.resolved_written_by} />}
                   <NoteLine note={n} />
                 </li>
               ))}

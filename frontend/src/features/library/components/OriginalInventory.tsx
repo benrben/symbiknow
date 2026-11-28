@@ -195,7 +195,7 @@ export default function OriginalInventory(p: {
           {page && (
             <>
               <p role="status">
-                {t(Object.keys(filters).length ? "originalInventory.summaryFiltered" : "originalInventory.summary", { total: page.total_originals, shown: page.documents.length })}
+                {t(Object.keys(filters).length ? "originalInventory.summaryFiltered" : "originalInventory.summary", { total: page.total_originals ?? 0, shown: page.documents.length })}
               </p>
               {!page.documents.length && (
                 <p>

@@ -73,6 +73,7 @@ export default function FreshnessPanel({ onOpen }: { onOpen: (doc: Doc) => void 
                     </p>
                     <blockquote className="note-line"><small>{t("documentNotes.line")} {n.line_number}</small>{n.line}</blockquote>
                     <WrittenBy record={n} />
+                    {n.resolved_written_by && <WrittenBy value={n.resolved_written_by} />}
                   </li>
                 ),
               )}

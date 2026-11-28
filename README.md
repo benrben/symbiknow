@@ -96,7 +96,10 @@ dependency and runs on its own data folder and port. Every Factory's agents shar
 its screens in FA's own "Brain" tab. Ben's own app (`sh scripts/dev.sh`, port 8765) does not change.
 
 It needs no Node, no shell setup and no Rust. The wheel carries prebuilt `rocfl` and `symbiknow-ocfl-reader` for
-macOS arm64 and Linux x86_64/aarch64 (built by `scripts/brain/build_native.sh`). The three local models (about
+macOS arm64 and Linux x86_64/aarch64 (built by `scripts/brain/build_native.sh`).
+Supported platforms: macOS on Apple Silicon (arm64), and Linux x86_64 and aarch64. Intel Macs are not supported:
+PyTorch 2.14.1, which this project pins, has no macOS x86_64 wheel (PyPI's last one is 2.2.2), so brain mode cannot be
+installed there whatever the native helpers do. The three local models (about
 750 MB) download by themselves on first start into `<data-dir>/models`, each checked against its SHA-256. There is no
 in-app agent chat, no Jev and no other hosted call.
 
@@ -112,6 +115,24 @@ npm install /path/to/brain-ui-0.1.0.tgz     # the screens; build it with `npm --
 Python 3.12 or 3.13. Do not install from a `git+https` URL without `GIT_LFS_SKIP_SMUDGE=1`: the repository keeps the
 models in Git LFS. `SYMBIKNOW_BRAIN_MODELS_SOURCE` (an https base URL, or a folder laid out like `models/senses`)
 replaces the download source, for offline installs.
+
+On Linux, `torch` from PyPI pulls in about 4 GB of NVIDIA CUDA libraries that a CPU-only brain never uses (the venv is
+6.0 GB). To keep it near 1.6 GB, make `torch` and `torchvision` direct dependencies of FA's own project and point them
+at PyTorch's CPU index (a `[tool.uv.sources]` entry only applies to the project that writes it, so it must be FA's):
+
+```toml
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+torchvision = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+```
+
+with `torch==2.14.1` and `torchvision==0.29.1` in FA's `dependencies`. Checked on Linux aarch64: `scripts/brain/smoke.py`
+passes the same 127 checks.
 
 **2. Start and stop**
 

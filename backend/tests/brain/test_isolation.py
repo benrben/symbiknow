@@ -82,13 +82,13 @@ def test_focus_notes_and_imagine_are_scoped(library):
         focus = server.focus("cat", limit=20)
         assert {d["document_id"] for d in focus["documents"]} <= {library.docs[n]["document_id"] for n in ("a1", "a2", "s1")}
         lines = server.imagine("The cat in Factory A listens on port 8001.", "The cat in Factory A listens on port 9000.")
-        assert {l["document_id"] for l in lines["lines"]} <= {library.docs[n]["document_id"] for n in ("a1", "a2", "s1")}
+        assert {x["document_id"] for x in lines["lines"]} <= {library.docs[n]["document_id"] for n in ("a1", "a2", "s1")}
     with access.use(library.kb):
         # Factory B's imagine for a line only A states finds nothing of A's.
         assert server.imagine("The cat in Factory A listens on port 8001.", "The cat in Factory A listens on port 9000.")["lines"] == []
     with access.use(library.admin):
         everywhere = server.imagine("The cat listens on port 8001.", "The cat listens on port 9000.")
-        assert library.docs["a1"]["document_id"] in {l["document_id"] for l in everywhere["lines"]}
+        assert library.docs["a1"]["document_id"] in {x["document_id"] for x in everywhere["lines"]}
 
 
 def test_notes_are_scoped_and_carry_the_writer(library):

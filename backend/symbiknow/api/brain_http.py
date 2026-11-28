@@ -86,7 +86,12 @@ async def mcp_middleware(ctx, call_next):
     if not brain_mode():
         return await call_next(ctx)
     request = ctx.request
-    principal = access.resolve(request.headers) if request is not None else None
+    if request is None:
+        # No HTTP request means stdio or an in-process client: the caller started this process and already owns the
+        # data directory, so it acts as the admin. Every HTTP message (both transports) carries its request.
+        principal = access.Principal(access.ADMIN, admin=True)
+    else:
+        principal = access.resolve(request.headers)
     if principal is None:
         raise MCPError(code=INVALID_REQUEST, message="Authentication required: send Authorization: Bearer <key>")
     with access.use(principal):

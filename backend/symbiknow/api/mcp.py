@@ -30,7 +30,6 @@ from typing_extensions import Required, TypedDict
 from symbiknow.api.brain_http import mcp_middleware
 from symbiknow.api.skills import skills_extension
 from symbiknow.brain import access
-from symbiknow.brain.config import brain_mode
 from symbiknow.brain.instructions import BRAIN_INSTRUCTIONS
 from symbiknow.library import storage
 from symbiknow.core.application import configure_application_factory

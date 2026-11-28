@@ -1,6 +1,6 @@
 """One bounded, reusable Docling worker lane; no embedding model lives here."""
 
-from symbiknow.core.paths import REPO_ROOT
+from symbiknow.core.paths import REPO_ROOT, SOURCE_CHECKOUT
 
 import atexit
 import json
@@ -46,7 +46,7 @@ class ConversionManager:
         process = subprocess.Popen(
             self.command or [sys.executable, "-m", "symbiknow.ingestion.conversion.worker", str(os.getpid()), str(self.idle_seconds)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, bufsize=1, cwd=REPO_ROOT,
+            text=True, bufsize=1, cwd=REPO_ROOT if SOURCE_CHECKOUT else None,
         )
         self.process = process
         responses = self.responses

@@ -17,6 +17,7 @@ from starlette.staticfiles import StaticFiles
 from symbiknow.api import brain_http
 from symbiknow.brain.config import brain_mode
 from symbiknow.api import mcp as server
+from symbiknow.brain.config import brain_mode
 from symbiknow.library import storage
 from symbiknow.organization.policy import clean_text
 from symbiknow.library.service import public
@@ -557,7 +558,28 @@ class LocalProtection:
         await self.app(scope, receive, send)
 
 
+# --- brain mode (headless server for other programs): no UI, no chat routes, GET /health ---
+async def brain_health(_request):
+    from symbiknow.brain import runtime as brain_runtime
+
+    return JSONResponse(brain_runtime.STATE.health(), headers={"Cache-Control": "no-store"})
+
+
+def create_brain_app():
+    from symbiknow.brain import runtime as brain_runtime
+
+    app = server.mcp.streamable_http_app()
+    brain_runtime.start_model_fetch(server.DATA_DIR)  # downloads in the background; /health reports progress
+    app.router.routes.append(Route("/health", brain_health, methods=["GET"]))
+    app.router.routes.append(Route("/api/{action}", api, methods=["GET", "POST"]))
+    app.add_middleware(LocalProtection)
+    return app
+# --- end brain mode ---
+
+
 def create_app():
+    if brain_mode():
+        return create_brain_app()
     # SDK 2.3 enters server.lifespan once in its HTTP manager, sharing it across
     # all MCP sessions and the browser. Mounting a separate owner is unnecessary.
     app = server.mcp.streamable_http_app()

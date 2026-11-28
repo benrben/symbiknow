@@ -6,7 +6,7 @@ filenames are metadata, never storage paths. No OCFL inventory is written here.
 
 from __future__ import annotations
 
-from symbiknow.core.paths import REPO_ROOT
+from symbiknow.core import native
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -66,10 +66,7 @@ def _check_binary(binary: str) -> str:
 
 
 def _binary() -> str:
-    local = REPO_ROOT / ".tools/native/bin/rocfl"
-    binary = os.environ.get("ROCFL_BIN") or (
-        str(local) if local.exists() else shutil.which("rocfl")
-    )
+    binary = native.find("rocfl", "ROCFL_BIN")
     if not binary:
         raise StorageError("rocfl 1.7.0 is missing; install it and set ROCFL_BIN")
     return _check_binary(binary)
@@ -217,8 +214,7 @@ class _MetadataReader:
                     stream.close()
 
     def _start(self):
-        local = REPO_ROOT / ".tools/native/bin/symbiknow-ocfl-reader"
-        binary = str(local) if local.exists() else shutil.which("symbiknow-ocfl-reader")
+        binary = native.find("symbiknow-ocfl-reader")
         if not binary:
             raise StorageError("Install the pinned OCFL reader: scripts/setup/install_ocfl_reader.sh")
         result = subprocess.run([binary, "--version"], capture_output=True, timeout=10)

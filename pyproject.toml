@@ -25,6 +25,7 @@ dependencies = [
 [project.scripts]
 symbiknow = "symbiknow.api.mcp:main"
 symbiknow-client = "symbiknow.cli.client:main"
+symbiknow-brain = "symbiknow.brain.cli:main"
 
 [dependency-groups]
 dev = [

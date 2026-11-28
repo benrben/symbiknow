@@ -34,11 +34,13 @@ from symbiknow.library import storage
 from symbiknow.core.application import configure_application_factory
 from symbiknow.search.pointer import ASK_LIMIT, MAX_ASK_LIMIT
 from symbiknow.skills import catalog as skill_catalog
+from symbiknow.brain.config import brain_mode
 
 try:
     from dotenv import load_dotenv
 
-    load_dotenv(REPO_ROOT / ".env")
+    if not brain_mode():  # brain mode runs from an installed package and reads no .env from the working directory
+        load_dotenv(REPO_ROOT / ".env")
 except ImportError:
     pass
 
@@ -187,6 +189,11 @@ def reconcile_once(document_ids=None) -> int:
 
 def _worker() -> None:
     context = application()
+    if brain_mode():  # brain mode: index nothing until the models have been fetched and checked
+        from symbiknow.brain import runtime as brain_runtime
+
+        if not brain_runtime.wait_for_models(stop):
+            return
     marker = DATA_DIR / "temp" / "work-bootstrap.json"
     bootstrap_retry = 0.0
     while not stop.is_set():
@@ -247,19 +254,29 @@ def _warmup_worker():
     from symbiknow.embeddings.runtime import get_embedder
     from symbiknow.embeddings.scheduling import BACKGROUND_WORK
 
+    brain_failure = None
+    if brain_mode():  # brain mode: wait for the model download, report the result to GET /health
+        from symbiknow.brain import runtime as brain_runtime
+
+        if not brain_runtime.wait_for_models(stop):
+            return
     token = BACKGROUND_WORK.set(True)
     try:
         if not stop.is_set():
             get_embedder().embed_query("Search ready")
             _reembed_stale()
-    except Exception:
+    except Exception as exc:
+        brain_failure = f"Eyes text search failed to load: {exc}"
         log.exception("Eyes text search unavailable; originals and keyword search remain available")
     try:
         _wake_senses()
-    except Exception:
+    except Exception as exc:
+        brain_failure = brain_failure or f"Senses failed to load: {exc}"
         log.exception("Senses warmup failed; search keeps its plain order and no change lists are made")
     finally:
         BACKGROUND_WORK.reset(token)
+    if brain_mode() and not stop.is_set():
+        brain_runtime.warm_finished(brain_failure)
 
 
 def _reembed_stale():

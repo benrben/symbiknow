@@ -16,19 +16,20 @@ import uuid
 import zlib
 from collections import Counter
 
+from symbiknow.organization.status import NOT_EVALUATED
+
 _FILES_LOCK = threading.RLock()
 _LEASES = Counter()
-_PREPARED = set()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS documents(
  id TEXT PRIMARY KEY,filename TEXT NOT NULL,mime_type TEXT NOT NULL,created_at TEXT NOT NULL,
  folder TEXT NOT NULL,status TEXT NOT NULL,proposal INTEGER NOT NULL,payload TEXT NOT NULL);
+-- proposal is retired (always 0); the column stays so projection files written earlier remain valid.
 CREATE INDEX IF NOT EXISTS by_filename ON documents(filename,id);
 CREATE INDEX IF NOT EXISTS by_type ON documents(mime_type,id);
 CREATE INDEX IF NOT EXISTS by_date ON documents(created_at,id);
-CREATE INDEX IF NOT EXISTS by_proposal ON documents(proposal,id);
 CREATE TABLE IF NOT EXISTS membership(
  scope TEXT NOT NULL,id TEXT NOT NULL,filename TEXT NOT NULL,mime_type TEXT NOT NULL,created_at TEXT NOT NULL,
  PRIMARY KEY(scope,id));
@@ -80,16 +81,11 @@ def connection(root, create=False, *, file=None):
                 del _LEASES[file]
 
 
-def release_generation(root, name):
-    with _FILES_LOCK:
-        _PREPARED.discard((Path(root) / "index" / name).resolve())
-
-
 def prune(root):
-    """Discard at most 64 obsolete projections, preserving readers/preparation."""
+    """Discard at most 64 obsolete projections (left by earlier publications), preserving readers."""
     from itertools import islice
     with _FILES_LOCK:
-        protected = {path(root).resolve(), *_LEASES, *_PREPARED}
+        protected = {path(root).resolve(), *_LEASES}
         removed = 0
         for file in islice((Path(root) / "index").glob("organization-read*.sqlite3"), 256):
             if file.name != "organization-read.sqlite3" and not re.fullmatch(r"organization-read-[0-9a-f]{32}\.sqlite3", file.name):
@@ -111,7 +107,8 @@ def ready(root):
 def fingerprint(root):
     from symbiknow.search.index import revisions
     from symbiknow.library.storage import source_revision
-    return json.dumps([3, revisions(root), source_revision(root)], sort_keys=True)
+    # 4: the failed/pending organization counters are gone, so projections written earlier rebuild once.
+    return json.dumps([4, revisions(root), source_revision(root)], sort_keys=True)
 
 
 def checkpoint(root):
@@ -150,11 +147,6 @@ def counter_keys(row):
     keys += [("folder-casefold", " / ".join(parts[:i]).casefold()) for i in range(1, len(parts) + 1)]
     for group in set(row.get("groups", [])):
         keys += [("group", group), ("group-folder:" + group, folder)]
-    state = row.get("organization_status", "")
-    if "failed" in state:
-        keys.append(("state", "organization_failed"))
-    if state in {"pending", "reset_pending"} and row.get("status") == "indexed":
-        keys.append(("state", "organization_pending"))
     if not folder and not row.get("_manual", False):
         keys.append(("special", "unfiled_review_count"))
     return keys
@@ -178,19 +170,9 @@ def _put(db, row=None, identity=None):
         db.execute(f"DELETE FROM {table} WHERE {column}=?", (identity,))
     if row is None:
         return
-    state = json.loads(row.get("organization_json") or "{}")
-    # This is an indexed candidate bit, not a verdict; bounded final validation
-    # in DecisionService retains the existing evidence policy.
-    from symbiknow.ai.jev import SUBJECT_CONFIDENCE
-    outcome = state.get("ownership", {}).get("outcome", "")
-    proposal = int(state.get("status") == "evaluated" and (
-        outcome == "multiple_projects" or (outcome.startswith("o") and outcome[1:].isdigit())
-        or (outcome == "accepted" and state.get("folder_confidence", 1) < SUBJECT_CONFIDENCE)
-        or any(not item.get("accepted") and .5 <= item.get("topic", 0) < .8
-               for item in state.get("link_evaluations", []))))
     values = (row.get("filename", ""), row.get("mime_type", ""), row.get("created_at", ""))
     db.execute("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?)",
-               (identity, *values, row.get("folder", ""), row.get("status", "pending"), proposal,
+               (identity, *values, row.get("folder", ""), row.get("status", "pending"), 0,
                 zlib.compress(json.dumps({k: v for k, v in row.items() if k not in {"source", "index_error", "organization_json", "links_json"}}, ensure_ascii=False, separators=(",", ":")).encode())))
     db.executemany("INSERT INTO membership VALUES(?,?,?,?,?)", [(s, identity, *values) for s in scopes(row)])
     db.executemany("INSERT OR IGNORE INTO edges VALUES(?,?)", [(identity, link["document_id"])
@@ -237,53 +219,11 @@ def rebuild(root):
     checkpoint(root)
 
 
-def prepare_generation(root, publication, capture):
-    """Prepare a new projection off-path; final revision guards bind its inputs."""
-    from symbiknow.search.index import INDEX_LOCK, captured_metadata_page, publish_scope_postings
-    from symbiknow.organization.store import overlay, _pinned
-    from symbiknow.organization.edits import overrides
-    name = "organization-read-" + uuid.uuid4().hex + ".sqlite3"
-    target = Path(root) / "index" / name
-    table = _pinned(str(Path(root).resolve()), publication["table"], publication["version"])
-    with _FILES_LOCK:
-        _PREPARED.add(target.resolve())
-    after = ""
-    try:
-        with connection(root, create=True, file=target) as db:
-            while True:
-                with INDEX_LOCK:
-                    batch = captured_metadata_page(root, capture, after, 128)
-                    if not batch:
-                        break
-                    old = overlay(root, batch)
-                    rows = overlay(root, batch, publication_table=table)
-                    manual = overrides(root, [r["document_id"] for r in rows])
-                    # Add future candidates without removing current candidates.
-                    # Final organization/evidence guards still decide membership.
-                    publish_scope_postings(root, rows, additional=old)
-                for row in rows:
-                    _put(db, {**row, "_manual": row["document_id"] in manual})
-                after = batch[-1]["document_id"]
-            db.execute("INSERT INTO meta VALUES('ready','1')")
-            db.execute("INSERT INTO meta VALUES('scope_postings','1')")
-            db.execute("INSERT INTO meta VALUES('revision',?)", (uuid.uuid4().hex,))
-        return name
-    except BaseException:
-        release_generation(root, name)
-        target.unlink(missing_ok=True)
-        raise
-
-
 def related(root, identity, *, dependencies=False, limit=100, after=""):
     with connection(root) as db:
         table = "dependencies" if dependencies else "edges"
         return [r[0] for r in db.execute(f"SELECT source FROM {table} WHERE target=? AND source>? ORDER BY source LIMIT ?",
                                        (identity, after, limit))]
-
-
-def candidates(root, after="", limit=100, inclusive=False):
-    with connection(root) as db:
-        return [r[0] for r in db.execute(f"SELECT id FROM documents WHERE proposal=1 AND id {'>=' if inclusive else '>'} ? ORDER BY id LIMIT ?", (after, limit))]
 
 
 def source_changed(root, identity):
@@ -299,7 +239,7 @@ def source_changed(root, identity):
             if found:
                 row = decode(found[0])
                 row.update(folder=row.get("folder", "") if row.get("_manual") else "", groups=[],
-                           links_json="[]", organization_json="{}", organization_status="pending")
+                           links_json="[]", organization_json="{}", organization_status=NOT_EVALUATED)
                 if key == identity:
                     row.update(status="pending", indexed_version="")
                 _put(db, row)

@@ -69,8 +69,8 @@ def test_folder_topics_scope_and_manual_wins(library):
 
 def test_replacement_changes_graph_and_exact_anchors(library):
     context, source, target, state, args, passages, _ = library
-    from symbiknow.ai.proof import make_reviewed_proof
-    value = dict(state["links"][0], relation="related", proof=make_reviewed_proof(
+    from symbiknow.organization.link_proof import reviewed_proof
+    value = dict(state["links"][0], relation="related", proof=reviewed_proof(
         source, target, *passages, relation="related", actor="user", reason=args["reason"]))
     context.corrections.apply(dict(args, action="supersede-link", previous=state["links"][0], value=value))
     links = json.loads(row(library)["links_json"])
@@ -115,8 +115,8 @@ def test_bad_span_rejected(library):
 
 def test_superseded_proof_is_revalidated_at_publication(library):
     context, source, target, state, args, passages, _ = library
-    from symbiknow.ai.proof import make_reviewed_proof
-    value = dict(state["links"][0], relation="related", proof=make_reviewed_proof(
+    from symbiknow.organization.link_proof import reviewed_proof
+    value = dict(state["links"][0], relation="related", proof=reviewed_proof(
         source, target, *passages, relation="related", actor="user", reason=args["reason"]))
     state["links"] = [value]
     index.save_organization(context.DATA_DIR, source["document_id"], source["version"], state)
@@ -135,11 +135,11 @@ def test_deletion_removes_copied_passages(library):
 
 def test_accepted_link_can_gain_evidence_without_replacing_user_decision(library):
     context, source, target, state, args, passages, _ = library
-    from symbiknow.ai.proof import make_reviewed_proof
+    from symbiknow.organization.link_proof import reviewed_proof
     old = state['links'][0]
     old.update(relation='related', reviewed_by='user', decision_id='accepted-original')
     index.save_organization(context.DATA_DIR, source['document_id'], source['version'], state)
-    added = dict(old, proof=make_reviewed_proof(source, target, *passages,
+    added = dict(old, proof=reviewed_proof(source, target, *passages,
                  relation='related', actor='agent', reason=args['reason']))
     context.corrections.apply(dict(args, action='supplement-link', previous=old, value=added))
     active = json.loads(row(library)['links_json'])[0]
@@ -159,35 +159,3 @@ def test_history_read_keeps_correction_action_and_current_effective_topics(libra
     assert history["current"]["topics"] == ["Research"]
 
 
-def test_reset_retires_earlier_corrections_keeps_history_and_honors_later_ones(library):
-    context, source, _, state, args, _, _ = library
-    root, identity = context.DATA_DIR, source["document_id"]
-    folder = context.corrections.apply(dict(args, action="correct-folder", value="Atlas / Engine"))
-    topics = context.corrections.apply(dict(args, action="replace-topics", value=["Research"],
-                                            expected_correction_revision=folder["id"]))
-    retracted = context.corrections.apply(dict(args, action="retract-link", previous=state["links"][0],
-                                               expected_correction_revision=topics["id"]))
-    assert (row(library)["folder"], row(library)["groups"]) == ("Atlas / Engine", ["Research"])
-    assert corrections.reset(root, [identity], grouping=True, links=False, request_id="r1") == [identity]
-    corrections.reset(root, [identity], grouping=True, links=False, request_id="r1")  # Replay.
-    current = row(library)
-    assert (current["folder"], current["groups"]) == ("Wrong", ["Wrong / Read"])
-    assert not json.loads(current["links_json"])  # Links were not part of this reset.
-    corrections.reset(root, [identity], grouping=False, links=True, request_id="r2")
-    assert json.loads(row(library)["links_json"]) == state["links"]
-    history = context.corrections.inspect(identity)["history"]
-    assert [h["action"] for h in history] == ["correct-folder", "replace-topics", "retract-link",
-                                             "reset-corrections", "reset-corrections"]
-    later = context.corrections.apply(dict(args, action="correct-folder", value="Atlas / Later",
-                                           expected_correction_revision=history[-1]["id"]))
-    assert row(library)["folder"] == "Atlas / Later"
-    assert json.loads(index.get_document_status(root, identity)["organization_json"])["correction_ids"] == [later["id"]]
-    assert retracted["id"] in {h["id"] for h in context.corrections.inspect(identity)["history"]}
-
-
-def test_reset_without_corrections_or_scope_changes_nothing(library):
-    context, source, *_ = library
-    assert corrections.reset(context.DATA_DIR, [source["document_id"]], grouping=True, links=True, request_id="r") == []
-    context.corrections.apply(dict(library[4], action="correct-folder", value="Atlas / Engine"))
-    assert corrections.reset(context.DATA_DIR, [source["document_id"]], grouping=False, links=False, request_id="r") == []
-    assert row(library)["folder"] == "Atlas / Engine"

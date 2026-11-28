@@ -14,6 +14,7 @@ import pyarrow as pa
 
 from symbiknow.embeddings.runtime import get_embedder
 from symbiknow.core.cache import CoalescingCache, dependency_key
+from symbiknow.organization.status import NOT_EVALUATED
 
 INDEX_LOCK = threading.RLock()
 
@@ -29,7 +30,7 @@ def hybrid_reranker(query):
 
 
 class IndexChangedError(ValueError):
-    """A derived snapshot changed before any Jev evaluation began."""
+    """A derived snapshot changed before the search finished reading it."""
 
 
 def _literal(value: str) -> str:
@@ -132,7 +133,7 @@ def _document_row(metadata, **updates):
         "folder": "",
         "groups": [],
         "links_json": "[]",
-        "organization_status": "pending",
+        "organization_status": NOT_EVALUATED,
         "organization_json": "{}",
         "created_at": metadata.get("created_at", ""),
     }
@@ -241,6 +242,33 @@ def document_statuses(data_dir, document_ids, columns=None):
         rows = table.search().where(where).select(DOCUMENT_SCHEMA.names).limit(len(identities)).to_list()
         return {row["document_id"]: ({key: row[key] for key in columns} if columns else row)
                 for row in overlay(data_dir, rows)}
+
+
+def active_text_chunks(data_dir):
+    """{(document_id, version): [text chunk texts in document order]} for every active text chunk."""
+    with INDEX_LOCK:
+        table = _table(data_dir, "chunks")
+        if table is None:
+            return {}
+        rows = table.search().where("active = true").select(["document_id", "version", "chunk_id", "text"]) \
+            .limit(max(1, table.count_rows())).to_list()
+    by_doc = {}
+    for row in rows:
+        if ":t" in row["chunk_id"]:
+            by_doc.setdefault((row["document_id"], row["version"]), []).append(row)
+    return {key: [r["text"] for r in sorted(chunks, key=lambda r: int(r["chunk_id"].rsplit(":t", 1)[1]))]
+            for key, chunks in by_doc.items()}
+
+
+def stale_documents(data_dir, model_id):
+    """Document IDs whose active chunks were embedded by another model (e.g. EmbeddingGemma before Eyes)."""
+    with INDEX_LOCK:
+        table = _table(data_dir, "chunks")
+        if table is None:
+            return []
+        rows = (table.search().where(f"active = true AND embedding_model != {_literal(model_id)}")
+                .select(["document_id"]).limit(max(1, table.count_rows())).to_list())
+    return sorted({row["document_id"] for row in rows})
 
 
 def mark_pending(data_dir, metadata, *, on_invalidate=None):
@@ -388,13 +416,12 @@ PUBLIC_DOCUMENT_COLUMNS = [
 ]
 
 
-def _prepare_organization_row(data_dir, document_id, version, decisions, *, heads=None, row=None, projects=None,
-                              reset_assignments=None):
-    """One validation/precedence policy for singleton and staged publications."""
+def _prepare_organization_row(data_dir, document_id, version, decisions, *, heads=None, row=None, projects=None):
+    """One validation/precedence policy for a stored organization publication."""
     from symbiknow.organization.edits import override
     from symbiknow.library.storage import heads_many
     from symbiknow.organization.policy import project_identity
-    from symbiknow.ai.link_evidence import proof_references
+    from symbiknow.organization.link_proof import proof_references
     proof_links = []
     for link in decisions.get("links", []):
         proof_links.append(link)
@@ -409,8 +436,6 @@ def _prepare_organization_row(data_dir, document_id, version, decisions, *, head
     proof_refs = [ref for link in proof_links if "proof" in link for ref in proof_references(link)]
     version = str(version)
     manual = override(data_dir, document_id)
-    if manual is not None and manual == (reset_assignments or {}).get(document_id):
-        manual = None
     if manual:
         decisions = {**decisions, "folder": manual["folder"], "origin": "manual"}
     if heads is None:
@@ -456,7 +481,7 @@ def _prepare_organization_row(data_dir, document_id, version, decisions, *, head
     if any(not ref or (doc, ver, ref) not in resolved for doc, ver, ref in refs):
         raise ValueError("Organization evidence does not resolve to its stored endpoint")
     if any(link.get("proof") for link in proof_links):
-        from symbiknow.ai.link_evidence import validate_link_proof
+        from symbiknow.organization.link_proof import validate_link_proof
         from symbiknow.library.storage import metadata_many
         originals = metadata_many(data_dir, list({document_id, *(link["document_id"] for link in links)}))
         for link in proof_links:
@@ -474,188 +499,14 @@ def _prepare_organization_row(data_dir, document_id, version, decisions, *, head
             "evidence_dependencies_json": json.dumps(dependencies)}
 
 
-def save_organization(data_dir, document_id, version, decisions, *, prepared=None):
+def save_organization(data_dir, document_id, version, decisions):
+    """Store one document's organization (folder, groups, links) after checking every pinned source and proof."""
     from symbiknow.organization.store import publish
     from symbiknow.library.storage import read_snapshot
     with INDEX_LOCK, read_snapshot(data_dir):
-        row = (validate_prepared_organization(data_dir, prepared) if prepared is not None
-               else _prepare_organization_row(data_dir, document_id, version, decisions))
+        row = _prepare_organization_row(data_dir, document_id, version, decisions)
         publish(data_dir, [row])
         return row
-
-
-def reset_organization(data_dir, identities, *, grouping, links, assignments, request_id):
-    """Publish one explicit reset boundary through the normal organization owner.
-
-    The caller holds the protected application snapshot. Only captured manual
-    assignment revisions can be removed; later edits remain authoritative.
-    """
-    from symbiknow.organization.store import publish, overlay, manifest, recover
-    from symbiknow.library.storage import heads_many
-    recover(data_dir)
-    if (manifest(data_dir) or {}).get("reset_request") == request_id:
-        return  # Manifest switched before the rebuild checkpoint was persisted.
-    selected = set(identities)
-    source = _table(data_dir, "documents")
-    reset = {"request_id": request_id, "assignments": assignments if grouping else {},
-             "catalog_reset": grouping, "projects": {}}
-
-    def rows():
-        if source is None:
-            return
-        roster = project_roster(data_dir)
-        for batch in source.search().limit(max(1, source.count_rows())).to_batches(batch_size=128):
-            visible = overlay(data_dir, batch.to_pylist())
-            wanted = {row["document_id"] for row in visible}
-            wanted.update(link["document_id"] for row in visible for link in json.loads(row["links_json"]))
-            wanted.update(identity for row in visible for identity in json.loads(row.get("evidence_dependencies_json", "{}")))
-            heads = {}
-            ordered = sorted(wanted)
-            for offset in range(0, len(ordered), 800):
-                heads.update(heads_many(data_dir, ordered[offset:offset + 800]))
-            for row in visible:
-                identity = row["document_id"]
-                old = json.loads(row["organization_json"])
-                if grouping and identity not in selected and old.get("canonical_project"):
-                    project = old["canonical_project"]
-                    reset["projects"][project["id"]] = project
-                existing = json.loads(row["links_json"])
-                kept = [link for link in existing if heads.get(link["document_id"]) == link["version"]]
-                if links:
-                    kept = [] if identity in selected else [link for link in kept if link["document_id"] not in selected]
-                if identity not in selected and kept == existing:
-                    continue
-                if heads.get(identity) != row["version"]:
-                    continue
-                decision = ({"status": "reset_pending", "folder": "New", "groups": [],
-                             "reason": "Awaiting organization review"}
-                            if grouping and identity in selected else {
-                                **old, "status": row["organization_status"], "folder": row["folder"], "groups": row["groups"]})
-                if links:
-                    decision.pop("link_evaluations", None)
-                    decision.pop("links_review", None)
-                decision.update(links=kept, evidence_revision=row.get("evidence_revision", ""))
-                if not (grouping and identity in selected):
-                    decision["dependency_evidence_revisions"] = json.loads(row.get("evidence_dependencies_json", "{}"))
-                yield _prepare_organization_row(data_dir, identity, row["version"], decision,
-                                                row=row, heads=heads, projects=roster,
-                                                reset_assignments=reset["assignments"])
-    # Lance consumes Arrow generators on native threads. Resolve all database
-    # work on this protected caller thread, then stream only prepared IPC bytes.
-    import tempfile
-    from symbiknow.organization.store import SCHEMA, FIELDS
-    with tempfile.TemporaryFile() as prepared:
-        with pa.ipc.new_stream(prepared, SCHEMA) as writer:
-            from itertools import islice
-            iterator = iter(rows())
-            while batch := list(islice(iterator, 128)):
-                writer.write_batch(pa.RecordBatch.from_pylist(
-                    [{field: row[field] for field in FIELDS} for row in batch], schema=SCHEMA))
-        prepared.seek(0)
-        publish(data_dir, (row for batch in pa.ipc.open_stream(prepared) for row in batch.to_pylist()), reset=reset)
-
-
-def validate_prepared_organization(data_dir, item, *, heads=None, row=None, projects=None):
-    """One exact source/dependency validation for staged and progressive review."""
-    identity, version, decision = item["document_id"], item["version"], item["decision"]
-    dependencies = item.get("dependencies", [])
-    if heads is None:
-        from symbiknow.library.storage import heads_many
-        identities = sorted({identity, *(dep["document_id"] for dep in dependencies),
-                             *decision.get("dependency_evidence_revisions", {}),
-                             *(link["document_id"] for link in decision.get("links", []))})
-        heads = {}
-        for offset in range(0, len(identities), 800):
-            heads.update(heads_many(data_dir, identities[offset:offset + 800]))
-    row = row or get_document_status(data_dir, identity)
-    if not row or heads.get(identity) != version or row["version"] != version:
-        raise ValueError("Source changed during organization preparation")
-    requested = [(dep["document_id"], dep["version"], evidence.get("evidence_id"))
-                 for dep in dependencies for evidence in dep.get("evidence", [])]
-    actual = resolve_evidence_many(data_dir, requested)
-    if any(heads.get(dep["document_id"]) != dep["version"] for dep in dependencies):
-        raise ValueError("Supporting source changed during organization preparation")
-    if any(actual.get((dep["document_id"], dep["version"], evidence.get("evidence_id"))) !=
-           {key: evidence.get(key, {} if key == "provenance" else "")
-            for key in ("evidence_id", "text", "basis", "provenance")}
-           for dep in dependencies for evidence in dep.get("evidence", [])):
-        raise ValueError("Evidence changed during organization preparation")
-    return _prepare_organization_row(data_dir, identity, version, decision, heads=heads, row=row, projects=projects)
-
-
-def publish_organization_generation(data_dir, generation, *, invalidated=None):
-    """Stream one validated generation into one atomic Lance merge transaction."""
-    from itertools import islice
-    from symbiknow.organization.store import staged, prepare_generation, switch_generation, manifest, initialize
-    from symbiknow.library.storage import heads_many, source_revision, read_snapshot
-    with INDEX_LOCK, read_snapshot(data_dir):
-        initialize(data_dir)
-        baseline = revisions(data_dir)
-        capture = capture_metadata(data_dir)
-        source_token = source_revision(data_dir)
-        base = manifest(data_dir)
-        from symbiknow.organization.store import catalog
-        catalog_lease = catalog(data_dir, base)
-    count = 0
-    invalidated = invalidated if invalidated is not None else {}
-
-    def reject(identity, reason):
-        invalidated[identity] = reason
-
-    def validated_rows():
-        nonlocal count
-        entries = iter(staged(data_dir, generation))
-        while batch := list(islice(entries, 128)):
-            identities = {item["document_id"] for item in batch}
-            identities.update(link["document_id"] for item in batch for link in item["decision"].get("links", []))
-            identities.update(dep["document_id"] for item in batch for dep in item.get("dependencies", []))
-            ordered, heads = sorted(identities), {}
-            for offset in range(0, len(ordered), 800):
-                heads.update(heads_many(data_dir, ordered[offset:offset + 800]))
-            states = document_statuses(data_dir, [item["document_id"] for item in batch])
-            for item in batch:
-                identity = item["document_id"]
-                row = states.get(identity)
-                try:
-                    row = validate_prepared_organization(data_dir, item, heads=heads, row=row, projects=catalog_lease)
-                except ValueError as exc:
-                    reject(identity, str(exc))
-                    continue
-                count += 1
-                yield row
-    # Consume database-dependent validation before handing Arrow to Lance's
-    # native worker threads. The final transaction streams an on-disk IPC file.
-    import tempfile
-    from symbiknow.organization.store import SCHEMA, FIELDS
-    with tempfile.TemporaryFile() as prepared:
-        with pa.ipc.new_stream(prepared, SCHEMA) as writer:
-            iterator = iter(validated_rows())
-            while True:
-                with INDEX_LOCK:
-                    batch = list(islice(iterator, 256))
-                if not batch:
-                    break
-                writer.write_batch(pa.RecordBatch.from_pylist(
-                    [{field: row.get(field, "{}" if field == "evidence_dependencies_json" else "") for field in FIELDS} for row in batch], schema=SCHEMA))
-        prepared.seek(0)
-        candidate = prepare_generation(data_dir, generation, pa.ipc.open_stream(prepared), base)
-    from symbiknow.organization import readmodel
-    projection = None
-    try:
-        if readmodel.ready(data_dir):
-            projection = readmodel.prepare_generation(data_dir, candidate, capture)
-            candidate["read_projection"] = projection
-        with INDEX_LOCK, read_snapshot(data_dir):
-            if source_revision(data_dir) != source_token or revisions(data_dir) != baseline:
-                raise IndexChangedError("Source or index changed while preparing organization publication")
-            switch_generation(data_dir, generation, base, candidate)
-    finally:
-        if projection:
-            readmodel.release_generation(data_dir, projection)
-        readmodel.prune(data_dir)
-    from symbiknow.organization.store import prune
-    prune(data_dir)
-    return count
 
 
 def browse_documents(
@@ -730,6 +581,34 @@ def register_document(data_dir, metadata, disabled=False):
         return row
 
 
+def _organization_dependents(data_dir, table, target_id):
+    """Published rows that cite target_id, read before the validating overlay."""
+    from symbiknow.organization import readmodel
+    if readmodel.ready(data_dir):
+        identities = set()
+        for dependencies in (False, True):
+            after = ""
+            while page := readmodel.related(data_dir, target_id, dependencies=dependencies, after=after, limit=256):
+                identities.update(page)
+                after = page[-1]
+        # Check membership on the published rows themselves. The validating
+        # overlay has already hidden a decision whose dependency moved, so
+        # reading through it found no dependents and none was ever reviewed again.
+        ordered, candidates = sorted(identities), []
+        for offset in range(0, len(ordered), 800):
+            batch = ordered[offset:offset + 800]
+            candidates += table.search().where(
+                "document_id IN (" + ",".join(_literal(identity) for identity in batch) + ")"
+            ).limit(len(batch)).to_list()
+    else:
+        pattern = "%" + json.dumps(target_id) + "%"
+        condition = f"links_json LIKE {_literal(pattern)}"
+        if "evidence_dependencies_json" in table.schema.names:
+            condition += f" OR evidence_dependencies_json LIKE {_literal(pattern)}"
+        candidates = table.search().where(condition).limit(max(1, table.count_rows())).to_list()
+    return candidates
+
+
 def invalidate_related_organization(data_dir, target_id):
     """Invalidate relationship decisions through the sole organization publisher."""
     from symbiknow.organization.store import published_table, publish
@@ -737,29 +616,7 @@ def invalidate_related_organization(data_dir, target_id):
         table = published_table(data_dir) or _table(data_dir, "documents")
         if table is None:
             return []
-        from symbiknow.organization import readmodel
-        if readmodel.ready(data_dir):
-            identities = set()
-            for dependencies in (False, True):
-                after = ""
-                while page := readmodel.related(data_dir, target_id, dependencies=dependencies, after=after, limit=256):
-                    identities.update(page)
-                    after = page[-1]
-            # Check membership on the published rows themselves. The validating
-            # overlay has already hidden a decision whose dependency moved, so
-            # reading through it found no dependents and none was ever reviewed again.
-            ordered, candidates = sorted(identities), []
-            for offset in range(0, len(ordered), 800):
-                batch = ordered[offset:offset + 800]
-                candidates += table.search().where(
-                    "document_id IN (" + ",".join(_literal(identity) for identity in batch) + ")"
-                ).limit(len(batch)).to_list()
-        else:
-            pattern = "%" + json.dumps(target_id) + "%"
-            condition = f"links_json LIKE {_literal(pattern)}"
-            if "evidence_dependencies_json" in table.schema.names:
-                condition += f" OR evidence_dependencies_json LIKE {_literal(pattern)}"
-            candidates = table.search().where(condition).limit(max(1, table.count_rows())).to_list()
+        candidates = _organization_dependents(data_dir, table, target_id)
         rows = []
         for candidate in candidates:
             row = get_document_status(data_dir, candidate["document_id"])
@@ -767,7 +624,7 @@ def invalidate_related_organization(data_dir, target_id):
                                or any((link.get("document_id") or link.get("target_document_id")) == target_id
                                       for link in json.loads(candidate["links_json"]))):
                 continue
-            row.update(folder="", groups=[], links_json="[]", organization_json="{}", organization_status="pending")
+            row.update(folder="", groups=[], links_json="[]", organization_json="{}", organization_status=NOT_EVALUATED)
             rows.append(row)
         if rows:
             publish(data_dir, rows)
@@ -1061,6 +918,16 @@ def evidence_batches(data_dir, document_id, version, batch_size=32):
 get_document_evidence = document_evidence
 
 
+def _allowed_condition(data_dir, table, roots):
+    """Prefilter for a key's read folders: each root plus its descendants, one OR group."""
+    from symbiknow.organization import readmodel
+
+    if "scope_keys" in table.schema.names and readmodel.ready(data_dir):
+        return "(" + " OR ".join(f"array_contains(scope_keys, {_literal(scope_tokens(root)[0])})" for root in roots) + ")"
+    from symbiknow.organization.store import scope_condition
+    return "(" + " OR ".join(scope_condition(data_dir, root) for root in roots) + ")"
+
+
 def find_documents(
     data_dir,
     query,
@@ -1077,7 +944,12 @@ def find_documents(
     if not query.strip() or not 1 <= limit <= 100:
         raise ValueError("Provide a nonempty query and limit between 1 and 100")
     from symbiknow.search.metrics import add, stage, timed_lock
+    from symbiknow.brain import access
 
+    # Brain mode: a key reads only its folders. The limit applies after this filter, so nothing else is learned.
+    roots = access.readable_roots()
+    if roots is not None and not roots:
+        return []
     if mode == "grep":
         from symbiknow.search.grep import parse_command
         parse_command(query)
@@ -1088,10 +960,6 @@ def find_documents(
     if mode not in {"keyword", "grep"}:
         with stage("embedding_model_load"):
             embedder = embedder or get_embedder()
-        if embedder.model_id == "google/embeddinggemma-2":
-            from symbiknow.embeddings.runtime import validate_index
-
-            validate_index(data_dir)
         with stage("embedding"):
             vector = embedder.embed_query(query)
 
@@ -1106,6 +974,8 @@ def find_documents(
             else:
                 from symbiknow.organization.store import scope_condition
                 conditions.append(scope_condition(data_dir, folder, group))
+        if roots is not None:
+            conditions.append(_allowed_condition(data_dir, table, roots))
         if mode == "grep":
             builder = table.search()
         elif mode == "keyword":
@@ -1150,6 +1020,7 @@ def find_documents(
                 or (
                     state["indexed_version"] != row["version"] or state["version"] != row["version"]
                 )
+                or (roots is not None and not access.covers(roots, state["folder"]))
             ):
                 continue
             if key not in matches:
@@ -1275,260 +1146,6 @@ def find_documents(
         return output
 
 
-class OrganizationNeighbors(list):
-    """Evaluable current neighbors plus complete explicit-reference diagnostics."""
-
-    def __init__(self, values=(), *, references=(), source_evidence=()):
-        super().__init__(values)
-        self.references = list(references)
-        self.source_evidence = list(source_evidence)
-
-
-_REFERENCE_BATCH = 64
-
-
-def _organization_references(evidence):
-    """Read identity hints from complete original passages, retaining exact spans."""
-    import re
-    from urllib.parse import parse_qs, unquote, urlsplit
-
-    uuid = r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
-    identity = r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}"
-    version = re.compile(r"(?:[:/]\s*|\bversion[`\"']?\s*[=:]?\s*[`\"']?)(v[1-9][0-9]*)\b", re.I)
-    for row in evidence:
-        text = row.get("text", "")
-        found = []
-        for match in re.finditer(rf"(?<![\w-])({uuid})(?![\w-])|\bdocument_id[`\"']?\s*[=:]\s*[`\"']?({identity})(?![\w-])", text):
-            found.append((match.start(), match.end(), {"document_id": match[1] or match[2]}))
-        for match in re.finditer(r"\[[^]\n]*\]\(([^)\s]+)(?:\s+[^)]*)?\)|(?:symbiknow|https?)://[^\s<>`]+", text):
-            link = (match[1] if match[1] else match[0]).rstrip(".,;")
-            parsed = urlsplit(link)
-            query = parse_qs(parsed.query)
-            target = None
-            local = not parsed.scheme or parsed.scheme == "symbiknow" or parsed.hostname in {"localhost", "127.0.0.1", "::1"}
-            if local:
-                if parsed.scheme == "symbiknow" or re.search(r"/(?:api/)?(?:document|documents|original|download)(?:/|$)", parsed.path):
-                    value = (query.get("document_id") or query.get("id") or [None])[0]
-                    if value is None:
-                        value = parsed.path.rstrip("/").split("/")[-1]
-                    if value and re.fullmatch(identity, value):
-                        target = {"document_id": value}
-                elif not parsed.scheme and parsed.path and re.search(r"\.[A-Za-z0-9]{1,12}$", parsed.path):
-                    target = {"filename": unquote(parsed.path).replace("\\", "/").split("/")[-1]}
-            if target:
-                explicit_version = (query.get("version") or [None])[0]
-                if explicit_version and re.fullmatch(r"v[1-9][0-9]*", explicit_version):
-                    target["requested_version"] = explicit_version
-                found.append((match.start(), match.end(), target))
-        found.sort(key=lambda item: (item[0], item[1]))
-        for index, (start, end, target) in enumerate(found):
-            following = min((item[0] for item in found[index + 1:] if item[0] >= end and "document_id" in item[2]), default=len(text))
-            # A table/manifest row supplies its own version; never borrow the next
-            # named target's version or silently substitute the current head.
-            tail = text[end:min(following, end + 512)].split("\n", 1)[0]
-            requested = version.search(tail)
-            if requested and "requested_version" not in target:
-                target["requested_version"] = requested[1].lower()
-            yield {**target, "source_evidence_id": row.get("evidence_id", ""),
-                   "start": start, "end": end, "reference_text": text[start:end]}
-
-
-def _organization_reference_source(data_dir, document):
-    """Scan one current source in bounded batches, retaining only reference anchors."""
-    from symbiknow.library.storage import current_version
-
-    identity, version = document["document_id"], str(document["version"])
-    before = get_document_status(data_dir, identity)
-    if (not before or before.get("status") != "indexed"
-            or before.get("version") != version or before.get("indexed_version") != version
-            or current_version(data_dir, identity) != version):
-        raise ValueError("Reference source is not the current indexed version")
-    references, anchors = [], []
-    for batch in evidence_batches(data_dir, identity, version, batch_size=32):
-        for passage in batch:
-            found = list(_organization_references([passage]))
-            if found:
-                references.extend(found)
-                anchors.append({**passage, "document_id": identity, "version": version})
-    after = get_document_status(data_dir, identity)
-    if (not after or after.get("status") != "indexed"
-            or after.get("version") != version or after.get("indexed_version") != version
-            or after.get("evidence_revision") != before.get("evidence_revision")
-            or current_version(data_dir, identity) != version):
-        raise ValueError("Reference source changed during discovery; retry current evidence")
-    return references, anchors
-
-
-def _explicit_organization_neighbors(data_dir, document, references):
-    from symbiknow.library import storage
-
-    names = list(dict.fromkeys(ref["filename"] for ref in references if "filename" in ref))
-    named = {}
-    for offset in range(0, len(names), _REFERENCE_BATCH):
-        with INDEX_LOCK:
-            table = _table(data_dir, "documents")
-            if table is None:
-                break
-            values = names[offset:offset + _REFERENCE_BATCH]
-            where = "filename IN (" + ",".join(_literal(name) for name in values) + ")"
-            batches = table.search().where(where).select(["document_id", "filename"]).limit(max(1, table.count_rows(where))).to_batches(batch_size=_REFERENCE_BATCH)
-        for batch in batches:
-            for row in batch.to_pylist():
-                named.setdefault(row["filename"], []).append(row["document_id"])
-    identities = list(dict.fromkeys([ref["document_id"] for ref in references if "document_id" in ref]
-                                   + [identity for values in named.values() for identity in values]))
-    metadata, statuses = {}, {}
-    for offset in range(0, len(identities), _REFERENCE_BATCH):
-        batch = identities[offset:offset + _REFERENCE_BATCH]
-        metadata.update(storage.metadata_many(data_dir, batch))
-        statuses.update(document_statuses(data_dir, batch))
-    resolutions = {}
-    for ref in references:
-        identity = ref.get("document_id")
-        if identity is None:
-            matches = [identity for identity in named.get(ref["filename"], [])
-                       if metadata.get(identity) and metadata[identity]["filename"] == ref["filename"]]
-            if len(matches) == 1:
-                identity = matches[0]
-            else:
-                key = ("filename", ref["filename"], ref.get("requested_version"))
-                resolution = resolutions.setdefault(key, {"filename": ref["filename"],
-                    "requested_version": ref.get("requested_version"),
-                    "status": "ambiguous" if matches else "missing", "candidate_document_ids": matches, "references": []})
-                resolution["references"].append(ref)
-                continue
-        if identity == document["document_id"]:
-            continue
-        current, indexed = metadata.get(identity), statuses.get(identity)
-        requested = ref.get("requested_version")
-        status = "missing" if current is None else "historical" if requested and requested != current["version"] else "pending"
-        if current and status != "historical" and indexed and indexed.get("status") == "indexed" and indexed.get("indexed_version") == current["version"] == indexed.get("version"):
-            status = "resolved"
-        key = (identity, requested or (current or {}).get("version"))
-        resolution = resolutions.setdefault(key, {"document_id": identity, "requested_version": requested,
-            "current_version": current["version"] if current else None,
-            "filename": current["filename"] if current else ref.get("filename"),
-            "status": status, "references": []})
-        resolution["references"].append(ref)
-    # Historical pins are checked as historical identities, never promoted to the
-    # current graph. Missing old versions are distinct from stored old originals.
-    historical = [value for value in resolutions.values() if value["status"] == "historical"]
-    for offset in range(0, len(historical), _REFERENCE_BATCH):
-        batch = historical[offset:offset + _REFERENCE_BATCH]
-        values = storage._read_metadata_many(data_dir, [(row["document_id"], row["requested_version"]) for row in batch])
-        for row in batch:
-            row["status"] = "historical" if values[(row["document_id"], row["requested_version"])] else "missing_version"
-    candidates = {}
-    for value in resolutions.values():
-        if value["status"] != "resolved":
-            continue
-        identity = value["document_id"]
-        if identity not in candidates:
-            row = statuses[identity]
-            passages = document_evidence(data_dir, identity, row["version"])
-            if not passages:
-                value["status"] = "pending"
-                continue
-            candidates[identity] = {**row, "evidence": passages,
-                                    "candidate_source": "explicit_reference", "references": []}
-        candidates[identity]["references"].extend(value["references"])
-    return list(candidates.values()), list(resolutions.values())
-
-
-def _organization_similarity(source, peers, common_lines):
-    """Rank subjects with template frequency as a weight, preserving all evidence."""
-    import math
-    import re
-    from collections import Counter
-    from symbiknow.organization.policy import _tokens, GENERIC
-
-    stop = GENERIC | {"the", "and", "for", "with", "this", "that", "from", "are", "was", "were", "has", "have", "its", "their", "our", "but", "not", "can", "will", "into"}
-    def sentences(rows):
-        return [part.strip().casefold() for row in rows for part in re.split(r"\n+|(?<=[.!?])\s+", row.get("text", "")) if part.strip()]
-    texts = [sentences(source), *(sentences(peer.get("evidence", [])) for peer in peers)]
-    repeated = Counter(part for parts in texts for part in set(parts))
-    common = {line.strip().casefold() for line in common_lines}
-    def weights(parts):
-        result, signal = {}, set()
-        for part in parts:
-            template = part in common or repeated[part] >= max(2, len(texts) // 2)
-            for token in set(_tokens(part)) - stop:
-                result[token] = max(result.get(token, 0), .05 if template else 1)
-                if not template:
-                    signal.add(token)
-        return result, signal
-    weights_by_doc = [weights(parts) for parts in texts]
-    frequencies = Counter(token for values, _ in weights_by_doc for token in values)
-    def entities(rows):
-        return set(re.findall(r"\b[A-Z][A-Z0-9]{1,10}:\s*([A-Z][A-Z0-9.-]{0,12})\b", "\n".join(row.get("text", "") for row in rows)))
-    source_entities = entities(source)
-    source_weights, source_signal = weights_by_doc[0]
-    def weighted(values):
-        return {token: value * (1 + math.log((len(texts) + 1) / (frequencies[token] + 1))) for token, value in values.items()}
-    left = weighted(source_weights)
-    scores = {}
-    for peer, (values, signal) in zip(peers, weights_by_doc[1:]):
-        other_entities = entities(peer.get("evidence", []))
-        if source_entities and other_entities and source_entities.isdisjoint(other_entities) and len(source_signal & signal) < 3:
-            continue
-        right = weighted(values)
-        overlap = sum(min(left[token], right[token]) for token in left.keys() & right.keys())
-        score = overlap / max(1, (sum(left.values()) * sum(right.values())) ** .5)
-        if source_entities and other_entities and source_entities.isdisjoint(other_entities):
-            score *= .3
-        if score >= .12:
-            scores[peer["document_id"]] = score
-    return scores
-
-
-def organization_neighbors(data_dir, document, evidence, common_lines=(), *, folders=None):
-    """Complete explicit reference discovery, plus at most five semantic neighbors.
-
-    References are identity hints, not accepted relationships. Missing, ambiguous,
-    unindexed and historical targets remain visible diagnostics for the caller.
-    """
-    from symbiknow.organization.policy import representative_evidence, project_scope, _tokens, ProjectNames
-    from symbiknow.library.storage import heads_many
-
-    source_references, source_evidence = _organization_reference_source(data_dir, document)
-    explicit, references = _explicit_organization_neighbors(data_dir, document, source_references)
-    rows = representative_evidence(evidence, common_lines)
-    text = "\n".join(row["text"] for row in rows)
-    neighbors = find_documents(data_dir, text[:3000], mode="semantic", limit=16) if text else []
-    known = (_organization_names(str(Path(data_dir).resolve()))[2] if folders is None
-             else ProjectNames(name.split(" / ")[0] for name in folders if " / " in name))
-    scope = project_scope(rows, known)
-    topical = set(_tokens(text)) - set(_tokens(scope))
-    lexical = find_documents(data_dir, f"{scope} {' '.join(sorted(topical)[:24])}", mode="keyword", limit=32) if scope else []
-    pool = {item["document_id"]: item for item in [*lexical, *neighbors]
-            if item["document_id"] != document["document_id"]}
-    scores = _organization_similarity(evidence, list(pool.values()), common_lines)
-    ranked = sorted((item for identity, item in pool.items() if identity in scores), key=lambda item: (
-        -bool(scope and project_scope(representative_evidence(item.get("evidence", []), common_lines), known).casefold() == scope.casefold()),
-        -scores[item["document_id"]], item["document_id"]))
-    exact = []
-    with INDEX_LOCK:
-        table = _table(data_dir, "documents")
-        where = f"sha256 = {_literal(document['sha256'])} AND status = 'indexed'" if document.get("sha256") else None
-        batches = table.search().where(where).limit(max(1, table.count_rows(where))).to_batches(batch_size=_REFERENCE_BATCH) if table is not None and where else []
-    for batch in batches:
-        peers = batch.to_pylist()
-        heads = heads_many(data_dir, [row["document_id"] for row in peers])
-        for row in peers:
-            if row["document_id"] != document["document_id"] and heads.get(row["document_id"]) == row["version"]:
-                exact.append({**row, "evidence": document_evidence(data_dir, row["document_id"], row["version"]), "candidate_source": "duplicate"})
-    result = {}
-    for item in [*explicit, *exact]:
-        result.setdefault(item["document_id"], item)
-    # Explicit targets and exact-byte duplicates never spend semantic slots.
-    for item in ranked:
-        if item["document_id"] not in result:
-            result[item["document_id"]] = {**item, "candidate_source": "semantic"}
-            if sum(row.get("candidate_source") == "semantic" for row in result.values()) == 5:
-                break
-    return OrganizationNeighbors(result.values(), references=references, source_evidence=source_evidence)
-
-
 def metadata_batches(data_dir, columns=None, batch_size=512):
     """Pinned source iteration, acquiring the publication lock for one batch only."""
     from symbiknow.organization.store import overlay
@@ -1543,25 +1160,6 @@ def metadata_batches(data_dir, columns=None, batch_size=512):
         with INDEX_LOCK:
             rows = overlay(data_dir, batch.to_pylist(), columns=columns)
         yield [{key: row[key] for key in columns} for row in rows] if columns is not None else rows
-
-
-def capture_metadata(data_dir):
-    """Pin the immutable index version in constant time for a durable job."""
-    table = _table(data_dir, "documents")
-    return {"version": table.version if table is not None else None,
-            "count": table.count_rows() if table is not None else 0}
-
-
-def captured_metadata_page(data_dir, capture, after="", limit=128):
-    if not 1 <= limit <= 500:
-        raise ValueError("Capture page limit must be 1–500")
-    if capture["version"] is None:
-        return []
-    table = _table(data_dir, "documents")
-    table.checkout(capture["version"])
-    return (table.search().where(f"document_id > {_literal(after)}")
-            .order_by([lancedb.query.ColumnOrdering(column_name="document_id", ascending=True)])
-            .limit(limit).to_list())
 
 
 def possible_duplicates(data_dir, saved):
@@ -1596,36 +1194,34 @@ def relationship_rows(data_dir, document_id):
             document_id, *(row["document_id"] for row in candidates), *assignment_ids(data_dir)])))
 
 
+def _without_target(row, target_id):
+    def cites(item):
+        return target_id in (item.get("document_id"), item.get("target_document_id"))
+
+    decision = json.loads(row["organization_json"] or "{}")
+    for key in ("links", "link_evaluations"):
+        if key in decision:
+            decision[key] = [item for item in decision[key] if not cites(item)]
+    dependencies = json.loads(row.get("evidence_dependencies_json") or "{}")
+    dependencies.pop(target_id, None)
+    return {**row, "organization_json": json.dumps(decision),
+            "links_json": json.dumps([link for link in json.loads(row["links_json"]) if not cites(link)]),
+            "evidence_dependencies_json": json.dumps(dependencies)}
+
+
 def remove_document(data_dir, document_id):
     """Remove derived rows and incoming links after the original object is purged."""
     with INDEX_LOCK:
-        from symbiknow.freshness.store import FreshnessStore
-        FreshnessStore(data_dir).remove_document(document_id)
         table = _table(data_dir, "documents")
         if table is not None:
-            from symbiknow.organization.store import overlay, publish
-            from symbiknow.organization import readmodel
-            def incoming():
-                if readmodel.ready(data_dir):
-                    after = ""
-                    while page := readmodel.related(data_dir, document_id, after=after, limit=256):
-                        yield list(document_statuses(data_dir, page).values())
-                        after = page[-1]
-                else:
-                    for batch in table.search().limit(max(1, table.count_rows())).to_batches(batch_size=256):
-                        yield overlay(data_dir, batch.to_pylist())
-            # Arrow may consume generators on another native thread. Resolve
-            # each bounded batch before publication, while this thread owns the lock.
-            for batch in incoming():
-                changed = []
-                for row in batch:
-                    links = json.loads(row["links_json"])
-                    kept = [link for link in links if link.get("document_id") != document_id]
-                    if kept != links:
-                        row.update(links_json=json.dumps(kept), organization_json="{}")
-                        changed.append(row)
-                if changed:
-                    publish(data_dir, changed)
+            from symbiknow.organization.store import published_table, publish
+            # A deleted neighbor removes its links, not the document's own placement.
+            # The overlay would hide these rows now that the target has no head.
+            published = published_table(data_dir) or table
+            changed = [_without_target(row, document_id)
+                       for row in _organization_dependents(data_dir, published, document_id)]
+            if changed:
+                publish(data_dir, changed)
             publish(data_dir, [], remove=[document_id])
             table.delete(f"document_id = {_literal(document_id)}")
         chunks = _table(data_dir, "chunks")

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, indexingLabel, invalidateResponses, uploadFile, type Detail, type Doc,
+import { tNow as t } from "../../shared/words";
+import { api, indexingLabel, invalidateResponses, isImage, uploadFile, type Detail, type Doc,
   type Library, type UploadReceipt, type UploadWarning } from "../../shared/api/client";
 
 export type Transfer = {
@@ -11,9 +12,13 @@ export type Transfer = {
   actionError?: string;
   actionBusy?: boolean;
   options?: { id: string; expected: string };
+  /** Images wait for one before uploading: search reads text only. */
+  description?: string;
   document?: UploadReceipt;
   historical?: boolean;
 };
+
+export const NEEDS_DESCRIPTION = "Describe this image to upload it";
 
 /** Owns upload receipts, stable retry identities and current-head indexing polls. */
 export function useTransfers(options: {
@@ -34,7 +39,7 @@ export function useTransfers(options: {
     let doc: UploadReceipt;
     try {
       doc = await uploadFile(item.file, percent => patch(item.id, { percent }),
-        { requestId: item.id, ...item.options }, latest.current.limits);
+        { requestId: item.id, ...item.options, description: item.description }, latest.current.limits);
     } catch (error) {
       patch(item.id, { state: "Failed", error: (error as Error).message });
       return;
@@ -43,7 +48,7 @@ export function useTransfers(options: {
     try {
       await latest.current.onStored(doc, !!item.options);
     } catch (error) {
-      patch(item.id, { actionError: `File stored. Library refresh failed: ${(error as Error).message}` });
+      patch(item.id, { actionError: t("useTransfers.storedRefreshFailed", { message: (error as Error).message }) });
     }
   }
   function enqueue(items: Transfer[]) {
@@ -53,11 +58,18 @@ export function useTransfers(options: {
   }
   function addFiles(files: File[], updating?: Doc) {
     const items: Transfer[] = files.map(file => ({
-      file, id: crypto.randomUUID(), percent: 0, state: "Queued",
+      file, id: crypto.randomUUID(), percent: 0,
+      state: isImage(file.name, file.type) ? NEEDS_DESCRIPTION : "Queued",
       options: updating ? { id: updating.document_id, expected: updating.version } : undefined,
     }));
     setTransfers(rows => [...rows, ...items]);
-    enqueue(items);
+    enqueue(items.filter(item => item.state === "Queued"));
+  }
+  function describe(item: Transfer, description: string) {
+    const text = description.trim();
+    if (!text) return;
+    patch(item.id, { description: text, state: "Queued" });
+    enqueue([{ ...item, description: text }]);
   }
   function retry(item: Transfer) {
     patch(item.id, { state: "Queued", error: undefined });
@@ -85,7 +97,7 @@ export function useTransfers(options: {
   // Poll readiness data, never display copy. A stored receipt can precede its
   // first status record; unknown is not evidence that indexing has completed.
   const pendingIds = transfers.filter(t => t.document && !t.error && !t.historical &&
-    !["indexed", "empty", "unsupported", "failed", "disabled"].includes(t.document.status || ""))
+    !["indexed", "empty", "unsupported", "failed", "disabled", "needs_description"].includes(t.document.status || ""))
     .map(t => t.id).join(",");
   useEffect(() => {
     if (!pendingIds) return;
@@ -104,7 +116,7 @@ export function useTransfers(options: {
           return row ? { ...item, document: { ...item.document!, status: row.status },
             historical: row.version !== item.document!.version,
             state: row.version === item.document!.version
-            ? indexingLabel(row.status) : "Stored · Historical version" } : item;
+            ? indexingLabel(row.status) : t("useTransfers.historicalVersion") } : item;
         }));
       } catch { /* Keep the stored receipt; the next poll retries status. */ }
       finally { busy = false; }
@@ -114,7 +126,7 @@ export function useTransfers(options: {
     return () => { controller.abort(); clearInterval(interval); };
   }, [pendingIds]);
 
-  return { transfers, addFiles, retry,
+  return { transfers, addFiles, retry, describe,
     forgetDocument: (id: string) => setTransfers(rows => rows
       .filter(row => row.document?.document_id !== id)
       .map(row => row.document ? { ...row, document: { ...row.document,

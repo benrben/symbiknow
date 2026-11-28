@@ -42,13 +42,10 @@ async function fixture(page: Page) {
               text: "Original file bytes remain preserved. This is an authored browser layout fixture.",
             },
           ],
-          jev: {
-            status: "evaluated",
-            label: "direct",
-            coverage: "complete",
-            supporting_chunk_ids: [`review10-${i}:v2:t0`],
-            explanation:
-              "Authored browser fixture, not model accuracy evidence.",
+          answer_check: {
+            status: "answers",
+            score: 5,
+            evidence_id: `review10-${i}:v2:t0`,
           },
         },
   );
@@ -83,7 +80,7 @@ async function fixture(page: Page) {
       json: {
         status: "ok",
         matches: [p.match, ...docs.slice(1)],
-        evaluation: { status: "evaluated" },
+        answer: { status: "not_requested" },
       },
     });
   });
@@ -361,7 +358,7 @@ for (const view of ["List", "Cards", "Canvas"])
         await nav.getByRole("button", { name: /Symbiknow 8/ }).click();
     }
     const badge = page.getByRole("button", {
-      name: "View evidence for Symbiknow README.md",
+      name: "Answers the question: view the passage in Symbiknow README.md",
       exact: true,
     });
     const check = async () => {

@@ -36,6 +36,15 @@ export type Provenance = {
   headings?: Array<string>;
 };
 
+export type WrittenBy = {
+  key: string | null;
+  actor: string | null;
+  factory: string | null;
+  job: string | null;
+  agent: string | null;
+  person: boolean;
+};
+
 export type Evidence = {
   evidence_id: string;
   text: string;
@@ -43,54 +52,34 @@ export type Evidence = {
   provenance: Provenance;
 };
 
-export type NumericSource = {
+export type NewerAnswer = {
   document_id: string;
   version: string;
-  chunk_id: string;
-  quote: string;
-  start: number;
-  end: number;
+  filename: string;
+  evidence_id: string;
+  score: number;
+  date: string;
 };
 
-export type NumericContext = {
-  document_id: string;
-  version: string;
-  chunk_id: string;
-};
-
-export type Calculation = {
-  source_value: string;
-  source_unit: string;
-  factor_numerator: number;
-  factor_denominator: number;
-};
-
-export type NumericValue = {
-  value: string;
-  unit: string;
-  display: string;
-  source: NumericSource;
-  context_sources: Array<NumericContext>;
-  calculation: Calculation | null;
-};
-
-export type ProviderFailure = {
-  code: string;
-  message: string;
-  retryable: boolean;
-  recovery: string;
-  http_status?: number;
-  request_id?: string;
+export type AnswerPart = {
+  question: string;
+  status: "answered" | "not_found" | "unavailable";
+  document_id?: string;
+  version?: string;
+  evidence_id?: string;
+  score?: number;
 };
 
 export type SearchAnswer = {
-  status: string;
+  status: "answered" | "not_found" | "unavailable" | "not_requested" | "pending";
+  document_id?: string;
+  version?: string;
+  evidence_id?: string;
+  score?: number;
   reason?: string;
-  failure?: ProviderFailure;
-  candidate_count?: number;
-  evaluated_count?: number;
-  withheld_count?: number;
-  values?: Array<NumericValue>;
+  line?: string;
+  newer?: Array<NewerAnswer>;
+  parts?: Array<AnswerPart>;
 };
 
 export type StoredLink = {
@@ -130,60 +119,80 @@ export type Link = {
   target_filename: string;
 };
 
-export type JudgedEvidence = {
-  chunk_id: string;
-  text: string;
-  text_start?: number;
-  text_end?: number;
-  truncated?: boolean;
-  original_text_length?: number;
-  location?: Provenance;
+export type ScoredPassage = {
+  evidence_id: string;
+  score: number;
+  line?: string;
 };
 
-export type VerificationDependency = {
+export type AnswerCheck = {
+  status: "answers" | "related";
+  score: number;
+  evidence_id: string;
+  answering?: Array<ScoredPassage>;
+};
+
+export type LineNote = {
+  id: string;
   document_id: string;
   version: string;
-  chunk_id: string;
-  sha256: string;
-  text_start: number;
-  text_end: number;
-  truncated?: boolean;
-  original_text_length?: number;
-  evidence_revision?: string;
+  line: string;
+  line_number: number;
+  kind: "may_be_outdated" | "agent";
+  status: "open" | "applied" | "rejected" | "orphan";
+  author: string;
+  message: string;
+  supporters: number;
+  details: Array<string>;
+  proof: Record<string, unknown>;
+  similarity?: number | null;
+  resolved_by?: string;
+  resolved_version?: string;
+  reason?: string;
+  filename?: string;
+  mime_type?: string;
+  written_by?: WrittenBy;
+  resolved_written_by?: WrittenBy;
 };
 
-export type JevDecision = {
-  status: string;
-  label?: string;
-  model_label?: string;
-  model_confidence?: number;
-  confidence_meaning?: string;
-  policy_label?: string;
-  decision_reason?: string;
-  policy_version?: string;
-  prompt_version?: string;
-  basis?: Array<string> | string;
-  supporting_chunk_ids?: Array<string>;
-  conflicting_chunk_ids?: Array<string>;
-  possible_conflicting_chunk_ids?: Array<string>;
-  coverage?: string;
-  evidence_presence?: string;
-  conflict_status?: string;
-  premise_correction_status?: string;
-  evidence_disagreement?: string;
-  disagreement_chunk_ids?: Array<string>;
-  disagreement_scope?: string;
-  cross_document_assessment_status?: string;
-  possible_conflict_reasons?: Record<string, string>;
-  evaluated_evidence?: Array<JudgedEvidence>;
-  verification_dependencies?: Array<VerificationDependency>;
-  explanation?: string;
+export type NotesPage = {
+  notes: Array<LineNote>;
+  count: number;
+};
+
+export type FactChangeCounts = {
+  changed: number;
+  same_fact: number;
+  added: number;
+  removed: number;
+  unjudged: number;
+};
+
+export type FactChange = {
+  kind: "changed" | "same_fact" | "added" | "removed" | "unjudged";
+  old?: string;
+  new?: string;
+  score?: number;
+};
+
+export type FactChanges = {
+  document_id: string;
+  version: string | null;
+  previous?: string;
+  filename?: string;
+  counts?: FactChangeCounts;
+  items: Array<FactChange>;
+  status?: "not_recorded";
+};
+
+export type Dated = {
+  date: string;
+  source: "updated" | "title" | "filename" | "saved";
 };
 
 export type Doc = {
   document_id: string;
   version: string;
-  freshness_labels?: Array<string>;
   evidence_revision?: string;
   filename: string;
   mime_type: string;
@@ -193,16 +202,15 @@ export type Doc = {
   organization_status?: string;
   size?: number;
   created_at?: string;
+  dated?: Dated;
   index_error?: string;
   evidence?: Array<Evidence>;
   excerpt?: string;
   links?: Array<StoredLink>;
-  jev?: JevDecision;
-};
-
-export type OrganizationReset = {
-  revision: string;
-  scope: string | null;
+  answer_check?: AnswerCheck;
+  fact_changes?: FactChangeCounts;
+  description?: string;
+  written_by?: WrittenBy;
 };
 
 export type RenamedPaths = {
@@ -221,7 +229,6 @@ export type Library = {
   next_cursor?: string | null;
   taxonomy_has_more?: boolean;
   taxonomy_next_after?: string | null;
-  organization_reset?: OrganizationReset;
   manual_revision?: string;
   library_id?: string;
   library_total?: number;
@@ -241,7 +248,6 @@ export type Library = {
   max_chunk_bytes: number;
   offset?: number;
   revision?: Array<string>;
-  rebuild_progress?: Rebuild | null;
 };
 
 export type HistoryWindow = {
@@ -271,149 +277,9 @@ export type Detail = {
   versions_page?: HistoryWindow | null;
 };
 
-export type FreshnessEvidence = {
-  id: string;
-  document_id: string;
-  version: string;
-  filename: string;
-  evidence_revision: string;
-  evidence_id: string;
-  text: string;
-  start: number;
-  end: number;
-  sha256: string;
-  position: number;
-  provenance: Provenance;
-};
-
-export type FreshnessJudgment = {
-  choice: string;
-  confidence: number;
-  probabilities: Record<string, number>;
-};
-
-export type FreshnessDecision = {
-  scope: string;
-  relation: string;
-  confidence?: number;
-  uncertain?: boolean;
-  judgments?: Record<string, FreshnessJudgment>;
-  used_judgments?: Array<string>;
-};
-
-export type FreshnessFinding = {
-  scan_id: string;
-  finding_id: string;
-  category: string;
-  label: string;
-  affected_document_id: string | null;
-  evidence: Array<FreshnessEvidence>;
-  decision: FreshnessDecision;
-  reason: string;
-  reference_document_ids: Array<string>;
-  checked_at: string;
-  model: string;
-  policy: string;
-  context_complete: boolean;
-  review: string;
-  revision: number;
-  validity: string;
-  review_note?: string;
-};
-
-export type FreshnessScan = {
-  scan_id: string;
-  status: string;
-  revision: number;
-  created_at: string;
-  checked_at: string;
-  document_ids: Array<string> | null;
-  reference_document_ids: Array<string>;
-  model: string;
-  policy: string;
-  documents_total: number;
-  documents_read: number;
-  passages_read: number;
-  passages_classified: number;
-  passages_matched: number;
-  pairs_total: number;
-  pairs_checked: number;
-  findings_total: number;
-  gaps: Record<string, number>;
-  usage: Record<string, number>;
-  current_filename: string;
-  coverage_changed?: boolean;
-  error?: string;
-  completed_at?: string;
-};
-
-export type FreshnessScanSummary = {
-  scan_id: string;
-  created_at: string;
-  status: string;
-};
-
-export type FreshnessPage = {
-  scan: FreshnessScan | null;
-  findings: Array<FreshnessFinding>;
-  has_more: boolean;
-  next_after: string;
-  recent_scans: Array<FreshnessScanSummary>;
-};
-
-export type RebuildDetail = {
-  document_id: string;
-  filename: string;
-  outcome: string;
-  reason: string;
-};
-
-export type Rebuild = {
-  mode?: "reset" | "unfiled" | "links";
-  current_filename?: string;
-  activity?: string;
-  phase?: string;
-  layout_revision?: string;
-  layout_scope?: string | null;
-  status: string;
-  request_id: string;
-  total: number;
-  completed: number;
-  failed: number;
-  skipped: number;
-  grouped?: number | null;
-  unfiled?: number | null;
-  links_added?: number | null;
-  details: Array<RebuildDetail>;
-  failures: Record<string, string>;
-  folder: string | null;
-  grouping: boolean;
-  links: boolean;
-};
-
 export type CardPreview = {
   evidence: Array<Evidence>;
   table?: Array<Array<string>>;
-};
-
-export type Evaluation = {
-  status: string;
-  error?: string;
-  failure?: ProviderFailure;
-};
-
-export type RetrievalFallbackArguments = {
-  query: string;
-  mode: "semantic" | "keyword" | "hybrid" | "grep";
-  limit: number;
-  folder: string | null;
-  group: string | null;
-  evaluate: false;
-};
-
-export type RetrievalFallback = {
-  tool: "search";
-  arguments: RetrievalFallbackArguments;
 };
 
 export type IndexingProgress = {
@@ -422,21 +288,10 @@ export type IndexingProgress = {
   retry_documents: number;
 };
 
-export type RelatedDoc = {
-  document_id: string;
-  version: string;
-  filename: string;
-  folder?: string;
-  relevance: number;
-};
-
 export type SearchResponse = {
   matches: Array<Doc>;
   status?: string;
-  evaluation: Evaluation;
   answer?: SearchAnswer;
-  related?: Array<RelatedDoc>;
-  retrieval_fallback?: RetrievalFallback;
   continue_search?: string | null;
   indexing?: IndexingProgress;
 };
@@ -445,36 +300,6 @@ export type LinkEvidence = {
   source: Array<Evidence>;
   target: Array<Evidence>;
   link?: Link;
-};
-
-export type OrganizationDecision = {
-  id: string;
-  kind: "folder" | "connection";
-  document_id: string;
-  version: string;
-  evidence_revision: string;
-  filename: string;
-  suggested: string;
-  options: Array<string>;
-  current: string;
-  reason: string;
-  excerpt: string;
-  evidence_ids: Array<string>;
-  target_document_id?: string;
-  target_version?: string;
-  target_evidence_revision?: string;
-  target_filename?: string;
-  target_excerpt?: string;
-  source_chunk_id?: string;
-  target_chunk_id?: string;
-};
-
-export type JevDecisionQueue = {
-  revision?: string;
-  next_cursor?: string | null;
-  next_after?: string;
-  decisions: Array<OrganizationDecision>;
-  has_more: boolean;
 };
 
 export type AgentProvider = {
@@ -567,7 +392,7 @@ export type InventoryDocument = {
 export type InventoryPage = {
   documents: Array<InventoryDocument>;
   count: number;
-  total_originals: number;
+  total_originals?: number;
   total?: number;
   revision: string;
   has_more: boolean;
@@ -607,6 +432,7 @@ export type OrganizationHistoryEntry = {
   automatic_owner_suggestion?: InventoryProject | null;
   target_document_id?: string;
   target_version?: string;
+  written_by?: WrittenBy;
 };
 
 export type OrganizationHistoryPage = {

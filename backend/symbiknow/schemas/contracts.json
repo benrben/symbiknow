@@ -121,6 +121,73 @@
       "required": [],
       "additionalProperties": true
     },
+    "WrittenBy": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "factory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "person": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "actor",
+        "factory",
+        "job",
+        "agent",
+        "person"
+      ],
+      "additionalProperties": true
+    },
     "Evidence": {
       "type": "object",
       "properties": {
@@ -145,7 +212,7 @@
       ],
       "additionalProperties": true
     },
-    "NumericSource": {
+    "NewerAnswer": {
       "type": "object",
       "properties": {
         "document_id": {
@@ -154,142 +221,58 @@
         "version": {
           "type": "string"
         },
-        "chunk_id": {
+        "filename": {
           "type": "string"
         },
-        "quote": {
+        "evidence_id": {
           "type": "string"
         },
-        "start": {
-          "type": "integer"
+        "score": {
+          "type": "number"
         },
-        "end": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "document_id",
-        "version",
-        "chunk_id",
-        "quote",
-        "start",
-        "end"
-      ],
-      "additionalProperties": true
-    },
-    "NumericContext": {
-      "type": "object",
-      "properties": {
-        "document_id": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        },
-        "chunk_id": {
+        "date": {
           "type": "string"
         }
       },
       "required": [
         "document_id",
         "version",
-        "chunk_id"
+        "filename",
+        "evidence_id",
+        "score",
+        "date"
       ],
       "additionalProperties": true
     },
-    "Calculation": {
+    "AnswerPart": {
       "type": "object",
       "properties": {
-        "source_value": {
+        "question": {
           "type": "string"
         },
-        "source_unit": {
-          "type": "string"
-        },
-        "factor_numerator": {
-          "type": "integer"
-        },
-        "factor_denominator": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "source_value",
-        "source_unit",
-        "factor_numerator",
-        "factor_denominator"
-      ],
-      "additionalProperties": true
-    },
-    "NumericValue": {
-      "type": "object",
-      "properties": {
-        "value": {
-          "type": "string"
-        },
-        "unit": {
-          "type": "string"
-        },
-        "display": {
-          "type": "string"
-        },
-        "source": {
-          "$ref": "#/$defs/NumericSource"
-        },
-        "context_sources": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/NumericContext"
-          }
-        },
-        "calculation": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Calculation"
-            },
-            {
-              "type": "null"
-            }
+        "status": {
+          "enum": [
+            "answered",
+            "not_found",
+            "unavailable"
           ]
+        },
+        "document_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "evidence_id": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
         }
       },
       "required": [
-        "value",
-        "unit",
-        "display",
-        "source",
-        "context_sources",
-        "calculation"
-      ],
-      "additionalProperties": true
-    },
-    "ProviderFailure": {
-      "type": "object",
-      "properties": {
-        "code": {
-          "type": "string"
-        },
-        "message": {
-          "type": "string"
-        },
-        "retryable": {
-          "type": "boolean"
-        },
-        "recovery": {
-          "type": "string"
-        },
-        "http_status": {
-          "type": "integer"
-        },
-        "request_id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "message",
-        "retryable",
-        "recovery"
+        "question",
+        "status"
       ],
       "additionalProperties": true
     },
@@ -297,27 +280,42 @@
       "type": "object",
       "properties": {
         "status": {
+          "enum": [
+            "answered",
+            "not_found",
+            "unavailable",
+            "not_requested",
+            "pending"
+          ]
+        },
+        "document_id": {
           "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "evidence_id": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
         },
         "reason": {
           "type": "string"
         },
-        "failure": {
-          "$ref": "#/$defs/ProviderFailure"
+        "line": {
+          "type": "string"
         },
-        "candidate_count": {
-          "type": "integer"
-        },
-        "evaluated_count": {
-          "type": "integer"
-        },
-        "withheld_count": {
-          "type": "integer"
-        },
-        "values": {
+        "newer": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/NumericValue"
+            "$ref": "#/$defs/NewerAnswer"
+          }
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AnswerPart"
           }
         }
       },
@@ -460,190 +458,289 @@
       ],
       "additionalProperties": true
     },
-    "JudgedEvidence": {
+    "ScoredPassage": {
       "type": "object",
       "properties": {
-        "chunk_id": {
+        "evidence_id": {
           "type": "string"
         },
-        "text": {
+        "score": {
+          "type": "number"
+        },
+        "line": {
           "type": "string"
-        },
-        "text_start": {
-          "type": "integer"
-        },
-        "text_end": {
-          "type": "integer"
-        },
-        "truncated": {
-          "type": "boolean"
-        },
-        "original_text_length": {
-          "type": "integer"
-        },
-        "location": {
-          "$ref": "#/$defs/Provenance"
         }
       },
       "required": [
-        "chunk_id",
-        "text"
+        "evidence_id",
+        "score"
       ],
       "additionalProperties": true
     },
-    "VerificationDependency": {
+    "AnswerCheck": {
       "type": "object",
       "properties": {
+        "status": {
+          "enum": [
+            "answers",
+            "related"
+          ]
+        },
+        "score": {
+          "type": "number"
+        },
+        "evidence_id": {
+          "type": "string"
+        },
+        "answering": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ScoredPassage"
+          }
+        }
+      },
+      "required": [
+        "status",
+        "score",
+        "evidence_id"
+      ],
+      "additionalProperties": true
+    },
+    "LineNote": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
         "document_id": {
           "type": "string"
         },
         "version": {
           "type": "string"
         },
-        "chunk_id": {
+        "line": {
           "type": "string"
         },
-        "sha256": {
+        "line_number": {
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "may_be_outdated",
+            "agent"
+          ]
+        },
+        "status": {
+          "enum": [
+            "open",
+            "applied",
+            "rejected",
+            "orphan"
+          ]
+        },
+        "author": {
           "type": "string"
         },
-        "text_start": {
-          "type": "integer"
-        },
-        "text_end": {
-          "type": "integer"
-        },
-        "truncated": {
-          "type": "boolean"
-        },
-        "original_text_length": {
-          "type": "integer"
-        },
-        "evidence_revision": {
+        "message": {
           "type": "string"
+        },
+        "supporters": {
+          "type": "integer"
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "proof": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "similarity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolved_by": {
+          "type": "string"
+        },
+        "resolved_version": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "mime_type": {
+          "type": "string"
+        },
+        "written_by": {
+          "$ref": "#/$defs/WrittenBy"
+        },
+        "resolved_written_by": {
+          "$ref": "#/$defs/WrittenBy"
+        }
+      },
+      "required": [
+        "id",
+        "document_id",
+        "version",
+        "line",
+        "line_number",
+        "kind",
+        "status",
+        "author",
+        "message",
+        "supporters",
+        "details",
+        "proof"
+      ],
+      "additionalProperties": true
+    },
+    "NotesPage": {
+      "type": "object",
+      "properties": {
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LineNote"
+          }
+        },
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "notes",
+        "count"
+      ],
+      "additionalProperties": true
+    },
+    "FactChangeCounts": {
+      "type": "object",
+      "properties": {
+        "changed": {
+          "type": "integer"
+        },
+        "same_fact": {
+          "type": "integer"
+        },
+        "added": {
+          "type": "integer"
+        },
+        "removed": {
+          "type": "integer"
+        },
+        "unjudged": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "changed",
+        "same_fact",
+        "added",
+        "removed",
+        "unjudged"
+      ],
+      "additionalProperties": true
+    },
+    "FactChange": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "changed",
+            "same_fact",
+            "added",
+            "removed",
+            "unjudged"
+          ]
+        },
+        "old": {
+          "type": "string"
+        },
+        "new": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": true
+    },
+    "FactChanges": {
+      "type": "object",
+      "properties": {
+        "document_id": {
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "counts": {
+          "$ref": "#/$defs/FactChangeCounts"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FactChange"
+          }
+        },
+        "status": {
+          "enum": [
+            "not_recorded"
+          ]
         }
       },
       "required": [
         "document_id",
         "version",
-        "chunk_id",
-        "sha256",
-        "text_start",
-        "text_end"
+        "items"
       ],
       "additionalProperties": true
     },
-    "JevDecision": {
+    "Dated": {
       "type": "object",
       "properties": {
-        "status": {
+        "date": {
           "type": "string"
         },
-        "label": {
-          "type": "string"
-        },
-        "model_label": {
-          "type": "string"
-        },
-        "model_confidence": {
-          "type": "number"
-        },
-        "confidence_meaning": {
-          "type": "string"
-        },
-        "policy_label": {
-          "type": "string"
-        },
-        "decision_reason": {
-          "type": "string"
-        },
-        "policy_version": {
-          "type": "string"
-        },
-        "prompt_version": {
-          "type": "string"
-        },
-        "basis": {
-          "anyOf": [
-            {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            {
-              "type": "string"
-            }
+        "source": {
+          "enum": [
+            "updated",
+            "title",
+            "filename",
+            "saved"
           ]
-        },
-        "supporting_chunk_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "conflicting_chunk_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "possible_conflicting_chunk_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "coverage": {
-          "type": "string"
-        },
-        "evidence_presence": {
-          "type": "string"
-        },
-        "conflict_status": {
-          "type": "string"
-        },
-        "premise_correction_status": {
-          "type": "string"
-        },
-        "evidence_disagreement": {
-          "type": "string"
-        },
-        "disagreement_chunk_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "disagreement_scope": {
-          "type": "string"
-        },
-        "cross_document_assessment_status": {
-          "type": "string"
-        },
-        "possible_conflict_reasons": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "evaluated_evidence": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/JudgedEvidence"
-          }
-        },
-        "verification_dependencies": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/VerificationDependency"
-          }
-        },
-        "explanation": {
-          "type": "string"
         }
       },
       "required": [
-        "status"
+        "date",
+        "source"
       ],
       "additionalProperties": true
     },
@@ -655,12 +752,6 @@
         },
         "version": {
           "type": "string"
-        },
-        "freshness_labels": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         },
         "evidence_revision": {
           "type": "string"
@@ -692,6 +783,9 @@
         "created_at": {
           "type": "string"
         },
+        "dated": {
+          "$ref": "#/$defs/Dated"
+        },
         "index_error": {
           "type": "string"
         },
@@ -710,8 +804,17 @@
             "$ref": "#/$defs/StoredLink"
           }
         },
-        "jev": {
-          "$ref": "#/$defs/JevDecision"
+        "answer_check": {
+          "$ref": "#/$defs/AnswerCheck"
+        },
+        "fact_changes": {
+          "$ref": "#/$defs/FactChangeCounts"
+        },
+        "description": {
+          "type": "string"
+        },
+        "written_by": {
+          "$ref": "#/$defs/WrittenBy"
         }
       },
       "required": [
@@ -719,29 +822,6 @@
         "version",
         "filename",
         "mime_type"
-      ],
-      "additionalProperties": true
-    },
-    "OrganizationReset": {
-      "type": "object",
-      "properties": {
-        "revision": {
-          "type": "string"
-        },
-        "scope": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "revision",
-        "scope"
       ],
       "additionalProperties": true
     },
@@ -818,9 +898,6 @@
               "type": "null"
             }
           ]
-        },
-        "organization_reset": {
-          "$ref": "#/$defs/OrganizationReset"
         },
         "manual_revision": {
           "type": "string"
@@ -903,16 +980,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "rebuild_progress": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Rebuild"
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       },
       "required": [
@@ -1054,532 +1121,6 @@
       ],
       "additionalProperties": true
     },
-    "FreshnessEvidence": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "document_id": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        },
-        "filename": {
-          "type": "string"
-        },
-        "evidence_revision": {
-          "type": "string"
-        },
-        "evidence_id": {
-          "type": "string"
-        },
-        "text": {
-          "type": "string"
-        },
-        "start": {
-          "type": "integer"
-        },
-        "end": {
-          "type": "integer"
-        },
-        "sha256": {
-          "type": "string"
-        },
-        "position": {
-          "type": "integer"
-        },
-        "provenance": {
-          "$ref": "#/$defs/Provenance"
-        }
-      },
-      "required": [
-        "id",
-        "document_id",
-        "version",
-        "filename",
-        "evidence_revision",
-        "evidence_id",
-        "text",
-        "start",
-        "end",
-        "sha256",
-        "position",
-        "provenance"
-      ],
-      "additionalProperties": true
-    },
-    "FreshnessJudgment": {
-      "type": "object",
-      "properties": {
-        "choice": {
-          "type": "string"
-        },
-        "confidence": {
-          "type": "number"
-        },
-        "probabilities": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "number"
-          }
-        }
-      },
-      "required": [
-        "choice",
-        "confidence",
-        "probabilities"
-      ],
-      "additionalProperties": true
-    },
-    "FreshnessDecision": {
-      "type": "object",
-      "properties": {
-        "scope": {
-          "type": "string"
-        },
-        "relation": {
-          "type": "string"
-        },
-        "confidence": {
-          "type": "number"
-        },
-        "uncertain": {
-          "type": "boolean"
-        },
-        "judgments": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/FreshnessJudgment"
-          }
-        },
-        "used_judgments": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "scope",
-        "relation"
-      ],
-      "additionalProperties": true
-    },
-    "FreshnessFinding": {
-      "type": "object",
-      "properties": {
-        "scan_id": {
-          "type": "string"
-        },
-        "finding_id": {
-          "type": "string"
-        },
-        "category": {
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "affected_document_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "evidence": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/FreshnessEvidence"
-          }
-        },
-        "decision": {
-          "$ref": "#/$defs/FreshnessDecision"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "reference_document_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "checked_at": {
-          "type": "string"
-        },
-        "model": {
-          "type": "string"
-        },
-        "policy": {
-          "type": "string"
-        },
-        "context_complete": {
-          "type": "boolean"
-        },
-        "review": {
-          "type": "string"
-        },
-        "revision": {
-          "type": "integer"
-        },
-        "validity": {
-          "type": "string"
-        },
-        "review_note": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "scan_id",
-        "finding_id",
-        "category",
-        "label",
-        "affected_document_id",
-        "evidence",
-        "decision",
-        "reason",
-        "reference_document_ids",
-        "checked_at",
-        "model",
-        "policy",
-        "context_complete",
-        "review",
-        "revision",
-        "validity"
-      ],
-      "additionalProperties": true
-    },
-    "FreshnessScan": {
-      "type": "object",
-      "properties": {
-        "scan_id": {
-          "type": "string"
-        },
-        "status": {
-          "type": "string"
-        },
-        "revision": {
-          "type": "integer"
-        },
-        "created_at": {
-          "type": "string"
-        },
-        "checked_at": {
-          "type": "string"
-        },
-        "document_ids": {
-          "anyOf": [
-            {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "reference_document_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "model": {
-          "type": "string"
-        },
-        "policy": {
-          "type": "string"
-        },
-        "documents_total": {
-          "type": "integer"
-        },
-        "documents_read": {
-          "type": "integer"
-        },
-        "passages_read": {
-          "type": "integer"
-        },
-        "passages_classified": {
-          "type": "integer"
-        },
-        "passages_matched": {
-          "type": "integer"
-        },
-        "pairs_total": {
-          "type": "integer"
-        },
-        "pairs_checked": {
-          "type": "integer"
-        },
-        "findings_total": {
-          "type": "integer"
-        },
-        "gaps": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "integer"
-          }
-        },
-        "usage": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "number"
-          }
-        },
-        "current_filename": {
-          "type": "string"
-        },
-        "coverage_changed": {
-          "type": "boolean"
-        },
-        "error": {
-          "type": "string"
-        },
-        "completed_at": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "scan_id",
-        "status",
-        "revision",
-        "created_at",
-        "checked_at",
-        "document_ids",
-        "reference_document_ids",
-        "model",
-        "policy",
-        "documents_total",
-        "documents_read",
-        "passages_read",
-        "passages_classified",
-        "passages_matched",
-        "pairs_total",
-        "pairs_checked",
-        "findings_total",
-        "gaps",
-        "usage",
-        "current_filename"
-      ],
-      "additionalProperties": true
-    },
-    "FreshnessScanSummary": {
-      "type": "object",
-      "properties": {
-        "scan_id": {
-          "type": "string"
-        },
-        "created_at": {
-          "type": "string"
-        },
-        "status": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "scan_id",
-        "created_at",
-        "status"
-      ],
-      "additionalProperties": true
-    },
-    "FreshnessPage": {
-      "type": "object",
-      "properties": {
-        "scan": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FreshnessScan"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "findings": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/FreshnessFinding"
-          }
-        },
-        "has_more": {
-          "type": "boolean"
-        },
-        "next_after": {
-          "type": "string"
-        },
-        "recent_scans": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/FreshnessScanSummary"
-          }
-        }
-      },
-      "required": [
-        "scan",
-        "findings",
-        "has_more",
-        "next_after",
-        "recent_scans"
-      ],
-      "additionalProperties": true
-    },
-    "RebuildDetail": {
-      "type": "object",
-      "properties": {
-        "document_id": {
-          "type": "string"
-        },
-        "filename": {
-          "type": "string"
-        },
-        "outcome": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "document_id",
-        "filename",
-        "outcome",
-        "reason"
-      ],
-      "additionalProperties": true
-    },
-    "Rebuild": {
-      "type": "object",
-      "properties": {
-        "mode": {
-          "enum": [
-            "reset",
-            "unfiled",
-            "links"
-          ]
-        },
-        "current_filename": {
-          "type": "string"
-        },
-        "activity": {
-          "type": "string"
-        },
-        "phase": {
-          "type": "string"
-        },
-        "layout_revision": {
-          "type": "string"
-        },
-        "layout_scope": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "status": {
-          "type": "string"
-        },
-        "request_id": {
-          "type": "string"
-        },
-        "total": {
-          "type": "integer"
-        },
-        "completed": {
-          "type": "integer"
-        },
-        "failed": {
-          "type": "integer"
-        },
-        "skipped": {
-          "type": "integer"
-        },
-        "grouped": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "unfiled": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "links_added": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "details": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/RebuildDetail"
-          }
-        },
-        "failures": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "folder": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "grouping": {
-          "type": "boolean"
-        },
-        "links": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "status",
-        "request_id",
-        "total",
-        "completed",
-        "failed",
-        "skipped",
-        "details",
-        "failures",
-        "folder",
-        "grouping",
-        "links"
-      ],
-      "additionalProperties": true
-    },
     "CardPreview": {
       "type": "object",
       "properties": {
@@ -1604,95 +1145,6 @@
       ],
       "additionalProperties": true
     },
-    "Evaluation": {
-      "type": "object",
-      "properties": {
-        "status": {
-          "type": "string"
-        },
-        "error": {
-          "type": "string"
-        },
-        "failure": {
-          "$ref": "#/$defs/ProviderFailure"
-        }
-      },
-      "required": [
-        "status"
-      ],
-      "additionalProperties": true
-    },
-    "RetrievalFallbackArguments": {
-      "type": "object",
-      "properties": {
-        "query": {
-          "type": "string"
-        },
-        "mode": {
-          "enum": [
-            "semantic",
-            "keyword",
-            "hybrid",
-            "grep"
-          ]
-        },
-        "limit": {
-          "type": "integer"
-        },
-        "folder": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "group": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "evaluate": {
-          "enum": [
-            false
-          ]
-        }
-      },
-      "required": [
-        "query",
-        "mode",
-        "limit",
-        "folder",
-        "group",
-        "evaluate"
-      ],
-      "additionalProperties": true
-    },
-    "RetrievalFallback": {
-      "type": "object",
-      "properties": {
-        "tool": {
-          "enum": [
-            "search"
-          ]
-        },
-        "arguments": {
-          "$ref": "#/$defs/RetrievalFallbackArguments"
-        }
-      },
-      "required": [
-        "tool",
-        "arguments"
-      ],
-      "additionalProperties": true
-    },
     "IndexingProgress": {
       "type": "object",
       "properties": {
@@ -1713,33 +1165,6 @@
       ],
       "additionalProperties": true
     },
-    "RelatedDoc": {
-      "type": "object",
-      "properties": {
-        "document_id": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        },
-        "filename": {
-          "type": "string"
-        },
-        "folder": {
-          "type": "string"
-        },
-        "relevance": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "document_id",
-        "version",
-        "filename",
-        "relevance"
-      ],
-      "additionalProperties": true
-    },
     "SearchResponse": {
       "type": "object",
       "properties": {
@@ -1752,20 +1177,8 @@
         "status": {
           "type": "string"
         },
-        "evaluation": {
-          "$ref": "#/$defs/Evaluation"
-        },
         "answer": {
           "$ref": "#/$defs/SearchAnswer"
-        },
-        "related": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/RelatedDoc"
-          }
-        },
-        "retrieval_fallback": {
-          "$ref": "#/$defs/RetrievalFallback"
         },
         "continue_search": {
           "anyOf": [
@@ -1782,8 +1195,7 @@
         }
       },
       "required": [
-        "matches",
-        "evaluation"
+        "matches"
       ],
       "additionalProperties": true
     },
@@ -1809,127 +1221,6 @@
       "required": [
         "source",
         "target"
-      ],
-      "additionalProperties": true
-    },
-    "OrganizationDecision": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "kind": {
-          "enum": [
-            "folder",
-            "connection"
-          ]
-        },
-        "document_id": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        },
-        "evidence_revision": {
-          "type": "string"
-        },
-        "filename": {
-          "type": "string"
-        },
-        "suggested": {
-          "type": "string"
-        },
-        "options": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "current": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "excerpt": {
-          "type": "string"
-        },
-        "evidence_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "target_document_id": {
-          "type": "string"
-        },
-        "target_version": {
-          "type": "string"
-        },
-        "target_evidence_revision": {
-          "type": "string"
-        },
-        "target_filename": {
-          "type": "string"
-        },
-        "target_excerpt": {
-          "type": "string"
-        },
-        "source_chunk_id": {
-          "type": "string"
-        },
-        "target_chunk_id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "kind",
-        "document_id",
-        "version",
-        "evidence_revision",
-        "filename",
-        "suggested",
-        "options",
-        "current",
-        "reason",
-        "excerpt",
-        "evidence_ids"
-      ],
-      "additionalProperties": true
-    },
-    "JevDecisionQueue": {
-      "type": "object",
-      "properties": {
-        "revision": {
-          "type": "string"
-        },
-        "next_cursor": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "next_after": {
-          "type": "string"
-        },
-        "decisions": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/OrganizationDecision"
-          }
-        },
-        "has_more": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "decisions",
-        "has_more"
       ],
       "additionalProperties": true
     },
@@ -2333,7 +1624,6 @@
       "required": [
         "documents",
         "count",
-        "total_originals",
         "revision",
         "has_more",
         "next_cursor",
@@ -2514,6 +1804,9 @@
         },
         "target_version": {
           "type": "string"
+        },
+        "written_by": {
+          "$ref": "#/$defs/WrittenBy"
         }
       },
       "required": [

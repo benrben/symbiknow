@@ -1,11 +1,11 @@
-"""What an MCP agent sees: instructions, schemas, excerpts, warnings and hints."""
+"""What an MCP agent sees: instructions, schemas, passages, warnings and hints."""
 
 import asyncio
 import base64
 
 from mcp import Client
 
-from symbiknow.search.projection import _excerpt, project_search
+from symbiknow.search.projection import project_search
 from symbiknow.cli.client import server_parameters
 
 ROWS = "".join(f"Row {i}: the Orion telemetry value is {i * 7}.\n" for i in range(12300, 12360))
@@ -15,42 +15,44 @@ def b64(text):
     return base64.b64encode(text.encode()).decode()
 
 
-def test_excerpt_centres_on_rare_query_terms():
-    excerpt, offset = _excerpt(ROWS, "What is the Orion telemetry value for Row 12345?")
-    assert "Row 12345: the Orion telemetry value is 86415." in excerpt
-    assert ROWS[offset:].startswith(excerpt)
-
-
-def test_excerpt_numbers_match_whole_and_unmatched_text_keeps_its_head():
-    text = "Row 123456 is wrong. " * 40 + "Row 12345 is right. " + "padding " * 60
-    assert "12345 is right" in _excerpt(text, "Row 12345")[0]
-    assert _excerpt("intro " * 100, "nothing relevant") == (("intro " * 100)[:384], 0)
-
-
-def test_excerpt_handles_hebrew_queries():
-    text = "בדיקה " * 100 + "תאריך ההשקה של פלקון הוא 14 במרץ 2027. " + "מילוי " * 100
-    assert "14 במרץ 2027" in _excerpt(text, "מתי תאריך ההשקה של פלקון?")[0]
-
-
-def test_compact_answer_shows_the_supported_value():
+def test_compact_answer_shows_the_whole_passage():
     match = {
         "document_id": "d",
         "version": "v1",
         "evidence": [{"evidence_id": "d:v1:t0", "text": ROWS, "basis": "text"}],
-        "jev": {
-            "status": "evaluated",
-            "supporting_chunk_ids": ["d:v1:t0"],
-            "evaluated_evidence": [
-                {"chunk_id": "d:v1:t0", "text": ROWS[100:], "text_start": 100}
-            ],
-        },
+        "answer_check": {"status": "answers", "score": 4.0, "evidence_id": "d:v1:t0",
+                         "answering": [{"evidence_id": "d:v1:t0", "score": 4.0}]},
     }
-    query = "Orion telemetry value for Row 12345"
-    row = project_search({"matches": [match]}, query=query)["matches"][0]["evidence"][0]
-    assert "86415" in row["text"] and row["excerpt_truncated"]
-    assert ROWS[row["text_start"] :].startswith(row["text"])
-    # Without a query, projection keeps its previous head-of-window behaviour.
-    assert "86415" not in project_search({"matches": [match]})["matches"][0]["evidence"][0]["text"]
+    row = project_search({"matches": [match]})["matches"][0]["evidence"][0]
+    # Never cut: the last row is there, and so is the one the question was about.
+    assert row["text"] == ROWS and "86415" in row["text"] and row["score"] == 4.0 and row["roles"] == ["answer"]
+
+
+def test_compact_answer_shows_every_answering_passage_best_first():
+    texts = {f"d:v1:t{i}": f"passage {i} " * 200 for i in range(4)}
+    match = {
+        "document_id": "d",
+        "version": "v1",
+        "evidence": [{"evidence_id": ref, "text": text, "basis": "text"} for ref, text in texts.items()],
+        "answer_check": {"status": "answers", "score": 6.0, "evidence_id": "d:v1:t2",
+                         "answering": [{"evidence_id": "d:v1:t2", "score": 6.0},
+                                       {"evidence_id": "d:v1:t0", "score": 3.5}]},
+    }
+    entry = project_search({"matches": [match]})["matches"][0]
+    assert [(e["evidence_id"], e["score"]) for e in entry["evidence"]] == [("d:v1:t2", 6.0), ("d:v1:t0", 3.5)]
+    assert all(e["text"] == texts[e["evidence_id"]] for e in entry["evidence"])
+    assert entry["omissions"]["passages"] == 2
+
+
+def test_compact_not_found_still_shows_the_closest_passage_whole():
+    match = {
+        "document_id": "d",
+        "version": "v1",
+        "evidence": [{"evidence_id": "d:v1:t0", "text": ROWS, "basis": "text"}],
+        "answer_check": {"status": "related", "score": 1.2, "evidence_id": "d:v1:t0"},
+    }
+    row = project_search({"matches": [match]})["matches"][0]["evidence"][0]
+    assert row["text"] == ROWS and row["score"] == 1.2 and row["roles"] == []
 
 
 def test_agent_facing_contract(tmp_path):

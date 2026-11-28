@@ -1,9 +1,11 @@
 """One upload/download command implementation for HTTP, MCP and folder jobs."""
 
 import base64
+import codecs
 import hashlib
 import json
 import os
+from pathlib import Path
 import uuid
 
 from typing import Any
@@ -11,10 +13,54 @@ from symbiknow.library import storage
 from symbiknow.transfers import staging
 
 _STAGING_LOCK = staging.LOCK
+# Advisory only: authored text above this is worth splitting by topic. Never blocks storage.
+LARGE_DOCUMENT_TOKENS = 8000
+# Longer files are estimated from this prefix, so a huge upload cannot stall its commit.
+TOKEN_SAMPLE_BYTES = 2 * 1024**2
+AUTHORED_SUFFIXES = {".md", ".markdown", ".txt", ".html", ".htm"}
+AUTHORED_MIMES = {"text/markdown", "text/x-markdown", "text/plain", "text/html", "application/xhtml+xml"}
+
+
+NEEDS_DESCRIPTION = ("Image stored but not searchable: Symbiknow searches text only. Add a description of what it "
+                     "shows and what it is for (describe, with document_id and expected_version).")
+
+
+def _is_image(metadata):
+    from symbiknow.ingestion.service import is_image
+
+    return is_image(metadata)
+
+
+def _needs_description(metadata):
+    return _is_image(metadata) and not metadata.get("description")
+
+
+def _image_description(metadata, value):
+    """The cleaned description for an image upload; other files cannot carry one."""
+    description = storage.clean_description(value)
+    if description and not _is_image(metadata):
+        raise ValueError("description is only for images (png, jpg, webp, gif, bmp, tiff); "
+                         "other files are searched by their own text")
+    return description
 
 
 def purge_source(data_dir, document_id):
     staging.purge_source(data_dir, document_id)
+
+
+
+# read_text and edit_text work on whole UTF-8 text files up to this size (Markdown notes, logs, CSV, code).
+MAX_TEXT_BYTES = 1024 * 1024
+MAX_TEXT_EDITS = 20
+
+
+def _as_text(metadata, content):
+    if _is_image(metadata) or len(content) > MAX_TEXT_BYTES or b"\x00" in content:
+        raise ValueError("read_text and edit_text work on text files up to 1 MiB; use download and upload instead")
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("This file is not UTF-8 text; use download and upload instead") from None
 
 
 class TransferService:
@@ -52,6 +98,9 @@ class TransferService:
             result["searchable_visual"] = indexed.get("searchable_visual", False)
             if indexed.get("index_error"):
                 result["index_error"] = indexed["index_error"]
+        if head == metadata["version"] and _needs_description(metadata):
+            result["indexing_status"] = "needs_description"
+            result["index_error"] = NEEDS_DESCRIPTION
         return result
 
     def _register_metadata(self, metadata):
@@ -61,13 +110,8 @@ class TransferService:
             current = self.context.originals.metadata(metadata["document_id"])
             previous = get_document_status(self.context.DATA_DIR, current["document_id"])
             if previous and previous.get("version") != current["version"]:
-                for related_id in invalidate_related_organization(
-                    self.context.DATA_DIR, current["document_id"]
-                ):
-                    self.context.organization_attempts.difference_update(
-                        e for e in list(self.context.organization_attempts) if e[0] == related_id
-                    )
-                    self.context.schedule(related_id)
+                # Links and groups that cite the replaced version are dropped; nothing re-organizes them.
+                invalidate_related_organization(self.context.DATA_DIR, current["document_id"])
             return register_document(self.context.DATA_DIR, current, self.context.STORAGE_ONLY)
 
     def _batch(self, files: list[dict]) -> None:
@@ -120,7 +164,65 @@ class TransferService:
             for row in rows
         ]
 
+    def _token_estimate(self, saved: dict) -> int | None:
+        suffix = Path(saved.get("filename") or "").suffix.lower()
+        mime = (saved.get("mime_type") or "").split(";", 1)[0]
+        size = saved.get("size", 0)
+        # A suffix wins, so a .py file sent as text/plain is still code. One token
+        # covers at least one byte, so small files cannot pass the limit.
+        if (
+            self.context.STORAGE_ONLY
+            or size <= LARGE_DOCUMENT_TOKENS
+            or not (suffix in AUTHORED_SUFFIXES or (not suffix and mime in AUTHORED_MIMES))
+        ):
+            return None
+        with self.context.originals.verified_file(saved["document_id"], saved["version"]) as (path, _):
+            with path.open("rb") as handle:
+                raw = handle.read(TOKEN_SAMPLE_BYTES)
+        # The incremental decoder tolerates a sample cut inside one character.
+        text = codecs.getincrementaldecoder("utf-8")().decode(raw, final=len(raw) == size)
+        from symbiknow.embeddings.runtime import get_tokenizer
+
+        tokens = len(get_tokenizer().encode(text, add_special_tokens=False))
+        return round(tokens * size / len(raw))
+
+    def _add_size_warning(self, result: dict) -> dict:
+        """Warn about a large saved document. Advisory: a failed count just skips it."""
+        warnings = result.get("warnings", [])
+        if any(warning["code"] == "large_document" for warning in warnings):
+            return result
+        try:
+            tokens = self._token_estimate(result)
+        except Exception:
+            return result
+        if tokens is not None and tokens > LARGE_DOCUMENT_TOKENS:
+            result["warnings"] = [*warnings, {
+                "code": "large_document",
+                "tokens": tokens,
+                "message": f"The file was saved. It is about {tokens} tokens, and Symbiknow's "
+                "answer checking reads about 4,000 tokens per file. Consider splitting it by topic.",
+            }]
+        return result
+
+    def _guard_save(self, item):
+        """Brain mode: a key saves only into folders it may write; anything else looks like a missing document."""
+        from symbiknow.brain import access
+
+        principal = access.restricted()
+        if principal is None:
+            return
+        identity, expected = item.get("document_id"), item.get("expected_version")
+        if not identity or not expected:
+            raise access.AccessDenied(
+                "New files must be saved into a folder this key may write: use upload_folder with that folder")
+        folder = access.folder_of(identity)
+        # A document that does not exist and one the key may not read fail alike, and at once.
+        if folder is None or not access.covers(principal.readable, folder):
+            raise storage.VersionConflict(f"Expected {expected}, found no version")
+        access.require_write_folder(folder)
+
     def _save(self, item: dict, *, background=False) -> dict:
+        self._guard_save(item)
         content = self._decode(item.get("content_base64"))
         request_id = self._request_id(item.get("request_id"))
         metadata = {
@@ -130,6 +232,8 @@ class TransferService:
         metadata["create_only"] = bool(metadata.get("document_id") and not metadata.get("expected_version"))
         if not isinstance(metadata["filename"], str) or not metadata["filename"]:
             raise ValueError("filename is required")
+        if description := _image_description(metadata, item.get("description")):
+            metadata["description"] = description  # absent otherwise, so older chunk receipts still match
         if item.get("offset") is None:
             if background:
                 return self._save(dict(item, request_id=request_id, offset=0, total_size=len(content),
@@ -231,11 +335,12 @@ class TransferService:
             atomic(manifest, state)
             return {**self.context.jobs.start("upload-commit", {"request_id": request_id}, "upload-" + request_id),
                     "request_id": request_id, "stored": False, "indexing_status": "committing", "received_bytes": received}
-        return self.commit_upload(request_id)
+        return self._commit_upload(request_id)
 
     def commit_upload(self, request_id):
         with _STAGING_LOCK:
-            return self._commit_upload(request_id)
+            result = self._commit_upload(request_id)
+        return self._add_size_warning(result)
 
     def _commit_upload(self, request_id):
         request_id = self._request_id(request_id)
@@ -248,7 +353,7 @@ class TransferService:
         digest = identity["sha256"]
         if part.stat().st_size != identity["total_size"]:
             raise ValueError("Staged upload size changed; retry the upload")
-        metadata = {key: identity.get(key) for key in ("filename", "mime_type", "source", "document_id", "expected_version", "create_only")}
+        metadata = {key: identity.get(key) for key in ("filename", "mime_type", "source", "document_id", "expected_version", "create_only", "description")}
         if storage._digest_path(part) != digest:
             raise ValueError("Whole-file SHA-256 mismatch")
         saved = self.context.originals.commit(part, request_id=request_id, **metadata)
@@ -291,6 +396,83 @@ class TransferService:
             "Find current IDs with search."
         )
 
+    def describe(self, document_id, expected_version, description, request_id=None) -> dict[str, Any]:
+        """Save a new version of an image with the same bytes and this description (what it shows, what it is for)."""
+        description = storage.clean_description(description)
+        if not description:
+            raise ValueError("description is required: say what the image shows and what it is for")
+        if not isinstance(expected_version, str) or not expected_version:
+            raise ValueError("expected_version is required: the version you last saw")
+        from symbiknow.brain import access
+
+        access.require_write_document(document_id)
+        current = self.context.originals.metadata(document_id)
+        if not _is_image(current):
+            raise ValueError("Descriptions are for images; to change this file, upload a new version of it")
+        if current["version"] != expected_version:
+            raise storage.VersionConflict(f"Expected {expected_version}, found {current['version']}")
+        with self.context.originals.verified_file(document_id, current["version"]) as (path, _):
+            saved = storage.save_file(
+                self.context.DATA_DIR, path, current["filename"], mime_type=current.get("mime_type"),
+                source=current.get("source"), document_id=document_id, expected_version=expected_version,
+                request_id=self._request_id(request_id), description=description)
+        self._register_metadata(saved)
+        self.context.schedule(saved["document_id"])
+        return self._status(saved)
+
+    def read_text(self, document_id, version=None) -> dict[str, Any]:
+        """A text file's content as text, with its version, so an agent can quote or edit it without base64."""
+        from symbiknow.brain import access
+
+        access.require_read_document(document_id, version)
+        current = self.context.originals.metadata(document_id, version)
+        with self.context.originals.verified_file(document_id, current["version"]) as (path, _):
+            text = _as_text(current, path.read_bytes())
+        return dict(self._status(current), text=text)
+
+    def edit_text(self, document_id, expected_version, edits, request_id=None) -> dict[str, Any]:
+        """Save a new version of a text file with exact replacements: each edit's `old` must occur exactly once in the
+        current version (after the edits before it) and becomes `new`. Like an editor: the agent never resends the
+        whole file, and a stale expected_version is rejected as for uploads."""
+        if not isinstance(expected_version, str) or not expected_version:
+            raise ValueError("expected_version is required: the version you last read")
+        from symbiknow.brain import access
+
+        access.require_write_document(document_id)
+        if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_TEXT_EDITS:
+            raise ValueError(f"edits must list 1 to {MAX_TEXT_EDITS} changes")
+        # The edits apply to the version the agent read; save_file then rejects it if a newer version exists, unless
+        # this is a retry of the same request_id, which returns the first receipt.
+        head = self.context.originals.metadata(document_id)["version"]
+        if head != expected_version and not request_id:
+            raise storage.VersionConflict(f"Expected {expected_version}, found {head}")
+        current = self.context.originals.metadata(document_id, expected_version)
+        with self.context.originals.verified_file(document_id, expected_version) as (path, _):
+            text = _as_text(current, path.read_bytes())
+        for number, edit in enumerate(edits, 1):
+            old, new = (edit or {}).get("old"), (edit or {}).get("new")
+            if not isinstance(old, str) or not old or not isinstance(new, str):
+                raise ValueError(f"Edit {number}: old must be nonempty text and new must be text")
+            found = text.count(old)
+            if found != 1 and head != expected_version:
+                raise storage.VersionConflict(f"Expected {expected_version}, found {head}")
+            if found != 1:
+                raise ValueError(f"Edit {number}: the old text occurs {found} times in {expected_version}; "
+                                 "copy it exactly from read_text and include enough of it to be unique")
+            text = text.replace(old, new, 1)
+        content = text.encode("utf-8")
+        if len(content) > MAX_TEXT_BYTES:
+            raise ValueError(f"The edited file would exceed {MAX_TEXT_BYTES} bytes; split it by topic")
+        saved = storage.save_file(
+            self.context.DATA_DIR, content, current["filename"], mime_type=current.get("mime_type"),
+            source=current.get("source"), document_id=document_id, expected_version=expected_version,
+            request_id=self._request_id(request_id))
+        self._register_metadata(saved)
+        self.context.schedule(saved["document_id"])
+        result = self._status(saved)
+        self._add_size_warning(result)
+        return result
+
     def upload(self, files: list[dict], *, background=False) -> dict[str, Any]:
         """Store 1-32 files. Without document_id each item creates a new document; with
         document_id + expected_version it adds a version. Each item gets its own result."""
@@ -303,6 +485,8 @@ class TransferService:
                 if result.get("stored") and not item.get("document_id"):
                     if warnings := self._duplicates(result):
                         result["warnings"] = warnings
+                if result.get("stored"):
+                    self._add_size_warning(result)
                 results.append(dict(result, index=index))
             except Exception as exc:
                 results.append(self.failure(item, exc, index))
@@ -323,9 +507,13 @@ class TransferService:
             failure["document_id"] = item["document_id"]
             if isinstance(exc, storage.VersionConflict) and str(exc).startswith("Expected"):
                 try:
+                    from symbiknow.brain import access
+
                     head = storage.current_version(
                         self.context.DATA_DIR, item["document_id"]
                     )
+                    if head and not access.visible_document_ids([item["document_id"]]):
+                        head = None  # a document this key cannot read looks like one that does not exist
                 except (ValueError, storage.StorageError):
                     head = None
                 if head:
@@ -348,6 +536,9 @@ class TransferService:
         results = []
         for item in files:
             try:
+                from symbiknow.brain import access
+
+                access.require_read_document(item.get("document_id"), item.get("version"))
                 offset = 0 if item.get("offset") is None else item["offset"]
                 length = self.context.MAX_CHUNK if item.get("length") is None else item["length"]
                 if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:

@@ -1,10 +1,13 @@
 import type { JobResponse } from "./contracts.generated";
+import { runtime, apiUrl } from "../runtime";
+export { rebaseServerUrl as rebaseUrl } from "../runtime";
+import { tNow as t, type T, type WordKey } from "../words";
 import { useSyncExternalStore } from "react";
-import type { Doc, Evidence, Link, Library, CardPreview } from "./contracts.generated.ts";
+import type { Doc, Evidence, Link, Library, CardPreview, LineNote, NotesPage, FactChangeCounts } from "./contracts.generated.ts";
 export type {
-  OrganizationDecision, JevDecisionQueue, DocumentReference, EvidenceReference, ProcessingDescriptor, RevisionToken,
-  Evidence, SearchAnswer, Link, Doc, Library, Detail, Rebuild, CardPreview,
-  SearchResponse, VersionsPage, LinkEvidence,
+  DocumentReference, EvidenceReference, ProcessingDescriptor, RevisionToken,
+  Evidence, SearchAnswer, AnswerCheck, LineNote, NotesPage, Link, Doc, Library, Detail, CardPreview,
+  SearchResponse, VersionsPage, LinkEvidence, FactChange, FactChangeCounts, FactChanges,
   InventoryDocument, InventoryPage, TaxonomyFacet, TaxonomyPage, OrganizationHistoryPage,
 } from "./contracts.generated.ts";
 
@@ -33,22 +36,20 @@ export function linkKey(link: Link) {
 export function uniqueLinks(links: Link[]) {
   return [...new Map(links.map((link) => [linkKey(link), link])).values()];
 }
-export function indexingLabel(status?: string) {
-  return (
-    (
-      {
-        indexed: "Stored · Searchable",
-        pending: "Stored · Indexing queued",
-        queued: "Stored · Indexing queued",
-        indexing: "Stored · Indexing in progress",
-        unregistered: "Stored · Not yet registered for search",
-        empty: "Stored · Empty / no extracted content",
-        unsupported: "Stored · Unsupported format · Download available",
-        failed: "Stored · Indexing failed",
-        disabled: "Stored · Indexing disabled",
-      } as Record<string, string>
-    )[status || ""] || "Stored · Search status not reported"
-  );
+export function indexingLabel(status?: string, translate: T = t) {
+  const key = ({
+    indexed: "indexing.indexed",
+    pending: "indexing.queued",
+    queued: "indexing.queued",
+    indexing: "indexing.inProgress",
+    unregistered: "indexing.unregistered",
+    empty: "indexing.empty",
+    unsupported: "indexing.unsupported",
+    failed: "indexing.failed",
+    disabled: "indexing.disabled",
+    needs_description: "indexing.needsDescription",
+  } as Record<string, WordKey>)[status || ""] || "indexing.unknown";
+  return translate(key);
 }
 // One bounded data owner for all component reads. Revisions include same-head
 // extraction changes; response text stays in memory and never localStorage.
@@ -152,7 +153,7 @@ export async function waitForJob<T>(job: Job<T>, signal?: AbortSignal, progress?
     }
     if (job.result) progress?.(job.result);
     if (job.status === "completed") return job.result as T;
-    if (job.status === "failed") throw new Error(job.error || "Job failed");
+    if (job.status === "failed") throw new Error(job.error || t("client.jobFailed"));
     await abortable(new Promise(resolve => setTimeout(resolve, delay)), signal);
     delay = Math.min(3000, delay * 2);
     job = await api<Job<T>>("job?id=" + encodeURIComponent(job.job_id), undefined, signal);
@@ -175,7 +176,7 @@ export async function api<T>(
   const post = args !== undefined;
   const read = !post || ["search", "ask", "statuses"].includes(operation);
   const files = (args as { files?: { final?: boolean; total_size?: number }[] } | undefined)?.files;
-  const mayPublish = post && !["search", "statuses", "bulk-download", "rebuild", "agent-models", "agent-sessions"].includes(operation)
+  const mayPublish = post && !["search", "statuses", "bulk-download", "agent-models", "agent-sessions"].includes(operation)
     && (operation !== "upload" || !!files?.some((file) => file.total_size === undefined || file.final === true));
   if (mayPublish) invalidateResponses();
   const key = JSON.stringify([readRevision, action, canonicalRequest(args)]);
@@ -184,22 +185,22 @@ export async function api<T>(
   if (retained && retained.until > Date.now()) return abortable(Promise.resolve(structuredClone(retained.value) as T), signal);
   const existing = read && inFlight.get(key);
   if (existing && !existing.controller.signal.aborted) return consume<T>(existing, signal);
-  if (read && inFlight.size >= 128) throw new Error("Too many pending library reads; retry shortly");
+  if (read && inFlight.size >= 128) throw new Error(t("client.tooManyReads"));
   const revision = readRevision;
   const epoch = readEpoch;
   const controller = new AbortController();
   const shared: SharedRequest = { controller, consumers: 0, settled: false, promise: Promise.resolve() };
   const work = (async () => {
-    const response = await fetch("/api/" + action, {
+    const response = await fetch(apiUrl(action), {
       signal: read ? controller.signal : signal,
       ...(args ? {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Symbiknow-UI": "1" },
+        headers: { "Content-Type": "application/json", ...runtime.writeHeaders },
         body: JSON.stringify(args),
       } : {}),
     });
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ error: "Request failed" }));
+      const error = await response.json().catch(() => ({ error: t("client.requestFailed") }));
       throw new Error(error.error);
     }
     let value = await response.json();
@@ -256,18 +257,20 @@ export function kind(d: Doc) {
   return d.mime_type.startsWith("text/") ? "Text" : "File";
 }
 export const fileUrl = (d: Doc, download = false) =>
-  `/api/${download ? "download" : "original"}?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}`;
+  apiUrl(`${download ? "download" : "original"}?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}`);
+export const thumbnailUrl = (d: Pick<Doc, "document_id" | "version">) =>
+  apiUrl(`thumbnail?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}`);
+export const pdfPageUrl = (d: Pick<Doc, "document_id" | "version">, page: number) =>
+  apiUrl(`pdf-page?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}&page=${page}`);
 export function location(e: Evidence) {
   const page = e.provenance.page ?? e.provenance.pages?.[0]?.page_no;
   return page
-    ? `Page ${page}`
-    : e.provenance.headings?.join(" › ") || "Passage";
+    ? t("client.pageNumber", { page })
+    : e.provenance.headings?.join(" › ") || t("client.passage");
 }
 export function hashFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./hash.worker.ts", import.meta.url), {
-      type: "module",
-    });
+    const worker = runtime.createHashWorker();
     worker.onmessage = ({ data }) => {
       worker.terminate();
       if (data.error) reject(new Error(data.error));
@@ -275,7 +278,7 @@ export function hashFile(file: File): Promise<string> {
     };
     worker.onerror = () => {
       worker.terminate();
-      reject(new Error("File hashing failed"));
+      reject(new Error(t("client.hashingFailed")));
     };
     worker.postMessage(file);
   });
@@ -306,16 +309,43 @@ export type UploadWarning = {
 };
 export type UploadReceipt = Doc & { stored: boolean; warnings?: UploadWarning[]; error?: string };
 
+const IMAGE_SUFFIX = /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i;
+/** Raster images are stored as uploaded and are searchable only through their description (text-only search). */
+export function isImage(filename: string, mime?: string) {
+  if (mime === "image/svg+xml" || /\.svg$/i.test(filename)) return false;
+  return (mime || "").startsWith("image/") || IMAGE_SUFFIX.test(filename);
+}
+export const MAX_DESCRIPTION = 2000;
+/** Saves a new version of an image with the same bytes and this description. */
+export function describeImage(doc: Pick<Doc, "document_id" | "version">, description: string) {
+  return api<UploadReceipt>("describe", {
+    document_id: doc.document_id,
+    expected_version: doc.version,
+    description,
+    request_id: crypto.randomUUID(),
+  });
+}
+
+export type NoteStatus = "open" | "applied" | "rejected" | "orphan" | "all";
+/** Notes on lines for one file, or for the whole library when no id is given. */
+export function fetchNotes(id: string | undefined, status: NoteStatus = "open", signal?: AbortSignal) {
+  const params = new URLSearchParams({ status, limit: "200" });
+  if (id) params.set("id", id);
+  return api<NotesPage>("notes?" + params, undefined, signal);
+}
+/** Records a person's check of one note. The reason is required. */
+export function checkNote(noteId: string, outcome: "applied" | "rejected", reason: string) {
+  return api<LineNote>("check-note", { note_id: noteId, outcome, reason });
+}
+
 export async function uploadFile(
   file: File,
   onProgress: (n: number) => void,
-  options: { id?: string; expected?: string; requestId?: string } = {},
+  options: { id?: string; expected?: string; requestId?: string; description?: string } = {},
   limits = { max_file_bytes: 268435456, max_chunk_bytes: 262144 },
 ) {
   if (file.size > limits.max_file_bytes)
-    throw new Error(
-      `File exceeds ${limits.max_file_bytes / 1048576} MiB limit`,
-    );
+    throw new Error(t("client.fileTooLarge", { mib: limits.max_file_bytes / 1048576 }));
   const hash = await hashFile(file);
   const request_id = options.requestId || crypto.randomUUID();
   let result: UploadReceipt | undefined;
@@ -336,6 +366,7 @@ export async function uploadFile(
       request_id,
       document_id: options.id,
       expected_version: options.expected,
+      description: options.description || undefined,
       content_base64: btoa(raw),
       offset,
       total_size: file.size,
@@ -363,13 +394,13 @@ export async function uploadFile(
     );
     if (!file.size) break;
   }
-  if (!result) throw new Error("Upload finished without a stored receipt; retry to check the same upload.");
+  if (!result) throw new Error(t("client.uploadNoReceipt"));
   return result;
 }
 
 /** Tokens stay in memory and WebSocket subprotocol headers, never in URLs. */
 export function assistantSocket(session: { session_id: string; token: string }): WebSocket {
-  const url = new URL(`/api/agent-chat/${encodeURIComponent(session.session_id)}`, window.location.href);
+  const url = new URL(apiUrl(`agent-chat/${encodeURIComponent(session.session_id)}`), window.location.href);
   url.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return new WebSocket(url, ["symbiknow-assistant", `token.${session.token}`]);
 }
@@ -388,11 +419,11 @@ export async function readOriginalText(doc: Doc, signal?: AbortSignal) {
     }
     if (!response.ok) {
       const result = await response.json().catch(() => ({}));
-      throw new Error(result.error || "Preview unavailable");
+      throw new Error(result.error || t("client.previewUnavailable"));
     }
     if (Number(response.headers.get("Content-Length")) > limit) {
       await response.body?.cancel();
-      throw new Error("This text file is too large for an inline preview. Download the original to read it.");
+      throw new Error(t("client.textTooLarge"));
     }
     // Enforce the preview bound even when the server streams without a length.
     const reader = response.body?.getReader();
@@ -407,15 +438,61 @@ export async function readOriginalText(doc: Doc, signal?: AbortSignal) {
         bytes += chunk.value.byteLength;
         if (bytes > limit) {
           await reader.cancel();
-          throw new Error("This text file is too large for an inline preview. Download the original to read it.");
+          throw new Error(t("client.textTooLarge"));
         }
         parts.push(decoder.decode(chunk.value, { stream: true }));
       }
     } finally { reader.releaseLock(); }
   }
-  throw new Error("Original preparation did not finish. Retry the preview or download the original.");
+  throw new Error(t("client.originalNotReady"));
 }
 export async function downloadOriginal(doc: Doc) {
   await prepareOriginal(doc);
   window.location.assign(fileUrl(doc, true));
 }
+
+/** Who wrote a version, a note or a search match, when the server says. Every part may be missing. */
+export type WrittenBy = {
+  key?: string | null;
+  actor?: string | null;
+  factory?: string | null;
+  job?: string | null;
+  agent?: string | null;
+  person?: string | boolean | null;
+};
+/** The written_by of any server record, or undefined when it has none (older servers, local use). */
+export function writtenByOf(record: unknown): WrittenBy | undefined {
+  const value = (record as { written_by?: unknown } | null | undefined)?.written_by;
+  if (!value || typeof value !== "object") return undefined;
+  const w = value as WrittenBy;
+  return w.key || w.actor || w.factory || w.job || w.agent || w.person ? w : undefined;
+}
+
+export type FocusPassage = { evidence_id: string; text: string };
+export type FocusNote = { id: string; line: string; line_number: number; kind: string; message: string; author: string; written_by?: WrittenBy };
+export type FocusDocument = {
+  document_id: string; version: string; filename: string;
+  passages: FocusPassage[]; open_notes: FocusNote[]; written_by?: WrittenBy;
+};
+export type FocusResult = { task: string; documents: FocusDocument[] };
+/** The most related files and passages for a task sentence, with the open notes on them. */
+export const fetchFocus = (task: string, limit = 5, signal?: AbortSignal) =>
+  api<FocusResult>("focus?" + new URLSearchParams({ task, limit: String(limit) }), undefined, signal);
+
+export type AffectedLine = {
+  document_id: string; version: string; filename: string; line: string; line_number: number;
+  details: string[]; similarity?: number;
+};
+/** Every current line that still states what `old` said and `new` would not. Saves nothing. */
+export const fetchImagine = (oldLine: string, newLine: string, signal?: AbortSignal) =>
+  api<{ lines: AffectedLine[] }>("imagine?" + new URLSearchParams({ old: oldLine, new: newLine }), undefined, signal);
+
+export type ChangedVersion = {
+  document_id: string; version: string; previous?: string; filename: string;
+  counts: Partial<FactChangeCounts>; changed: { old: string; new: string }[]; notes_created: number;
+  written_by?: WrittenBy;
+};
+export type ChangedSince = { since: string; versions: ChangedVersion[]; count: number };
+/** Saved versions since a time, each with the facts that changed (old to new). */
+export const fetchChangedSince = (since: string, limit = 50, signal?: AbortSignal) =>
+  api<ChangedSince>("changed-since?" + new URLSearchParams({ since, limit: String(limit) }), undefined, signal);

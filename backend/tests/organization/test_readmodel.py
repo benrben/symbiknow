@@ -1,25 +1,40 @@
 """Published read projections retain exact evidence/manual invalidation semantics."""
 import pytest
 
-from symbiknow.organization import readmodel
-from symbiknow.search import index
 from symbiknow.core.application import ApplicationContext
-from tests.organization.test_decisions import pending as pending
+from symbiknow.library import storage
+from symbiknow.organization import edits, readmodel
+from symbiknow.search import index
+from tests.search.test_search import FixtureEmbedder, _add
 
 
-def test_projections_follow_publications_receipts_and_manual_moves(pending):
+@pytest.fixture
+def pending(tmp_path):
+    """Two indexed documents; the first carries organization saved earlier (a folder, a group and an old status)."""
+    storage.init_storage(tmp_path)
+    embedder = FixtureEmbedder()
+    source = _add(tmp_path, embedder, "API notes.md", b"# Atlas API\nThe cat API manages project records.")
+    target = _add(tmp_path, embedder, "Architecture.md", b"# Atlas architecture\nThe cat service stores API records.")
+    source_row = index.get_document_status(tmp_path, source["document_id"])
+    evidence = index.document_evidence(tmp_path, source["document_id"], source["version"])[0]["evidence_id"]
+    state = dict(status="evaluated", folder="Saved / Earlier", groups=["api"], links=[],
+                 evidence_revision=source_row["evidence_revision"], evidence_ids=[evidence])
+    index.save_organization(tmp_path, source["document_id"], source["version"], state)
+    return ApplicationContext(tmp_path), source, target, state, embedder
+
+
+def test_projections_follow_publications_and_manual_moves(pending):
     ctx, source, target, _, _ = pending
     readmodel.rebuild(ctx.DATA_DIR)
     assert readmodel.aggregates(ctx.DATA_DIR)["library_total"] == 2
-    queue = ctx.decisions.list()["decisions"]
-    assert len(queue) == 2
-    queue.sort(key=lambda item: item["kind"] != "folder")
-    ctx.decisions.resolve(queue[0]["id"], "change", "Chosen / Folder")
+    assert readmodel.aggregates(ctx.DATA_DIR)["folders"]["Saved / Earlier"] == 1
+    edits.edit("move-documents", {"folder": "Chosen / Folder", "documents": [
+        {"document_id": source["document_id"], "expected_version": "v1"}]}, ctx)
     assert index.browse_documents(ctx.DATA_DIR, folder="Chosen")["total"] == 1
     assert readmodel.aggregates(ctx.DATA_DIR)["folders"]["Chosen / Folder"] == 1
-    assert len(ctx.decisions.list()["decisions"]) == 1
-    ctx.decisions.resolve(queue[1]["id"], "skip")
-    assert ApplicationContext(ctx.DATA_DIR).decisions.list()["decisions"] == []
+    assert "Saved / Earlier" not in readmodel.aggregates(ctx.DATA_DIR)["folders"]
+    states = readmodel.aggregates(ctx.DATA_DIR)["processing_states"]
+    assert not {"organization_failed", "organization_pending"} & set(states)  # No automatic organization to fail.
 
 
 def test_cursor_binds_scope_sort_and_publication(pending):
@@ -53,7 +68,6 @@ def test_hot_reads_do_not_iterate_metadata(pending, monkeypatch):
     readmodel.rebuild(ctx.DATA_DIR)
     monkeypatch.setattr(index, "metadata_batches", lambda *a, **kw: pytest.fail("read scanned metadata"))
     assert ctx.library.library({}).to_wire()["total"] == 2
-    assert ctx.decisions.list()["decisions"]
 
 
 def test_taxonomy_cursor_keeps_scopes_beyond_first_page(tmp_path):
@@ -72,27 +86,3 @@ def test_taxonomy_cursor_keeps_scopes_beyond_first_page(tmp_path):
     assert len(names) == 205
     assert readmodel.browse(tmp_path, folder='Project 204')['total'] == 1
     assert len(index.organization_catalog(tmp_path)['folders']) == 205
-
-
-def test_generation_prepares_projection_before_switch(pending, monkeypatch):
-    from symbiknow.organization import store
-    ctx, source, *_ = pending
-    readmodel.rebuild(ctx.DATA_DIR)
-    store.stage(ctx.DATA_DIR, 'prepared-read-model', source['document_id'], 'v1', {
-        'status': 'evaluated', 'folder': 'Prepared / New', 'groups': [], 'links': []})
-    original = readmodel.rebuild
-    monkeypatch.setattr(readmodel, 'rebuild', lambda *a: pytest.fail('publication rebuilt under the read lock'))
-    old_path = readmodel.path(ctx.DATA_DIR)
-    with readmodel.connection(ctx.DATA_DIR):
-        index.publish_organization_generation(ctx.DATA_DIR, 'prepared-read-model')
-        assert old_path.exists()
-    readmodel.prune(ctx.DATA_DIR)
-    assert not old_path.exists()
-    first_path = readmodel.path(ctx.DATA_DIR)
-    assert first_path.name != 'organization-read.sqlite3'
-    assert readmodel.browse(ctx.DATA_DIR, folder='Prepared')['total'] == 1
-    index.save_organization(ctx.DATA_DIR, source['document_id'], 'v1', {
-        'status': 'evaluated', 'folder': 'Later', 'groups': [], 'links': []})
-    assert readmodel.path(ctx.DATA_DIR) == first_path
-    assert readmodel.browse(ctx.DATA_DIR, folder='Later')['total'] == 1
-    monkeypatch.setattr(readmodel, 'rebuild', original)

@@ -1,11 +1,12 @@
 """Inventory reads cover originals without relying on semantic evidence."""
 import json
+import uuid
 
 import pytest
 
 from symbiknow.core.application import ApplicationContext
 from symbiknow.library import storage
-from symbiknow.organization import edits, receipts
+from symbiknow.organization import corrections, edits, projects
 from symbiknow.search import index
 
 
@@ -111,12 +112,19 @@ def test_taxonomy_separates_ownership_folder_and_topics(tmp_path, monkeypatch):
     assert context.catalog.taxonomy(dimension="folders")["items"][0]["name"] == "Elsewhere"
 
 
-def test_history_unknown_legacy_provenance_and_bounded_receipt_pages(tmp_path):
+def record_correction(root, identity, key, **payload):
+    """A retained ledger entry without actor, date or version, as older imports left them."""
+    with projects._database(root) as db:
+        db.execute("INSERT INTO history VALUES(?,?)", (key, json.dumps(dict(id=key, document_id=identity, **payload))))
+        db.execute("INSERT OR REPLACE INTO metadata VALUES('revision',?)", (uuid.uuid4().hex,))
+
+
+def test_history_unknown_legacy_provenance_and_bounded_ledger_pages(tmp_path):
     context = ApplicationContext(tmp_path)
     original = saved(tmp_path)
     identity = original["document_id"]
     for i in range(7):
-        receipts.save(tmp_path, dict(id=f"{identity}:{i}", scope=str(i), action="skip", value=None, actor="agent"))
+        record_correction(tmp_path, identity, f"{identity}:{i}", action="skip", value=None)
     # Historical imports legitimately did not store actor/date/version.
     index.register_document(tmp_path, original)
     edits.edit("move-documents", {"folder": "Manual", "documents": [{"document_id": identity, "expected_version": "v1"}]}, context)
@@ -127,7 +135,7 @@ def test_history_unknown_legacy_provenance_and_bounded_receipt_pages(tmp_path):
     current = context.catalog.history(identity)["current"]
     assert current["folder"] == "Manual" and current["manual_folder_override"]["folder"] == "Manual"
     first = context.catalog.history(identity, limit=1)
-    receipts.save(tmp_path, dict(id=f"{identity}:new", scope="new", action="skip", actor="user"))
+    record_correction(tmp_path, identity, f"{identity}:new", action="skip")
     with pytest.raises(ValueError, match="restart"):
         context.catalog.history(identity, limit=1, cursor=first["next_cursor"])
 
@@ -153,12 +161,13 @@ def test_delete_erases_taxonomy_and_cached_catalog_job_results(tmp_path):
     job = context.catalog.taxonomy()
     context.jobs.process_one(kinds=["library-catalog"])
     assert context.jobs.get(job["job_id"])["result"]["items"]
-    receipts.save(tmp_path, dict(id=original["document_id"] + ":old", scope="old", action="skip", value="Private project name"))
+    record_correction(tmp_path, original["document_id"], original["document_id"] + ":old", action="skip", value="Private project name")
+    assert projects.history(tmp_path, original["document_id"])
     context.library.delete_item("delete-document", {"document_id": original["document_id"], "expected_version": "v1"})
     assert not context.catalog._taxonomy_path().exists()
     retained = context.jobs.get(job["job_id"])
     assert retained["status"] == "failed" and retained["result"] is None
-    assert receipts.get(tmp_path, original["document_id"] + ":old") is None
+    assert not projects.history(tmp_path, original["document_id"])
 
 
 def test_history_queries_seek_document_and_rowid_indexes(tmp_path):
@@ -167,10 +176,10 @@ def test_history_queries_seek_document_and_rowid_indexes(tmp_path):
         plan = db.execute("EXPLAIN QUERY PLAN SELECT rowid,payload FROM history "
                           "WHERE json_extract(payload,'$.document_id')=? AND rowid>? ORDER BY rowid LIMIT ?", ("document", 200, 10)).fetchall()
     assert any("ownership_history_document" in row[3] and "rowid>?" in row[3] for row in plan)
-    with receipts.connection(tmp_path) as db:
-        plan = db.execute("EXPLAIN QUERY PLAN SELECT rowid,payload FROM receipts "
-                          "WHERE substr(id,1,instr(id,':')-1)=? AND rowid>? ORDER BY rowid LIMIT ?", ("document", 200, 10)).fetchall()
-    assert any("receipt_document" in row[3] and "rowid>?" in row[3] for row in plan)
+    with corrections._db(tmp_path) as db:
+        plan = db.execute("EXPLAIN QUERY PLAN SELECT rowid,payload FROM corrections "
+                          "WHERE document=? AND rowid>? ORDER BY rowid LIMIT ?", ("document", 200, 10)).fetchall()
+    assert any("correction_document" in row[3] for row in plan)
 
 
 def test_damaged_catalog_cannot_abort_original_commit_or_receipt(tmp_path):

@@ -79,7 +79,7 @@ jobs:
           python - <<'PYTHON'
           import subprocess, sys, tomllib
           dependencies = tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]
-          names = {"lancedb", "pyarrow", "typesafe-sdk", "filelock", "python-dotenv"}
+          names = {"lancedb", "pyarrow", "filelock", "python-dotenv"}
           subprocess.check_call([sys.executable, "-m", "pip", "install", *[d for d in dependencies if d.split("==")[0] in names]])
           PYTHON
       - run: python benchmarks/read_paths.py --documents 1000 --output artifacts/performance --check

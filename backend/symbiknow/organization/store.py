@@ -16,6 +16,7 @@ import re
 import pyarrow as pa
 
 from symbiknow.core.cache import CoalescingCache, dependency_key
+from symbiknow.organization.status import NOT_EVALUATED, normalize
 
 _LIVE = weakref.WeakValueDictionary()
 _MANIFEST_CACHE = CoalescingCache(max_entries=8, max_bytes=16 * 1024**2, max_inflight=4)
@@ -250,7 +251,7 @@ def overlay(root, rows, columns=None, *, publication_table=None):
                 row["evidence_dependencies_json"] = derived.get("evidence_dependencies_json", "{}")
         elif table is not None:
             defaults = {"folder": "", "groups": [], "links_json": "[]",
-                        "organization_json": "{}", "organization_status": "pending"}
+                        "organization_json": "{}", "organization_status": NOT_EVALUATED}
             row.update({name: defaults[name] for name in fields})
             if columns is None:
                 row["evidence_dependencies_json"] = "{}"
@@ -260,6 +261,9 @@ def overlay(root, rows, columns=None, *, publication_table=None):
     if "organization_json" in fields:
         result = projects.overlay(root, result)
     for row in result:
+        if "organization_status" in row:
+            # Stale automatic-organization states (failed, pending, ...) all read as not evaluated.
+            row["organization_status"] = normalize(row["organization_status"])
         if "folder" in fields or "organization_json" in fields:
             manual = manual_rows.get(row["document_id"])
             if manual:
@@ -325,95 +329,6 @@ def _scope_condition(root, folder=None, group=None):
                     continue
                 identities.append(row["document_id"])
     return "document_id IN (" + ",".join(_literal(i) for i in identities) + ")" if identities else "false"
-
-
-def _staged_path(root, generation, identity):
-    import hashlib
-    return Path(root) / "temp" / "organization-staging" / generation / (hashlib.sha256(identity.encode()).hexdigest() + ".json")
-
-
-def staged_document(root, generation, identity):
-    file = _staged_path(root, generation, identity)
-    return json.loads(file.read_text()) if file.exists() else None
-
-
-def discard_staged_document(root, generation, identity):
-    _staged_path(root, generation, identity).unlink(missing_ok=True)
-
-
-def stage(root, generation, identity, version, decision, evidence=(), neighbors=(), *, outcome=None):
-    from symbiknow.organization.edits import atomic
-    dependencies = [{"document_id": identity, "version": str(version), "evidence": list(evidence)}]
-    dependencies.extend({"document_id": row["document_id"], "version": row["version"],
-                         "evidence": row.get("evidence", [])} for row in neighbors)
-    atomic(_staged_path(root, generation, identity),
-           {"document_id": identity, "version": str(version), "decision": decision,
-            "dependencies": dependencies, **({"outcome": outcome} if outcome is not None else {})})
-
-
-def staged(root, generation):
-    folder = Path(root) / "temp" / "organization-staging" / generation
-    for file in sorted(folder.glob("*.json")):
-        if file.name != "publication.json":
-            yield json.loads(file.read_text())
-
-
-def prepare_generation(root, generation, rows, base):
-    """Build a complete organization-only table without changing readers' manifest."""
-    from symbiknow.search.index import _db
-    from symbiknow.organization.edits import atomic
-    name = "organization_" + uuid.uuid4().hex
-    db = _db(root)
-    journal = Path(root) / "temp" / "organization-staging" / generation / "publication.json"
-    if journal.exists():
-        previous = json.loads(journal.read_text())["prepared"]["table"]
-        live_names = {name for library, name, version in list(_LIVE) if library == str(Path(root).resolve())}
-        if previous != manifest(root).get("table", "organization") and previous not in live_names:
-            try:
-                db.drop_table(previous)
-            except (FileNotFoundError, ValueError):
-                pass
-    atomic(journal, {"schema": 1, "base": base, "prepared": {"table": name, "version": None}})
-    source = _pinned(str(Path(root).resolve()), base.get("table", "organization"), base["version"])
-    batches = source.search().select(FIELDS).limit(max(1, source.count_rows())).to_batches(batch_size=256)
-    table = db.create_table(name, data=pa.RecordBatchReader.from_batches(SCHEMA, batches))
-    existing_projects = catalog(root, base)
-    projects = {}
-    def organization_batches():
-        for batch in rows:
-            for value in batch.column("organization_json").to_pylist():
-                project = json.loads(value).get("canonical_project")
-                if project and existing_projects.by_id.get(project["id"]) != project:
-                    projects[project["id"]] = project
-            yield batch
-    table.merge_insert("document_id").when_matched_update_all().when_not_matched_insert_all().execute(
-        pa.RecordBatchReader.from_batches(SCHEMA, organization_batches()))
-    from lancedb.index import BTree, LabelList
-    table.create_index("document_id", config=BTree())
-    table.create_index("folder", config=BTree())
-    table.create_index("groups", config=LabelList())
-    prepared = {"schema": 2, "evidence_schema": 1, "table": name, "version": table.version, "revision": str(uuid.uuid4()),
-                "catalog": _catalog_reference(root, base, projects, journal=journal)}
-    if base.get("reset_request"):
-        prepared["reset_request"] = base["reset_request"]
-    atomic(Path(root) / "temp" / "organization-staging" / generation / "publication.json",
-           {"schema": 1, "base": base, "prepared": prepared})
-    return prepared
-
-
-def switch_generation(root, generation, base, prepared):
-    """The final caller already holds the validated source/index snapshot."""
-    from symbiknow.organization.edits import atomic
-    if manifest(root) != base:
-        from symbiknow.search.index import IndexChangedError
-        raise IndexChangedError("Organization changed while preparing publication")
-    atomic(_path(root, "published"), prepared)
-    from symbiknow.organization import readmodel
-    if prepared.get("read_projection"):
-        readmodel.checkpoint(root)
-    elif readmodel.ready(root):
-        readmodel.rebuild(root)
-    (Path(root) / "temp" / "organization-staging" / generation / "publication.json").unlink(missing_ok=True)
 
 
 def prune(root):
@@ -506,27 +421,15 @@ class ProjectCatalog(_FrozenList):
     """One immutable roster with exact-name/identity preprocessing per revision."""
     def __init__(self, projects):
         from types import MappingProxyType
-        from symbiknow.organization.policy import ProjectNames
-        from symbiknow.organization.matcher import ProjectMatcher
         list.__init__(self, (_freeze(project) for project in projects))
-        names, canonical = {}, {}
+        names = {}
         for project in self:
             for name in [project["name"], *project.get("aliases", [])]:
-                key = name.casefold()
-                names.setdefault(key, project)
-                canonical[key] = project["name"]
-        # Registered features contribute owner candidates without becoming
-        # identity aliases. Independently registered projects retain their names.
-        for project in self:
-            for name in project.get("features", []):
-                canonical.setdefault(name.casefold(), project["name"])
+                names.setdefault(name.casefold(), project)
         identities = {project["id"]: project for project in self}
         self.lookup = MappingProxyType(names)
         self.by_id = MappingProxyType(identities)
-        self.canonical_names = MappingProxyType(canonical)
-        self.names = ProjectNames(canonical.values())
-        self.matcher = ProjectMatcher(canonical)
-        self.owned_indexes = (names, identities, canonical, self.names, self.names.lookup, self.matcher.owned_indexes)
+        self.owned_indexes = (names, identities)
 
 
 _CATALOG_CACHE = CoalescingCache(max_entries=4, max_bytes=128 * 1024**2, max_inflight=4)

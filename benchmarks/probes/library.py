@@ -1,7 +1,7 @@
 """Small real-model smoke benchmark; no claim about 100,000-document capacity.
 
 Run: uv run python benchmarks/probes/library.py --output benchmark.json
-The generated fixtures contain no user corpus data. Jev is measured separately.
+The generated fixtures contain no user corpus data.
 """
 
 from __future__ import annotations

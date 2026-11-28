@@ -38,7 +38,7 @@ async function importNotes(page: any, names: string[]) {
         ).documents.filter((d: any) => names.includes(d.filename)).length,
     )
     .toBe(names.length);
-  // Move/reset tests require completed indexing, not just a saved metadata row.
+  // Move tests require completed indexing, not just a saved metadata row.
   await expect
     .poll(
       async () => {
@@ -328,7 +328,7 @@ test("canvas drag, arrange undo, viewport and positions survive switching and re
     .toBe(changed);
 });
 
-test("desktop panes, grid, long Unicode paths and truthful reset failure", async ({
+test("desktop panes, grid, and long Unicode paths", async ({
   page,
 }) => {
   await fs.mkdir(shots, { recursive: true });
@@ -399,45 +399,6 @@ test("desktop panes, grid, long Unicode paths and truthful reset failure", async
     "aria-valuenow",
     String(sidebarBefore + 10),
   );
-  await page.route("**/api/rebuild", (route) =>
-    route.fulfill({
-      json: {
-        request_id: "reset-ui-fixture",
-        status: "partial_failure",
-        phase: "complete",
-        total: 3,
-        completed: 1,
-        skipped: 1,
-        failed: 1,
-        grouping: true,
-        links: true,
-        details: [
-          {
-            document_id: "failed",
-            filename: "failed.md",
-            outcome: "failed",
-            reason: "Jev unavailable",
-          },
-        ],
-        failures: { failed: "Jev unavailable" },
-      },
-    }),
-  );
-  await page.reload();
-  await page
-    .getByRole("button", { name: "Library actions", exact: true })
-    .click();
-  await page
-    .getByRole("menuitem", { name: "Show review status", exact: true })
-    .click();
-  const status = page.getByLabel("Review status", { exact: true });
-  await status.locator("summary").first().click();
-  await expect(status).toContainText("1 reviewed · 1 skipped · 1 failed");
-  await page.getByText("View files needing attention", { exact: true }).click();
-  await expect(page.getByLabel("Review status", { exact: true })).toContainText(
-    "failed.md · Jev unavailable",
-  );
-  await page.screenshot({ path: path.join(shots, "reset-failure.png") });
 });
 
 test("background refresh never hides measured cards or clears their content", async ({
@@ -445,7 +406,7 @@ test("background refresh never hides measured cards or clears their content", as
 }) => {
   let statusRequests = 0;
   page.on("request", (r) => {
-    if (r.url().endsWith("/api/rebuild") && r.method() === "GET")
+    if (r.url().endsWith("/api/progress") && r.method() === "GET")
       statusRequests++;
   });
   await page.goto("/");
@@ -487,87 +448,6 @@ test("background refresh never hides measured cards or clears their content", as
   }
   expect(await page.evaluate(() => (window as any).canvasBlinks)).toEqual([]);
   expect(statusRequests).toBeLessThanOrEqual(5);
-});
-
-test("subtree reset preserves sibling canvas positions and originals", async ({
-  page,
-}) => {
-  test.setTimeout(60000);
-  await page.goto("/");
-  const docs = await importNotes(page, [
-    "layout-affected.md",
-    "layout-sibling.md",
-  ]);
-  for (const [i, folder] of ["Layout / Affected", "Sibling / Notes"].entries())
-    await mutate(page, "move-documents", {
-      folder,
-      documents: [
-        { document_id: docs[i].document_id, expected_version: docs[i].version },
-      ],
-    });
-  await page.reload();
-  await chooseView(page, "Canvas");
-  await page.getByRole("button", { name: "Fit", exact: true }).click();
-  const lib = await (await page.request.get("/api/library")).json();
-  const key = `symbiknow.v2.${lib.library_id}.canvas:*`;
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (key) =>
-          JSON.parse(localStorage.getItem(key) || "{}").positions?.[
-            "folder:Sibling"
-          ],
-        key,
-      ),
-    )
-    .toBeTruthy();
-  const before = await page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key)!),
-    key,
-  );
-  await mutate(page, "rebuild", {
-    folder: "Layout",
-    grouping: true,
-    links: true,
-  });
-  await expect
-    .poll(
-      async () =>
-        (await (await page.request.get("/api/rebuild")).json()).status,
-      { timeout: 20000 },
-    )
-    .toMatch(/completed|partial_failure/);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (key) =>
-          JSON.parse(localStorage.getItem(key) || "{}").positions?.[
-            "folder:Sibling"
-          ],
-        key,
-      ),
-    )
-    .toEqual(before.positions["folder:Sibling"]);
-  const after = await page.evaluate(
-    (key) => JSON.parse(localStorage.getItem(key)!),
-    key,
-  );
-  expect(after.positions[docs[1].document_id]).toEqual(
-    before.positions[docs[1].document_id],
-  );
-  for (const doc of docs) {
-    const detail = await (
-      await page.request.get(`/api/document?id=${doc.document_id}`)
-    ).json();
-    expect(detail.versions).toHaveLength(1);
-    await expect(
-      (await page.request.get(`/api/download?id=${doc.document_id}`)).body(),
-    ).resolves.toEqual(
-      Buffer.from(
-        "# Desktop browsing\n\nOriginal bytes are preserved. Keyboard navigation opens a saved version.\n",
-      ),
-    );
-  }
 });
 
 test("changed folder parents and growing frames repair positions without overlaps", async ({

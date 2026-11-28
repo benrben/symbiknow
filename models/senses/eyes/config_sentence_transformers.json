@@ -1,0 +1,14 @@
+{
+  "__version__": {
+    "pytorch": "2.14.1",
+    "sentence_transformers": "6.1.0",
+    "transformers": "5.19.0"
+  },
+  "default_prompt_name": null,
+  "model_type": "SentenceTransformer",
+  "prompts": {
+    "document": "",
+    "query": "Instruct: Given a question, retrieve passages that answer the question\nQuery: "
+  },
+  "similarity_fn_name": "cosine"
+}

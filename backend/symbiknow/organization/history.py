@@ -12,13 +12,13 @@ def history(context, document_id, *, limit=50, cursor=None):
     root = context.DATA_DIR
     _limit(limit)
     identity = storage._validate_id(document_id)
-    from symbiknow.organization import edits, receipts, projects
+    from symbiknow.organization import edits, projects
     from symbiknow.search import index
     with context.snapshots.read() as snapshot:
         metadata = snapshot.metadata_many([identity]).get(identity)
         if not metadata:
             raise FileNotFoundError("Document not found")
-        revision = _digest([_revision(root), receipts.revision(root)])
+        revision = _digest([_revision(root)])
         binding = _digest(["organization-history-v1", revision, identity, limit])
         after = read_cursor(cursor, binding)
         row = index.document_statuses(root, [identity]).get(identity)
@@ -39,10 +39,9 @@ def history(context, document_id, *, limit=50, cursor=None):
         sources = [
             ("correction", "organization-corrections.sqlite3", "corrections", "document=?", (identity,)),
             ("ownership", "project-identities.sqlite3", "history", "json_extract(payload,'$.document_id')=?", (identity,)),
-            ("decision", "jev-decisions.sqlite3", "receipts", "substr(id,1,instr(id,':')-1)=?", (identity,)),
         ]
         after_kind, _, after_position = after.partition(":")
-        if after and (after_kind not in {"correction", "ownership", "decision", "manual"}
+        if after and (after_kind not in {"correction", "ownership", "manual"}
                       or (after_kind != "manual" and not after_position.isdigit())):
             raise ValueError("Invalid history cursor; restart pagination")
         for kind, filename, table, condition, args in sources:
@@ -85,12 +84,13 @@ def history(context, document_id, *, limit=50, cursor=None):
                                         action="manual-folder-override", actor=manual.get("actor"),
                                         timestamp=manual.get("timestamp", manual.get("created_at")),
                                         reason=manual.get("reason"), version=manual.get("version"),
-                                        document_id=identity, value=manual.get("folder"))))
+                                        document_id=identity, value=manual.get("folder"),
+                                        **({"written_by": manual["written_by"]} if manual.get("written_by") else {}))))
         events.sort(key=lambda item: item[0])
         more = len(events) > limit
         return dict(document_id=identity, current=current, entries=[event for _, event in events[:limit]],
                     revision=revision, has_more=more,
                     next_cursor=page_cursor(binding, events[limit - 1][0]) if more else None,
                     limitations=["Only retained explicit records are included; automatic organization is current state, not a complete historical log.",
-                                 "Older manual placements and decision receipts may not record an actor, date or version; missing values are null.",
+                                 "Older manual placements may not record an actor, date or version; missing values are null.",
                                  "Entries use stable ledger order, not chronological order."])

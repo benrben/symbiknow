@@ -1,0 +1,15 @@
+/* The Ask answer: one ruled block above the results. Teal marks the answer, nothing else is coloured. */
+.ask-answer { margin: 0 0 var(--space-md); padding: var(--space-sm) 0; border-top: 1px solid var(--border-strong); border-bottom: 1px solid var(--border); }
+.ask-answer h2 { display: flex; align-items: center; gap: var(--space-xs); margin: 0; font-size: var(--text-md); font-weight: 600; }
+.ask-answer[data-state="answered"] h2 svg { color: var(--accent); }
+.ask-answer p { margin: var(--space-2xs) 0 0; font-size: var(--text-ui); color: var(--text-secondary); }
+.ask-answer .ask-source { color: var(--text); }
+.ask-passage { margin: var(--space-xs) 0 0; padding: 0 0 0 var(--space-sm); border-left: 3px solid var(--accent); font-size: var(--text-ui); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
+.ask-passage mark { background: var(--accent-soft); color: var(--accent-soft-ink); padding: 1px 2px; border-radius: var(--radius-sm); }
+.ask-answer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); margin-top: var(--space-xs); }
+.ask-sure { font-size: var(--text-sm); color: var(--text-secondary); }
+.ask-answer .ask-reason { font-size: var(--text-sm); }
+.answer-mark { display: inline-flex; align-items: center; gap: var(--space-2xs); font-size: var(--text-sm); line-height: 16px; color: var(--accent); min-width: 0; }
+.answer-mark svg { flex: none; }
+.answer-mark[role="button"] { cursor: pointer; }
+.answer-mark[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

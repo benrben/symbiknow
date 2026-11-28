@@ -80,16 +80,9 @@ export function SearchCard({
     checked = tool.name === "ask" || Object.keys(answer).length > 0;
   const emptyMessage = !checked
     ? "No matching documents."
-    : answer.status === "unavailable" ||
-        record(result.evaluation).status === "unavailable"
+    : answer.status === "unavailable"
       ? "Answer checking is unavailable."
-      : answer.status === "no_candidates"
-        ? "No candidates found for this question."
-        : answer.status === "not_evaluated"
-          ? "The retrieved passages were not checked."
-          : answer.status === "needs_context"
-            ? "The checked passages need more context to answer."
-            : "No verified answer in the checked passages.";
+      : "Not found in your files.";
   return (
     <DefaultCard tool={tool}>
       {matches.map((value, i) => {
@@ -111,46 +104,13 @@ export function SearchCard({
                 Open
               </button>
             )}
-          </div>
-        );
-      })}
-      {tool.state === "done" && !matches.length && (
-        <p>
-          {emptyMessage}
-          {checked && " This does not describe the whole library."}
-        </p>
-      )}
-    </DefaultCard>
-  );
-}
-export function JevCard({
-  tool,
-  open,
-}: {
-  tool: ToolState;
-  open: OpenDocument;
-}) {
-  return (
-    <DefaultCard tool={tool}>
-      {items(record(tool.result).decisions).map((value, i) => {
-        const p = record(value),
-          id = label(p.document_id),
-          version = label(p.version);
-        return (
-          <div className="assistant-result" key={label(p.id) || i}>
-            <strong>{label(p.filename)}</strong>
-            <p>{label(p.reason)}</p>
-            <p>
-              {label(p.current)} → {label(p.suggested)}
-            </p>
-            <blockquote>{label(p.excerpt)}</blockquote>
-            {id && version && (
+            {id && version && label(record(doc.answer_check).status) === "answers" && (
               <button
                 type="button"
                 onClick={() =>
                   open(
                     { document_id: id, version },
-                    label(items(p.evidence_ids)[0]),
+                    label(record(doc.answer_check).evidence_id),
                   )
                 }
               >
@@ -160,6 +120,11 @@ export function JevCard({
           </div>
         );
       })}
+      {tool.state === "done" && !matches.length && (
+        <p>
+          {emptyMessage}
+        </p>
+      )}
     </DefaultCard>
   );
 }

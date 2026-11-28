@@ -82,7 +82,7 @@ export async function expectSearchMode(page: Page, mode: string) {
   else {
     expect(mode).toBe("semantic");
     await expect(
-      page.getByText("Semantic + checking", { exact: true }),
+      page.getByText("Semantic + local check", { exact: true }),
     ).toBeVisible();
   }
 }

@@ -117,10 +117,10 @@ export function ContextSummary({
               : label(context.folder) ||
                 (context.scope === "recent" ? "Recent" : "All files")}
             {label(context.group) && (
-              <span> · Topic: {label(context.group)}</span>
+              <span>, Topic: {label(context.group)}</span>
             )}
             {label(context.project) && (
-              <span> · Project: {label(context.project)}</span>
+              <span>, Project: {label(context.project)}</span>
             )}
             <small>Available folder/topic names are also included.</small>
           </p>

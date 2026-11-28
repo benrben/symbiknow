@@ -1,10 +1,11 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: Ink · redesign: full · the full stamp is in styles/styles.css · v2.0.0 */
 /* Supporting readiness text is separate from the file action's visible label. */
 .connected-app .file-table .file-select {
   min-height: 28px;
   padding-block: 0;
 }
 .file-table .file-readiness-meta {
-  padding-left: 23px;
+  padding-left: var(--space-lg);
 }
 .connected-app .grid-file .file-select {
   height: auto;

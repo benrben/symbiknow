@@ -92,7 +92,35 @@ def relative_parts(value):
     return parts
 
 
+def guard_upload(root, files):
+    """Brain mode: the destination must be writable by the key, and so must the folder of each document updated."""
+    from symbiknow.brain import access
+
+    principal = access.restricted()
+    if principal is None:
+        return
+    access.require_write_folder(root)
+    for item in files:
+        identity = item.get("document_id")
+        if not identity:
+            continue  # a new file goes to the destination checked above
+        folder = access.folder_of(identity)
+        # A document that does not exist and one the key may not read fail alike, before any job is made.
+        if folder is None or not access.covers(principal.readable, folder):
+            raise storage.VersionConflict(f"Expected {item.get('expected_version')}, found no version")
+        access.require_write_folder(folder)
+
+
 def upload_folder(folder, files, request_id, *, context=None):
+    """Brain mode checks the key's write scope once here; the per-file steps then run as trusted internal work."""
+    from symbiknow.brain import access
+
+    guard_upload(organization_edits.normalize(folder), files)
+    with access.trusted():
+        return _upload_folder(folder, files, request_id, context=context)
+
+
+def _upload_folder(folder, files, request_id, *, context=None):
     from symbiknow.core.application import current_application
 
     server = context or current_application()
@@ -209,8 +237,11 @@ def _snapshot(folder, context=None):
     from symbiknow.core.application import current_application
 
     server = context or current_application()
+    from symbiknow.brain import access
     from symbiknow.search.index import browse_documents
 
+    if not access.can_read(folder):
+        raise ValueError("Folder not found or contains no files")  # outside the key's folders: as if it were empty
     with server.snapshots.read() as snapshot:
         page = browse_documents(server.DATA_DIR, limit=MAX_EXPORT_FILES + 1, folder=folder)
         rows = page["documents"]

@@ -268,17 +268,13 @@ test("GFM tables and task lists render in the reader, Quick Look and cards witho
         matches: [
           {
             ...doc,
-            jev: {
-              status: "evaluated",
-              label: "partial",
-              supporting_chunk_ids: ["table:v1:0"],
-            },
+            answer_check: { status: "answers", score: 5, evidence_id: "table:v1:0" },
             evidence: [
               { text: markdown, evidence_id: "table:v1:0", provenance: {} },
             ],
           },
         ],
-        evaluation: { status: "not_evaluated" },
+        answer: { status: "not_requested" },
       },
     }),
   );
@@ -324,7 +320,7 @@ test("GFM tables and task lists render in the reader, Quick Look and cards witho
   await screenshot(page, "gfm-table-card");
 });
 
-test("historical Details omit current organization and selective reset summaries match choices", async ({
+test("historical Details omit current organization", async ({
   page,
 }) => {
   await page.goto("/");
@@ -351,34 +347,6 @@ test("historical Details omit current organization and selective reset summaries
   await expect(
     page.locator(".document-details dt").filter({ hasText: /^Folder$/ }),
   ).toHaveCount(1);
-  await page.getByRole("button", { name: "Library actions" }).click();
-  await page.getByRole("menuitem", { name: "Reset organization…" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("in the entire library");
-  await page.getByLabel("Reset scope").selectOption("Engineering");
-  await page
-    .getByRole("checkbox", { name: "Folders & groups", exact: true })
-    .uncheck();
-  await expect(dialog).toContainText(
-    "Folders, groups and manual placements remain.",
-  );
-  await expect(dialog).toContainText("in Engineering and its subfolders");
-  await expect(dialog).toContainText("incoming links");
-  await screenshot(page, "selective-reset");
-  await page
-    .getByRole("checkbox", { name: "Folders & groups", exact: true })
-    .check();
-  await page
-    .getByRole("checkbox", { name: "Document links", exact: true })
-    .uncheck();
-  await expect(dialog).toContainText("Document links remain.");
-  await page
-    .getByRole("checkbox", { name: "Folders & groups", exact: true })
-    .uncheck();
-  await expect(dialog).toContainText("Choose at least one type");
-  await expect(
-    page.getByRole("button", { name: "Reset & rebuild", exact: true }),
-  ).toBeDisabled();
 });
 
 test("mouse-to-keyboard tree focus stays coherent after label and menu clicks", async ({

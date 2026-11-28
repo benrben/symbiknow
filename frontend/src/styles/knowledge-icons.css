@@ -1,3 +1,4 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: Ink · redesign: full · the full stamp is in styles/styles.css · v2.0.0 */
 /* Paper in motion: quiet by default, brand accent for active controls. */
 .app-icon {
   display: inline-block;
@@ -5,10 +6,7 @@
   vertical-align: middle;
   --icon-accent: currentColor;
 }
-.sidebar nav > button.active .app-icon,
-.segmented button.active .app-icon,
-.tabs button[data-state="active"] .app-icon,
-.jev-review-dialog > .app-icon {
+.sidebar nav > button.active .app-icon, .segmented button.active .app-icon, .tabs button[data-state="active"] .app-icon {
   --icon-accent: var(--accent);
 }
 .segmented button,
@@ -16,12 +14,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-xs);
 }
 .menu [role="menuitem"] {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 /* Keep labels readable in the narrow split reader. */
 .inspector .tabs .app-icon,
@@ -41,10 +39,5 @@
 @media (max-width: 480px) {
   .segmented button svg {
     display: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .jev-working-icon {
-    animation: none;
   }
 }

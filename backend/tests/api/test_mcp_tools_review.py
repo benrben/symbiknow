@@ -23,7 +23,6 @@ def test_committed_chunk_retry_checks_bytes_and_original_version(tmp_path):
             "final": True,
         }
         parameters = server_parameters(str(tmp_path / "data"), storage_only=True)
-        parameters.env["TYPESAFE_API_KEY"] = ""
         async with Client(parameters) as session:
             saved = (await call(session, "upload", {"files": [request]}))["files"][0]
             assert saved["stored"] and saved["version"] == "v1"

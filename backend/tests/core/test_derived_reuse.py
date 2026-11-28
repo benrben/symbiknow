@@ -235,39 +235,6 @@ def test_embedding_retry_reuses_complete_extraction_and_same_head_config_invalid
     assert len(storage.list_versions(tmp_path, metadata["document_id"])) == 1
 
 
-@pytest.mark.parametrize("kind", ["proof", "numeric"])
-def test_current_judgments_coalesce_provider_work_and_isolate_results(monkeypatch, kind):
-    from symbiknow.ai import jev
-    from symbiknow.ai import numeric as jev_numeric
-    from symbiknow.ai import proof as jev_proof
-    from tests.ai.test_jev_proof import document, sdk as proof_sdk
-    from tests.ai.test_jev_numeric import documents, sdk as numeric_sdk
-
-    owner = jev_proof if kind == "proof" else jev_numeric
-    monkeypatch.setattr(owner, "_CACHE", ByteLRU())
-    entered, release = threading.Event(), threading.Event()
-    calls = []
-
-    def call(state, questions, client=None):
-        calls.append(1)
-        entered.set()
-        assert release.wait(5)
-        with (proof_sdk() if kind == "proof" else numeric_sdk()) as client:
-            return client.system_one(state=state, questions=questions)
-
-    monkeypatch.setattr(jev, "_call", call)
-    query = "Who is the keeper?" if kind == "proof" else "How many hours does RC retain backups?"
-    matches = [document()] if kind == "proof" else documents()
-    with ThreadPoolExecutor(4) as pool:
-        results = [pool.submit(jev.judge_matches, query, matches, cache_namespace="library")
-                   for _ in range(4)]
-        assert entered.wait(3)
-        release.set()
-        values = [future.result() for future in results]
-    assert len(calls) == 1
-    values[0]["matches"][0]["jev"]["supporting_chunk_ids"].clear()
-    assert values[1]["matches"][0]["jev"]["supporting_chunk_ids"]
-
 
 def test_artifact_valid_json_swap_and_descriptor_mismatch_recompute(tmp_path):
     import json

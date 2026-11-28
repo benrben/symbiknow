@@ -5,14 +5,16 @@ understand, and maintain a collection of files. Its browser and MCP clients shar
 the same originals, version history, and searchable evidence.
 
 - **Keep the source:** save exact original bytes and retrieve earlier versions.
-- **Find the evidence:** search extracted text or visual content and follow cited passages.
+- **Find the evidence:** search the text of every file and follow cited passages. Search reads
+  text only: an image is found through the description saved with it.
 - **Work across tools:** upload, update, and download files or folders through MCP.
-- **Review the collection:** use manual organization and optional Jev suggestions for
-  folders, relationships, checked answers, and potentially outdated documents.
+- **Organize by hand:** place files in folders and groups yourself; manual moves, corrections and
+  their history are kept. Nothing is organized automatically.
+- **Ask locally:** Ask retrieves passages and scores each one against the question with Symbiknow's
+  own Pointer model. The best passage is the answer if it reaches a score cut-off; otherwise the
+  library has no answer. The calling agent words the final answer from the cited passage.
 
-Originals and indexes stay local. Optional Jev features send selected text to the
-configured hosted provider. Findings are suggestions; a scan does not prove every
-document is current.
+Originals, indexes, search and answers all stay on this machine; no text is sent to any hosted service.
 
 ## Quick start
 
@@ -29,10 +31,13 @@ sh scripts/setup/install_rocfl.sh
 sh scripts/setup/install_ocfl_reader.sh
 ```
 
-Review `.env` before indexing. The example uses Apple Silicon MPS INT8 embeddings;
-set `SYMBIKNOW_TORCH_QUANTIZATION=none` for CPU/CUDA. Existing indexes require
-compatible embedding settings. Set `TYPESAFE_API_KEY` to enable Jev.
-Model assets may download during startup warmup. `SYMBIKNOW_STORAGE_ONLY=1` enables original
+Review `.env` before indexing. Search runs on Symbiknow's own three small models in
+`models/senses` (Git LFS; run `git lfs pull` after cloning): Eyes makes the search vectors,
+Pointer puts the passage that answers first, and the change judge lists what changed between
+versions. They pick CUDA, then Apple MPS, then CPU (`SYMBIKNOW_SENSES_DEVICE`). An index built
+by an earlier model (EmbeddingGemma) is re-indexed automatically at startup; keyword search
+works meanwhile.
+Docling's document-reading models may download during the first conversion. `SYMBIKNOW_STORAGE_ONLY=1` enables original
 transfers without ingestion/search.
 
 ```sh
@@ -48,12 +53,17 @@ For a standalone stdio owner instead, stop that backend and run `uv run symbikno
 The backend package is `backend/symbiknow`; frontend features live under
 `frontend/src/features`. Old `app.*` launchers are retired.
 
-Jev handles confident organization quietly. Its blue button shows unresolved folder
-and connection decisions with Accept, Change, and Skip. MCP agents can resolve a known
-decision through `resolve_jev_decision`; handled decisions stay resolved,
-and changed files invalidate old proposals. Manual review history remains under Library
-actions. Back up `temp/jev-decisions.sqlite3` with the rest of the data directory.
-Existing JSON receipts and manual placements migrate transactionally at startup.
+Folders, groups and relationships saved by earlier automatic organization stay and keep working,
+and manual placements, corrections and their history are unchanged. A document that was not
+placed by earlier automatic organization reads as `not_evaluated`, as do documents that were once
+marked failed or pending. A changed or deleted file removes the links and groups that cited its old text.
+
+**Ask** (the MCP `ask` tool, `search` with `mode="answer"` or `evaluate=true`, and the browser's Ask)
+returns `answer.status`: `answered` (with `document_id`, `version`, `evidence_id` and `score` of the best
+passage), `not_found` (no passage reached the cut-off) or `unavailable` (the Pointer model is off or
+missing; matches still come back). Each match carries `answer_check` (`answers` or `related`, with the
+score and its best passage). The cut-off is `ANSWER_LOGIT` in `backend/symbiknow/search/pointer.py`;
+set `SYMBIKNOW_ANSWER_LOGIT` to change it without editing code.
 
 **Ask an agent** opens the local chat panel. Claude Code, Codex, or Antigravity CLI
 must already be installed and signed in. Claude requires restricted-tool support;
@@ -79,16 +89,151 @@ explicit application MCP allowlist, excluding inherited plugins, hooks and nativ
 file, terminal and browser tools. It preserves your existing CLI login and global
 settings. Versions older than the verified minimum remain unavailable; each start still applies and checks the restrictions.
 
+## Brain mode (another program's shared memory)
+
+Brain mode is a headless Symbiknow server that another program (Factory Anything, "FA") installs as a normal
+dependency and runs on its own data folder and port. Every Factory's agents share it as long-term memory, and FA shows
+its screens in FA's own "Brain" tab. Ben's own app (`sh scripts/dev.sh`, port 8765) does not change.
+
+It needs no Node, no shell setup and no Rust. The wheel carries prebuilt `rocfl` and `symbiknow-ocfl-reader` for
+macOS arm64 and Linux x86_64/aarch64 (built by `scripts/brain/build_native.sh`). The three local models (about
+750 MB) download by themselves on first start into `<data-dir>/models`, each checked against its SHA-256. There is no
+in-app agent chat, no Jev and no other hosted call.
+
+### CONTRACT for Factory Anything
+
+**1. Install**
+
+```sh
+uv add /path/to/symbiknow          # or a built wheel: uv add /path/to/symbiknow-0.1.0-py3-none-any.whl
+npm install /path/to/brain-ui-0.1.0.tgz     # the screens; build it with `npm --prefix frontend run brain:pack`
+```
+
+Python 3.12 or 3.13. Do not install from a `git+https` URL without `GIT_LFS_SKIP_SMUDGE=1`: the repository keeps the
+models in Git LFS. `SYMBIKNOW_BRAIN_MODELS_SOURCE` (an https base URL, or a folder laid out like `models/senses`)
+replaces the download source, for offline installs.
+
+**2. Start and stop**
+
+```sh
+symbiknow-brain serve --data-dir <dir> --port <port> --admin-token-file <file>   # default port 8790
+symbiknow-brain fetch-models --data-dir <dir>                                     # optional: download models only
+```
+
+```python
+from symbiknow.brain import launcher
+brain = launcher.start(data_dir, port=8790, admin_token_file=None, timeout=600.0, env=None, on_progress=None)
+brain.url, brain.mcp_url, brain.admin_token, brain.health(), brain.wait_ready(), brain.stop()
+```
+
+- It binds 127.0.0.1 only. One server per data folder: a second start on the same folder, or on a busy port, fails at
+  once (`BrainStartError` from the launcher, exit code 2 from the CLI).
+- The admin token file is created with a random token (mode 0600) if it is missing. Default: `<data-dir>/admin-token`.
+- The server log is `<data-dir>/brain.log`. `start()` raises `BrainStartError` with the log tail if the server exits,
+  reports an error, or does not become ready in time.
+- Measured on Ben's Mac: first start with the model download 113 s; later starts about 5 s to ready.
+
+**3. Health** — `GET /health`, no key needed:
+
+| status | meaning | extra fields |
+|---|---|---|
+| `loading_models` | downloading or warming the models | `phase` (`downloading_models` or `warming_up`), `progress` {`done_bytes`, `total_bytes`, `file`, `files_done`, `files_total`} |
+| `ready` | models present and warm; the first search will not stall | |
+| `error` | start failed; a restart resumes a partial download | `error` |
+
+Every answer also has `version`.
+
+**4. Keys (admin API)** — admin token only, from 127.0.0.1 only. Errors are `{"error": "..."}`.
+
+| Call | Body / result |
+|---|---|
+| `POST /brain/keys` | `{name, read_folders, write_folders, can_delete}` → 201 `{name, key, read_folders, write_folders, can_delete, created_at}`. The `key` is shown once; only its hash is stored. 409 if the name exists (revoked names stay taken). |
+| `GET /brain/keys` | `{keys: [{name, read_folders, write_folders, can_delete, created_at, revoked_at}]}`, never a secret |
+| `DELETE /brain/keys/{name}` | revokes at once, also for open sessions; 404 for an unknown name |
+
+- Suggested layout: each Factory gets `Factories / <Factory>`; `Shared` holds lessons every Factory can use. A
+  folder in a scope covers itself and every folder under it (`Factories / A` covers `Factories / A / x`, not
+  `Factories / AB`). Write access includes read. `can_delete` defaults to false. Unfiled files are admin-only.
+- The server enforces scopes on every tool: search results, counts, notes, changes, job results and errors never show
+  another folder. A forbidden file gives the same "not found" error as a missing one. A job's result is visible only
+  to the key that started it.
+- A key creates new files with `upload_folder` into a folder it can write. Plain `upload` of a new file is refused.
+
+**5. Headers**
+
+| Header | Who sends it | Value |
+|---|---|---|
+| `Authorization` | FA's server on every `/mcp`, `/api/*` and `/brain/*` call | `Bearer <Factory key>` for agents (MCP only), `Bearer <admin token>` for the Brain tab and admin calls |
+| `X-Brain-Actor` | FA's server | `factory=<id>; job=<id>; agent=<name>` for agents, `person` for the Brain tab |
+
+No key or a wrong or revoked key → 401. A Factory key on `/api/*` or `/brain/*` → 403. Every saved version and note
+stores `written_by = {key, actor, factory, job, agent, person}`. It is returned in history, download, search and ask
+matches, focus, changed_since, notes and the UI API. Requests still must come from 127.0.0.1; the browser
+same-origin rule stays for Ben's app.
+
+**6. MCP tools** — `http://127.0.0.1:<port>/mcp`, streamable HTTP. FA's `access: read` gives agents only the
+read-only ones.
+
+| Read-only (`readOnlyHint: true`) | Write |
+|---|---|
+| search, ask, focus, get_job, list_jobs, list_documents, read_text, download, download_folder, notes, imagine, changed_since, get_taxonomy, get_organization_history, list_skills, read_skill | upload, upload_folder, edit_text, describe, conclude, check_note, remove_file (`destructiveHint: true`; needs `can_delete`) |
+
+- `wait_seconds` (0–25) on search, ask, focus, upload and upload_folder returns the finished result in the same call
+  (the same payload `get_job` gives). If the job is not done in time you get `{job_id, status}`; poll `get_job`.
+- A new file is stored at once but is searchable only after indexing, a few seconds later.
+- Version conflicts on `edit_text` (`Expected vN, found vM`) are clean errors: re-read and retry. Tested with 20
+  agents writing at once: no save was lost.
+- In brain mode the server's instructions point agents at the `factory-brain` skill. `list_skills` shows
+  factory-brain, symbiknow-searching, symbiknow-storing and symbiknow-writing.
+
+**7. Screens: `BrainApp`**
+
+```tsx
+import { BrainApp, defaultWords, type BrainWords, type BrainView, type BrainTheme } from "brain-ui";
+import "brain-ui/style.css";       // every rule sits under .brain-root
+import "brain-ui/fa-tokens.css";   // after style.css: maps the screens' variables onto FA's --c-* tokens
+
+<BrainApp
+  apiBase="/brain-api"             // required. FA's server forwards `${apiBase}/<action>` to the brain's /api/<action>
+  words={{ "nav.library": "Library" }}   // optional; any part of defaultWords, the rest stays English
+  theme={{ "--accent": "#c2410c" }}      // optional; any CSS variable, set on the root element
+  initialView="library"            // library | search | focus | changes | freshness | organization | transfers
+  onNavigate={(view) => {}}        // optional; FA can mirror the screen in its own router
+/>
+```
+
+- Optional props also include `locale`, `logoSrc`, `className` and `style`.
+- The package changes nothing outside its root element: no global styles, no address, title or history changes, no
+  page-wide shortcuts. Dialogs and menus render inside the root. Dark mode follows the `dark` class on `<html>`.
+- The CSS is not in a cascade layer, so FA's Tailwind base styles cannot override it, and nothing leaks out.
+- The browser never holds a key: FA's server adds `Authorization: Bearer <admin token>` and `X-Brain-Actor: person`.
+
+**8. Token mapping** — `brain-ui/fa-tokens.css` (source `frontend/brain-package/fa-tokens.css`) points 52 tokens at
+FA's. Examples: `--accent` → `--c-accent`, `--border` → `--c-line`, `--text-secondary` → `--c-muted`, surfaces →
+`--c-canvas` / `--c-raised` / `--c-sunken` / `--c-surface`, status colours → `--c-ok` / `--c-warn` / `--c-bad`, shadows
+→ `--shadow-card` / `--shadow-pop`, fonts → FA's `--font-sans`. Spacing and text-size tokens keep their own values.
+Override any of them with the `theme` prop.
+
+**9. Words** — 670 keys, defaults in `frontend/src/shared/wordsDefaults.ts` and `frontend/src/brain/words.ts`,
+exported as `defaultWords`. Keys are grouped by screen (`nav.*`, `brainShell.*`, `searchBar.*`, `fileList.*`,
+`documentInspector.*`, `focus.*`, `changes.*`, `freshness.*`, `imagine.*`, `transfers.*` …). `{slot}` placeholders and
+plural forms are supported. No default word says "Symbiknow", "Jev", "Pointer" or "Eyes"; the whole thing is called
+"Brain". `npm --prefix frontend run brain:build` fails if the built bundle carries one of those words.
+
+**10. Demo** — `BRAIN_URL=http://127.0.0.1:<port> BRAIN_ADMIN_TOKEN_FILE=<file> npm --prefix frontend run brain:demo`
+mounts the package with a copy of FA's tokens, a light/dark switch and example words. `scripts/brain/smoke.py` checks
+two Factory keys end to end against a running brain; `scripts/brain/bench.py` measures memory and search time.
+
 ## Background work and performance
 
 Uploads acknowledge durable chunks before verification and indexing. Semantic,
-hybrid, checked and grep searches, Ask,
-folder transfers, organization rebuilds, folder moves and preview generation use
+hybrid, answer and grep searches, Ask,
+folder transfers, folder moves and preview generation use
 persistent jobs. MCP clients poll `get_job`; final upload chunks return a job ID
 per file. The bundled CLI and browser handle polling with backoff. Retrying an
 upload requires the same request ID and bytes. Restart resumes unfinished jobs.
 Reconnect existing MCP clients after upgrading so they discover `get_job`.
-Search, hosted judging, previews and bulk operations have reserved worker capacity.
+Search, Ask, previews and bulk operations have reserved worker capacity.
 Each of those four pools admits up to 256 queued or running jobs, so bulk uploads
 cannot consume the search queue. Inactive upload chunks expire after 24 hours;
 staging is capped at 1,024 unfinished files and 2 GiB (or the configured file-size
@@ -102,7 +247,12 @@ update. Indexing extracts text from DOCX, XLSX and CSV; spreadsheet formulas use
 saved calculated values. TXT, Python and shell files, Markdown, HTML and SVG text
 are read as text, and scripts never run. PowerPoint, older Office formats and
 other unsupported formats remain stored-only, with their originals available to
-download. PDF and image extraction depends on OCR and model availability. Exact
+download. Scanned PDF pages are read with OCR. Images (PNG, JPEG, WebP, GIF, BMP, TIFF)
+are stored as uploaded and are searchable only through a description of what they show and
+what they are for: the upload screen asks for it, MCP `upload` and `upload_folder` take a
+`description` per image, and an image saved without one shows "needs a description" until
+the reader or the MCP `describe` tool adds one. Changing a description saves a new version
+with the same bytes. Exact
 text search accepts ordinary text; command syntax is available under Advanced grep.
 
 Library and taxonomy reads use capped cursor pages. Cursors bind the view and
@@ -138,20 +288,39 @@ CI gates core read p95, index bytes, peak RSS and ANN recall, retaining distribu
 and profiles. These fixtures do not certify ten-million-document behavior, real
 model latency, or cold browser/device performance.
 
+## Agent skills
+
+The MCP server ships seven skills from `backend/symbiknow/skills/`: start, writing,
+storing, searching, organizing, transferring and removing. Clients that support the
+[MCP Skills extension](https://modelcontextprotocol.io/seps/2640-skills-extension) find
+them through `skills/list` and read `skill://<name>/SKILL.md`. Other clients and the
+in-app agents use the `list_skills` and `read_skill` tools. Server instructions stay
+short and point agents to `symbiknow-start` first. Hosts decide how they use
+instructions, so skills are guidance; version guards and approvals remain the protection.
+
+Skills ask agents to keep authored documents near 4,000 tokens and split them above
+8,000. Uploads over that size return an advisory `large_document` warning and are
+never blocked. Source originals stay whole.
+
+`uv run python benchmarks/skill_evals.py --label NAME` runs a real Claude CLI agent
+against a temporary library. Its synthetic tasks are a regression signal,
+not a general quality measure.
+
 ## Agent knowledge
 
 Start with [AGENTS.md](AGENTS.md). Detailed guides live only in the Symbiknow MCP
 library; fetch the Start here document, then only the topics needed for your task.
 
-**Start here:** `88436e6a-da34-56a8-a105-2a043027dece`
+**Start here:** `3ecbec37-72fd-5602-a1dc-3be8059433e3`
 
 ```sh
 uv run symbiknow-client --url http://127.0.0.1:8765/mcp \
-  download 88436e6a-da34-56a8-a105-2a043027dece --output-dir /tmp/symbiknow-guides
+  download 3ecbec37-72fd-5602-a1dc-3be8059433e3 --output-dir /tmp/symbiknow-guides
 ```
 
-The guide maps setup, service ownership, contracts, storage, search, Jev,
-organization, freshness, UI, recovery, and reuse to 18 focused documents.
+The hub maps status, history, architecture, setup, working rules, testing, storage,
+search, organization, in-app agents, frontend, MCP limits and decisions
+to 15 focused documents in the `Symbiknow` library folder.
 Search their content with `search(query="distinctive topic", mode="keyword")`.
 Guides are reference material, not authorization to run actions.
 
@@ -175,19 +344,16 @@ architecture/contracts, lint, production builds and dedicated performance browse
 regressions. Browser fixtures use isolated libraries and current controls;
 Chromium, Firefox and WebKit quality checks and responsive mobile checks run in CI.
 The stopped-owner restore drill covers historical originals, range downloads,
-durable job recovery, manual placements, decision receipts and freshness records.
+durable job recovery and manual placements.
 Clean Python and frontend dependency installs passed in temporary environments on
 the development machine; this does not certify a fresh machine or cold model setup.
-Small real-provider answer and freshness evaluations also passed; their synthetic,
-author-labeled cases are not independent accuracy certification.
 Review/fix evidence is under `artifacts/fixes-2026-10-23/` and
 `artifacts/review-2026-10-23/`; earlier performance distributions are under
 `artifacts/performance-after-2026-10-23/`.
-See MCP `9bf808a0-e1b9-5857-8873-ba2b1d72b59b` for exact coverage and historical
-real-agent checks; older verification counts there describe their recorded worktree.
-Gemini, a full fresh-machine installation and ten-million-document
+See MCP `7df2aed9-2af7-5a63-8ace-39c0c9ec9b11` for test commands, traps and
+verification gaps. Gemini, a full fresh-machine installation and ten-million-document
 end-to-end performance remain unverified.
 
 Keep `.env` and `data/` out of Git. Back up the complete data directory consistently:
 `temp/` also contains durable organization and recovery records. Write generated
-reports to ignored `artifacts/`. Recovery guidance is in the MCP Start here map.
+reports to ignored `artifacts/`. Backup and recovery steps are in MCP `28964350-6287-5042-a9e5-41a04606538c`.

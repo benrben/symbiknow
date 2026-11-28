@@ -39,7 +39,7 @@ test("original and search readiness stay explicit while long names and reader co
       organization_revision: library.organization_revision,
       processing: false,
     } });
-    if (action === "jev-decisions") return route.fulfill({ json: { decisions: [], has_more: false } });
+    if (action === "notes") return route.fulfill({ json: { notes: [], count: 0 } });
     if (action === "document") {
       const document = documents.find((item) => item.document_id === url.searchParams.get("id"))!;
       return route.fulfill({ json: {

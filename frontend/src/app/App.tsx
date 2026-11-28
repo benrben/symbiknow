@@ -1,4 +1,3 @@
-import { OrganizeIcon, ReviewIcon } from "../shared/components/KnowledgeIcons";
 import { sameValue } from "../shared/api/client";
 import {
   useCallback,
@@ -20,10 +19,7 @@ import {
   Download,
   X,
   Archive,
-  History,
   RefreshCw,
-  RotateCcw,
-  Sparkles,
 } from "lucide-react";
 import {
   api,
@@ -35,7 +31,6 @@ import {
   type Doc,
   type Library,
   type Link,
-  type Rebuild,
   type SearchAnswer,
 } from "../shared/api/client";
 import {
@@ -51,18 +46,14 @@ import SearchBar, { type Mode } from "../features/search/components/SearchBar";
 import FileList, { type SelectionEvent } from "../features/library/components/FileList";
 const LibraryCanvas = lazy(() => import("../features/library/components/LibraryCanvas"));
 const DocumentInspector = lazy(() => import("../features/reader/components/DocumentInspector"));
-import ResetOrganizationDialog from "../features/organization/components/ResetOrganizationDialog";
-import JevReviewDialog, { type ReviewMode } from "../features/organization/components/JevReviewDialog";
-import ReviewHistory from "../features/organization/components/ReviewHistory";
-import FreshnessReview from "../features/freshness/components/FreshnessReview";
-import JevProgress from "../features/organization/components/JevProgress";
-import JevDecisions from "../features/organization/components/JevDecisions";
+import LibraryNotes from "../features/notes/LibraryNotes";
+import AskAnswer from "../features/search/components/AskAnswer";
 import { useTransfers } from "../features/transfers/useTransfers";
 import TransferPanel, { ImportFormats } from "../features/transfers/TransferPanel";
 import { ConnectedWorkspace } from "../features/library/components/ConnectedWorkspace";
 import ConnectionMap from "../features/connections/components/ConnectionMap";
 import ReaderNavigator from "../features/reader/components/ReaderNavigator";
-import { emptySearchMessage, hasNoStrongMatch, reconcileSearchMatches, sortSearchMatches, unavailableAnswerMessage } from "../features/search/presentation";
+import { emptySearchMessage, hasNoStrongMatch, reconcileSearchMatches, sortSearchMatches } from "../features/search/presentation";
 import DeleteDialog, { type DeleteTarget } from "../features/library/components/DeleteDialog";
 import OrganizationDialog, {
   type OrganizationTarget,
@@ -147,8 +138,8 @@ export default function App() {
   );
   const [evaluate, setEvaluate] = usePreference(
     library.library_id,
-    "jev",
-    localStorage.getItem("symbiknow.jev") === "true",
+    "ask",
+    false,
     (v) => typeof v === "boolean",
   );
   const [loadedScope, setLoadedScope] = useState("");
@@ -183,12 +174,7 @@ export default function App() {
     [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(),
     [organizationTarget, setOrganizationTarget] =
       useState<OrganizationTarget>();
-  const [reviewMode, setReviewMode] = useState<ReviewMode>();
-  const [reviewHistoryOpen, setReviewHistoryOpen] = useState(false);
-  const [resetOpen, setResetOpen] = useState(false),
-    [rebuild, setRebuild] = useState<Rebuild | null>(null),
-    [progressHidden, setProgressHidden] = useState(true),
-    [dragging, setDragging] = useState(false),
+  const [dragging, setDragging] = useState(false),
     [downloadBusy, setDownloadBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null),
     fileInput = useRef<HTMLInputElement>(null),
@@ -203,8 +189,7 @@ export default function App() {
   const libraryGeneration = useRef(0),
     searchGeneration = useRef(0),
     searchAbort = useRef<AbortController | undefined>(undefined);
-  const showSearch = !!submitted,
-    busy = !!rebuild && ["queued", "running"].includes(rebuild.status);
+  const showSearch = !!submitted;
   const scopeLabel = [folder === "" ? "Unfiled" : folder || "All files", group && `topic ${group}`].filter(Boolean).join(" · ");
   const matches = useMemo(
     () =>
@@ -218,7 +203,7 @@ export default function App() {
       group,
     ],
   );
-  const checked = matches.filter((d) => d.jev?.status === "evaluated").length;
+  const answering = matches.filter((d) => d.answer_check?.status === "answers").length;
   const emptySearch = emptySearchMessage(answer, evaluate, unavailable);
   const searchIntent = JSON.stringify([
     submitted,
@@ -382,8 +367,6 @@ export default function App() {
               ? old
               : { ...old, processing: next.processing },
           );
-        const job = await api<Rebuild | null>("rebuild");
-        if (!canceled) setRebuild((old) => (sameValue(old, job) ? old : job));
       } catch {
         /* Next visible poll retries. */
       } finally {
@@ -392,18 +375,12 @@ export default function App() {
     };
     const interval = setInterval(() => void poll(), 4000);
     document.addEventListener("visibilitychange", poll);
-    void api<Rebuild | null>("rebuild")
-      .then(setRebuild)
-      .catch(() => {});
     return () => {
       canceled = true;
       clearInterval(interval);
       document.removeEventListener("visibilitychange", poll);
     };
   }, [load, library.library_id, library.index_revision, library.organization_revision, library.manual_revision]);
-  useEffect(() => {
-    if (rebuild) void load(false, true);
-  }, [rebuild?.request_id, rebuild?.status, rebuild?.phase]);
   useEffect(() => {
     const revision = JSON.stringify([
       libraryVersions,
@@ -430,7 +407,7 @@ export default function App() {
     let succeeded = false;
     api<SearchResponse | Job<SearchResponse>>(
       evaluate ? "ask" : "search",
-      evaluate ? { query: submitted, folder, group, limit: 3 } : { query: submitted, mode, folder, group, limit: 40 },
+      evaluate ? { query: submitted, folder, group } : { query: submitted, mode, folder, group, limit: 40 },
       c.signal,
     )
       .then(async (reply) => {
@@ -439,14 +416,8 @@ export default function App() {
         succeeded = true;
         setMatches(r.matches);
         setResultIntent(searchIntent);
-        setUnavailable(
-          r.evaluation.status === "unavailable" ||
-            r.answer?.status === "unavailable",
-        );
-        setAnswer({
-          ...(r.answer || { status: "not_requested" }),
-          failure: r.answer?.failure || r.evaluation.failure,
-        });
+        setUnavailable(r.answer?.status === "unavailable");
+        setAnswer(r.answer || { status: "not_requested" });
         if (r.status === "indexing_disabled")
           setSearchError(
             "Indexing is disabled. Stored files remain available in All files.",
@@ -538,7 +509,6 @@ export default function App() {
     view,
     focusDoc?.document_id,
     focusDoc?.version,
-    rebuild?.completed,
     library.organization_revision,
     library.index_revision,
     libraryVersions,
@@ -693,8 +663,6 @@ export default function App() {
       );
       if (
         e.key === "Escape" &&
-        !resetOpen &&
-        !reviewMode &&
         !organizationTarget &&
         !deleteTarget &&
         !open
@@ -734,8 +702,6 @@ export default function App() {
       if (
         !typing &&
         !open &&
-        !resetOpen &&
-        !reviewMode &&
         !organizationTarget &&
         (e.metaKey || e.ctrlKey) &&
         e.key.toLowerCase() === "a"
@@ -751,8 +717,6 @@ export default function App() {
     selected,
     visibleDocs,
     open,
-    resetOpen,
-    reviewMode,
     organizationTarget,
     deleteTarget,
   ]);
@@ -865,22 +829,6 @@ export default function App() {
       (d) => !visibleDocs.some((item) => item.document_id === d.document_id),
     ),
   ].slice(0, 100);
-  const reviewStatus =
-    rebuild && !progressHidden ? (
-      <JevProgress
-        key={rebuild.request_id}
-        job={rebuild}
-        onHide={() => setProgressHidden(true)}
-        onRetry={() => {
-          api<Rebuild>("rebuild", { retry: true })
-            .then((job) => {
-              setRebuild(job);
-              setProgressHidden(false);
-            })
-            .catch((e) => setError(e.message));
-        }}
-      />
-    ) : null;
   const canvas = !freeformMap ? (
     <ConnectionMap
       key={JSON.stringify([folder, group, submitted])}
@@ -988,7 +936,6 @@ export default function App() {
       search={showSearch}
       query={submitted}
       evaluate={evaluate}
-      unavailable={unavailable}
       layout={layout}
       scope={folder}
       sort={showSearch ? searchSort : recent ? "date" : sort}
@@ -1021,7 +968,6 @@ export default function App() {
         setInspectorTab("history");
       }}
       onDelete={(doc) => setDeleteTarget({ kind: "document", doc })}
-      busy={busy}
     />
   );
   return (
@@ -1082,7 +1028,6 @@ export default function App() {
           Object.values(library.folders).reduce((a, b) => a + b, 0)
         }
         status={status}
-        busy={busy}
         onDelete={(folder, count) =>
           setDeleteTarget({ kind: "folder", folder, count })
         }
@@ -1142,7 +1087,6 @@ export default function App() {
           actions={
             <>
               <div className="header-assistants" role="group" aria-label="Library assistants">
-                <JevDecisions onResolved={() => { void load(false, true); setSearchNonce(n => n + 1); }} />
                 <button ref={setAssistantLauncher} className="assistant-launch" type="button"
                   aria-label="Ask an agent" title="Ask an agent" aria-expanded={assistantVisible}
                   aria-controls="assistant-panel" onClick={() => setAssistantVisible(value => !value)}>
@@ -1166,38 +1110,8 @@ export default function App() {
                     <Menu.Item onSelect={() => setInventoryOpen(true)}>
                       <Archive size={14} aria-hidden="true" /> Browse all originals
                     </Menu.Item>
-                    <Menu.Item onSelect={() => setReviewHistoryOpen(true)}>
-                      <History size={14} aria-hidden="true" /> Review history
-                    </Menu.Item>
                     <Menu.Item onSelect={() => void load()}>
                       <RefreshCw size={14} aria-hidden="true" /> Refresh library
-                    </Menu.Item>
-                    {rebuild && (
-                      <Menu.Item onSelect={() => setProgressHidden(false)}>
-                        <Sparkles size={14} aria-hidden="true" /> Show review status
-                      </Menu.Item>
-                    )}
-                    <Menu.Separator className="menu-separator" />
-                    <Menu.Label className="menu-label">Organize with Jev</Menu.Label>
-                    <Menu.Item
-                      disabled={busy || !library.unfiled_review_count}
-                      onSelect={() => setReviewMode("unfiled")}
-                    >
-                      <OrganizeIcon size={16} /> Organize unfiled files…
-                    </Menu.Item>
-                    <Menu.Item
-                      disabled={busy || !library.library_total}
-                      onSelect={() => setReviewMode("links")}
-                    >
-                      <ReviewIcon size={16} /> Review connections…
-                    </Menu.Item>
-                    <Menu.Separator className="menu-separator" />
-                    <Menu.Item
-                      className="menu-danger"
-                      disabled={busy}
-                      onSelect={() => setResetOpen(true)}
-                    >
-                      <RotateCcw size={14} aria-hidden="true" /> Reset organization…
                     </Menu.Item>
                   </Menu.Content>
                 </Menu.Portal>
@@ -1207,7 +1121,6 @@ export default function App() {
         />
         <ImportFormats maxFileBytes={library.max_file_bytes} />
         <TransferPanel {...transfers} />
-        {busy && reviewStatus}
         <div
           className={
             "content " + (selected && inspectorVisible ? "has-inspector" : "")
@@ -1281,7 +1194,7 @@ export default function App() {
                       ? hasSearchResults
                         ? `${matches.length} loaded matches in ${scopeLabel} · Refreshing…`
                         : `Searching in ${scopeLabel}…`
-                      : hasSearchResults ? `Showing ${matches.length} loaded matches in ${scopeLabel} · ${evaluate ? `${answer.evaluated_count ?? checked} checked · ${matches.filter((d) => d.jev?.status === "evaluated" && d.evidence?.some((e) => !!e.text && d.jev?.supporting_chunk_ids?.includes(e.evidence_id))).length} supporting · ${matches.filter((d) => d.jev?.status === "evaluated" && d.jev?.possible_conflicting_chunk_ids?.length).length} possible conflict · ${Math.max(0, (answer.candidate_count ?? matches.length) - (answer.evaluated_count ?? checked))} not checked` : "Answer checking off"}${searchSort !== "relevance" ? " · Sorted loaded matches" : ""}` : `Search unavailable in ${scopeLabel}`
+                      : hasSearchResults ? `Showing ${matches.length} loaded matches in ${scopeLabel}${evaluate ? ` · ${answering} answer the question` : ""}${searchSort !== "relevance" ? " · Sorted loaded matches" : ""}` : `Search unavailable in ${scopeLabel}`
                     : `${library.total} files${folder ? ` · ${childFolders.length} subfolders` : ""}${recent ? " · Latest version activity" : ""}`}
                 </p>
                 {showSearch && <div className="search-inventory-context">
@@ -1293,7 +1206,6 @@ export default function App() {
                 </div>}
               </div>
               <div className="heading-tools">
-                {!busy && !readerExpanded && reviewStatus}
                 <div className="library-actions">
                   {view !== "map" && <select aria-label="File layout" title="File layout" value={layout}
                     onChange={(event) => setLayout(event.target.value as "list" | "grid")}>
@@ -1305,16 +1217,7 @@ export default function App() {
                     <option value="compact">Compact</option>
                     <option value="comfortable">Comfortable</option>
                   </select>
-                  {view !== "map" && <FreshnessReview onOpen={openDoc} onUpdate={update} />}
-                  {folder === "" && !showSearch && (
-                    <button
-                      disabled={busy || !library.unfiled_review_count}
-                      onClick={() => setReviewMode("unfiled")}
-                      title="Review unfiled documents and add links without resetting"
-                    >
-                      <OrganizeIcon size={16} /> Organize files
-                    </button>
-                  )}
+                  {view !== "map" && <LibraryNotes onOpen={openDoc} />}
                   <button className="workspace-map-toggle" onClick={() => {
                     setView(view === "map" ? "files" : "map"); setFreeformMap(false);
                   }}>{view === "map" ? "← Back to workspace" : "Explore map"}</button>
@@ -1339,10 +1242,7 @@ export default function App() {
                   {downloadBusy ? "Preparing…" : "Download selected"}
                 </button>
                 <button
-                  disabled={busy}
-                  title={
-                    busy ? "Wait for Jev to finish" : "Move selected files"
-                  }
+                  title="Move selected files"
                   onClick={() =>
                     setOrganizationTarget({
                       action: "move-documents",
@@ -1360,10 +1260,10 @@ export default function App() {
             {showSearch ? (
               <>
                 <div className="search-method-note">
-                  <strong>{evaluate ? "Ask · Semantic + checking" : mode === "grep" ? "Search · Grep" : "Search · Semantic"}</strong>
+                  <strong>{evaluate ? "Ask · Semantic + local check" : mode === "grep" ? "Search · Grep" : "Search · Semantic"}</strong>
                   <span>
                     {evaluate
-                      ? "Answer checks use the returned passages. Open Evidence to inspect the source and explanation."
+                      ? "Ask finds the best passages and checks them on this computer. Open Evidence to read the passage."
                       : mode === "grep" ? "These files contain matching extracted lines. Open Evidence to inspect the source passages. Results are not checked answers." : "Results are retrieved by meaning. Open Evidence to inspect matching passages; relevance is not a factual verification."}
                   </span>
                 </div>
@@ -1380,42 +1280,25 @@ export default function App() {
                     </button>
                   </p>
                 )}
-                {!searching && evaluate && !unavailable &&
-                  answer.status === "answered" &&
-                  answer.values?.map((value) => (
-                    <p className="notice" key={value.source.chunk_id}>
-                      <strong>{value.display}</strong>
-                      {value.calculation && <> · Source value: {value.source.quote}</>}
-                      {" · Checked against the returned source passages."}
-                      <button
-                        onClick={() => {
-                          const doc = matches.find(
-                            (m) => m.document_id === value.source.document_id,
-                          );
-                          if (doc) evidenceDoc(doc);
-                        }}
-                      >
-                        View source
-                      </button>
-                    </p>
-                  ))}
-                {unavailable && (
-                  <p className="notice">
-                    {unavailableAnswerMessage(
-                      answer,
-                      matches.some((m) => m.jev?.status === "evaluated"),
-                    ).body}
-                  </p>
+                {!searching && evaluate && hasSearchResults && matches.length > 0 && (
+                  <AskAnswer
+                    answer={answer}
+                    matches={matches}
+                    onOpen={(doc, evidenceId) => {
+                      select(doc);
+                      setSelected(doc);
+                      setInspectorTab("evidence");
+                      setEvidenceNavigation((old) => ({
+                        sequence: (old?.sequence || 0) + 1,
+                        document_id: doc.document_id,
+                        version: doc.version,
+                        evidence_id: evidenceId,
+                      }));
+                      setInspectorVisible(true);
+                      setReaderExpanded(true);
+                    }}
+                  />
                 )}
-                {!searching &&
-                  evaluate &&
-                  !unavailable &&
-                  matches.length > 0 &&
-                  answer.status === "partial" && (
-                    <p className="notice">
-                      These files answer only part of your question.
-                    </p>
-                  )}
                 {searching && (
                   <div
                     className={hasSearchResults ? "notice" : "loading"}
@@ -1591,14 +1474,7 @@ export default function App() {
                       docs: [doc],
                     })
                   }
-                  busy={busy}
-                  refreshKey={
-                    libraryVersions +
-                    ":" +
-                    (rebuild?.completed || 0) +
-                    ":" +
-                    library.organization_revision
-                  }
+                  refreshKey={libraryVersions + ":" + library.organization_revision}
                   match={
                     agentMatch?.document_id === selected.document_id && agentMatch.version === selected.version ? agentMatch : hasSearchResults
                       ? matches.find(
@@ -1658,34 +1534,6 @@ export default function App() {
           e.target.value = "";
         }}
       />
-      {reviewMode && (
-        <JevReviewDialog
-          key={reviewMode}
-          mode={reviewMode}
-          folder={folder}
-          folders={library.folders}
-          unfiledCount={library.unfiled_review_count || 0}
-          onClose={() => setReviewMode(undefined)}
-          onStart={async (args) => {
-            const job = await api<Rebuild>("rebuild", args);
-            setRebuild(job);
-            setProgressHidden(false);
-            await load(false, true);
-          }}
-        />
-      )}
-      <ResetOrganizationDialog
-        open={resetOpen}
-        setOpen={setResetOpen}
-        folders={library.folders}
-        folder={folder}
-        onReset={async (args) => {
-          const r = await api<Rebuild>("rebuild", args);
-          setRebuild(r);
-          setProgressHidden(false);
-          await load(false, true);
-        }}
-      />
       <OrganizationDialog
         target={organizationTarget}
         folders={library.folders}
@@ -1724,7 +1572,6 @@ export default function App() {
           await load(false, true);
         }}
       />
-      <ReviewHistory job={rebuild} libraryId={library.library_id} open={reviewHistoryOpen} onOpenChange={setReviewHistoryOpen} onShowCurrent={() => setProgressHidden(false)} />
       <OriginalInventory open={inventoryOpen} onOpenChange={setInventoryOpen} onOpen={openDoc} />
       <Suspense fallback={assistantVisible ? <div className="assistant-loading" role="status">Loading chat…<button type="button" aria-label="Close agent chat" onClick={() => { setAssistantVisible(false); assistantLauncher?.focus(); }}><X size={18} /></button></div> : null}><Assistant launcher={assistantLauncher} visible={assistantVisible} setVisible={setAssistantVisible} context={assistantContext} command={agentCommand} changed={() => { void load(false, true); setSearchNonce(n => n + 1); }} /></Suspense>
       {agentOpened && <div className="assistant-opened">{agentOpened}<button type="button" onClick={() => history.back()}>Back</button></div>}

@@ -7,6 +7,8 @@ import pytest
 
 from symbiknow.api import mcp as server
 
+pytestmark = pytest.mark.usefixtures("small_pages")
+
 
 def test_get_job_oversized_compact_metadata_explains_full_recovery(monkeypatch):
     stored = {"job_id": "fixture", "status": "completed", "error": None, "result": {

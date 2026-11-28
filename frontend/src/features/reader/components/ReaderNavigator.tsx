@@ -3,6 +3,7 @@ import { Folder, Search } from "lucide-react";
 import { DocumentIcon as FileText } from "../../../shared/components/KnowledgeIcons";
 import { contextualTitle } from "../../library/presentation";
 import { api, title, type Doc, type Library } from "../../../shared/api/client";
+import { useT } from "../../../shared/words";
 
 export default function ReaderNavigator(p: {
   doc: Doc;
@@ -12,6 +13,7 @@ export default function ReaderNavigator(p: {
   revision: string;
   onOpen: (doc: Doc) => void;
 }) {
+  const t = useT();
   const [result, setResult] = useState<Library>();
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -70,32 +72,32 @@ export default function ReaderNavigator(p: {
     title(d).toLowerCase().includes(query.toLowerCase()),
   );
   return (
-    <nav className="reader-navigator" aria-label="Reader file navigation">
+    <nav className="reader-navigator" aria-label={t("readerNavigator.readerFileNavigation")}>
       <div className="reader-navigation-heading">
         <Folder size={17} />
         <strong title={folder}>
-          {p.search ? "Search results" : folder || "Unfiled"}
+          {p.search ? t("readerNavigator.searchResults") : folder || t("readerNavigator.unfiled")}
         </strong>
       </div>
       <label className="reader-file-search">
         <Search size={15} />
         <input
-          aria-label="Find a file in reader"
-          placeholder="Find a file…"
+          aria-label={t("readerNavigator.findAFileInReader")}
+          placeholder={t("readerNavigator.findAFile")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </label>
       <p className="reader-navigation-count">
         {p.search
-          ? `${loaded.length} matches`
-          : `${loaded.length ? page * 60 + 1 : 0}–${page * 60 + loaded.length} of ${result?.total ?? loaded.length} files`}
-        {busy ? " · Loading…" : ""}
+          ? t("readerNavigator.matchesCount", { count: loaded.length })
+          : t("readerNavigator.rangeOfFiles", { from: loaded.length ? page * 60 + 1 : 0, to: page * 60 + loaded.length, total: result?.total ?? loaded.length })}
+        {busy ? t("readerNavigator.loading") : ""}
       </p>
       {error && (
         <p role="alert">
-          Files unavailable.{" "}
-          <button onClick={() => setRetry((n) => n + 1)}>Retry</button>
+          {t("readerNavigator.filesUnavailable")}{" "}
+          <button onClick={() => setRetry((n) => n + 1)}>{t("readerNavigator.retry")}</button>
         </p>
       )}
       <div className="reader-file-list">
@@ -103,7 +105,7 @@ export default function ReaderNavigator(p: {
           <button
             key={d.document_id}
             title={d.filename}
-            aria-label={`Read ${d.filename}`}
+            aria-label={t("readerNavigator.readFile", { name: d.filename })}
             aria-current={
               d.document_id === p.doc.document_id ? "page" : undefined
             }
@@ -114,7 +116,7 @@ export default function ReaderNavigator(p: {
           </button>
         ))}
         {!filtered.length && (
-          <p className="secondary">No matching loaded files.</p>
+          <p className="secondary">{t("readerNavigator.noMatchingLoadedFiles")}</p>
         )}
       </div>
       {!p.search && (page > 0 || result?.has_more) && (
@@ -123,18 +125,14 @@ export default function ReaderNavigator(p: {
             disabled={busy || page === 0}
             onClick={() => setPage((n) => Math.max(0, n - 1))}
           >
-            Previous files
-          </button>
+            {t("readerNavigator.previousFiles")}</button>
           <button
             disabled={busy || !result?.has_more || !cursors.current[page + 1]}
             onClick={() => setPage((n) => n + 1)}
           >
-            Next files
-          </button>
+            {t("readerNavigator.nextFiles")}</button>
           <p>
-            File search filters this page. Library search covers the entire
-            folder.
-          </p>
+            {t("readerNavigator.fileSearchFiltersThisPage")}</p>
         </div>
       )}
     </nav>

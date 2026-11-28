@@ -35,8 +35,7 @@ test("visited folders render immediately while fresh requests reconcile changes 
     }
     if (action === "progress") return route.fulfill({ json: { library_id: base.library_id,
       index_revision: revision, organization_revision: base.organization_revision, manual_revision: base.manual_revision, processing: false } });
-    if (action === "rebuild") return route.fulfill({ json: null });
-    if (action === "jev-decisions") return route.fulfill({ json: { decisions: [], has_more: false } });
+    if (action === "notes") return route.fulfill({ json: { notes: [], count: 0 } });
     return route.continue();
   });
   await page.goto("/");
@@ -114,8 +113,7 @@ test("navigation stays responsive after a pointer sweeps files on a delayed read
     if (action === "progress") return route.fulfill({ json: {
       index_revision: base.index_revision, organization_revision: base.organization_revision, processing: false,
     } });
-    if (action === "rebuild") return route.fulfill({ json: null });
-    if (action === "jev-decisions") return route.fulfill({ json: { decisions: [], has_more: false } });
+    if (action === "notes") return route.fulfill({ json: { notes: [], count: 0 } });
     return route.continue();
   });
   const start = Date.now();
@@ -172,8 +170,7 @@ test("index publications refresh visible text cards without refetching hidden ca
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/q9sAAAAASUVORK5CYII=", "base64") });
     if (action === "progress") return route.fulfill({ json: { index_revision: `cards-${revision}`,
       organization_revision: base.organization_revision, processing: false } });
-    if (action === "rebuild") return route.fulfill({ json: null });
-    if (action === "jev-decisions") return route.fulfill({ json: { decisions: [], has_more: false } });
+    if (action === "notes") return route.fulfill({ json: { notes: [], count: 0 } });
     return route.continue();
   });
   await page.goto("/");

@@ -31,11 +31,12 @@ def add_media_samples(root, embedder):
         archive.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Evidence remains linked to the original document version.</w:t></w:r></w:p></w:body></w:document>')
     for name, data, mime, text in [
         ("storage-reference.pdf", pdf.getvalue(), "application/pdf", "Original files, preserved. Retrieve an exact version."),
-        ("desktop-reference.jpg", jpg.getvalue(), "image/jpeg", ""),
+        ("desktop-reference.jpg", jpg.getvalue(), "image/jpeg", "Desktop screenshot of the storage reference page."),
         ("download-manifest.csv", b'File,Version,Check\nREADME.md,v2,Verified\n"notes, final.md",v1,Verified\n', "text/csv", "File, Version, Check"),
         ("answer-checks.docx", word.getvalue(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Evidence remains linked to the original document version."),
     ]:
-        metadata = storage.save_file(root, data, name, mime_type=mime)
-        search.put_chunks(root, metadata, [{"chunk_id": f"{metadata['document_id']}:v1:t0", "text": text, "basis": "text" if text else "visual", "provenance_json": "{}", "vector": [1.0, 0.0, 0.1]}], embedder.model_id)
+        image = mime.startswith("image/")
+        metadata = storage.save_file(root, data, name, mime_type=mime, description=text if image else None)
+        search.put_chunks(root, metadata, [{"chunk_id": f"{metadata['document_id']}:v1:t0", "text": text, "basis": "description" if image else "text", "provenance_json": "{}", "vector": [1.0, 0.0, 0.1]}], embedder.model_id)
         search.set_document_status(root, metadata, status="indexed", indexed_version="v1", chunk_count=1)
         search.save_organization(root, metadata["document_id"], "v1", {"status": "evaluated", "folder": "Engineering", "groups": [], "links": []})

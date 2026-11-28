@@ -46,6 +46,18 @@ def job_pool(payload):
     return "bulk"
 
 
+def _same_request(saved, new):
+    """Same arguments and, in brain mode, same starting key (the actor note may differ between retries)."""
+    if saved == new:
+        return True
+    saved, new = json.loads(saved), json.loads(new)
+    if (saved.get("by") or {}).get("key") != (new.get("by") or {}).get("key"):
+        return False
+    saved.pop("by", None)
+    new.pop("by", None)
+    return saved == new
+
+
 class WorkStore:
     def __init__(self, root):
         self.path = Path(root) / "temp" / "work.sqlite3"
@@ -79,7 +91,7 @@ class WorkStore:
                 self._discard_input(payload)
                 raise ValueError("A source document was deleted; use a new upload request for a new file")
             if existing and not replace:
-                if existing[0] != encoded:
+                if not _same_request(existing[0], encoded):
                     raise ValueError("Work request ID was already used with different arguments")
                 return identity
             if lane == "jobs":
@@ -284,9 +296,10 @@ class WorkStore:
             db.execute("UPDATE work SET result=? WHERE lane=? AND id=? AND generation=? AND state='running'",
                        (json.dumps(result), item["lane"], item["id"], item["generation"]))
 
-    def start(self, kind, args, request_id=None):
+    def start(self, kind, args, request_id=None, by=None):
         identity = request_id or str(uuid.uuid4())
         if not isinstance(identity, str) or not 1 <= len(identity) <= 128:
             raise ValueError("Use a request ID of 1–128 characters")
-        self.enqueue("jobs", identity, {"kind": kind, "args": args})
+        # `by` (brain mode only) names the key that started the job; it never changes Ben's own payloads.
+        self.enqueue("jobs", identity, {"kind": kind, "args": args, **({"by": by} if by else {})})
         return {"job_id": identity, "status": self.get("jobs", identity)["state"]}

@@ -3,10 +3,8 @@
 import asyncio
 import json
 
-import pytest
 from mcp import Client
 
-from symbiknow.organization import rebuild
 from symbiknow.search import index as search
 from symbiknow.api import mcp as server
 from symbiknow.library import storage
@@ -14,9 +12,8 @@ from symbiknow.cli.client import call
 from tests.api.test_ui_api import context as context, decision, indexed
 
 
-@pytest.mark.parametrize("status", ["queued", "running"])
-def test_remove_file_blocks_rebuild_then_cleans_search_and_relationships(context, status):
-    root, monkeypatch, _ = context
+def test_remove_file_cleans_search_and_relationships(context):
+    root, _, _ = context
     target = indexed(root, name="target.txt")
     source = indexed(root, name="kept.txt")
     search.save_organization(root, source["document_id"], "v1", decision("Kept", links=[{
@@ -28,10 +25,6 @@ def test_remove_file_blocks_rebuild_then_cleans_search_and_relationships(context
     async def exercise():
         async with Client(server.mcp) as session:
             args = {"document_id": target["document_id"], "expected_version": "v1"}
-            with monkeypatch.context() as patch:
-                patch.setattr(rebuild, "status", lambda *a: {"status": status})
-                with pytest.raises(ValueError, match="rebuild to finish"):
-                    await call(session, "remove_file", args)
             assert storage.read_file(root, target["document_id"])[0] == b"cat rests"
             assert await call(session, "remove_file", args) == {"deleted": target["document_id"]}
             assert search.get_document_status(root, target["document_id"]) is None

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { FileCheck2, CircleDashed, TriangleAlert, CircleHelp, Image as ImageIcon, MoreHorizontal, ArrowUp, ArrowDown, CheckSquare, Eye, ExternalLink, Download, FilePlus2, FolderInput, History, Trash2 } from "lucide-react";
+import { Image as ImageIcon, MoreHorizontal, ArrowUp, ArrowDown, CheckSquare, Eye, ExternalLink, Download, FilePlus2, FolderInput, History, Trash2 } from "lucide-react";
 import { DocumentIcon as FileText } from "../../../shared/components/KnowledgeIcons";
 import {
   api,
@@ -12,166 +12,11 @@ import {
   type Doc,
 } from "../../../shared/api/client";
 import ContentCard from "./ContentCard";
+import { AnswerMark } from "../../search/components/AnswerMark";
+import { WrittenBy } from "../../brain/WrittenBy";
 import "./file-list.css";
-export function Judgment({
-  doc,
-  evaluate,
-  unavailable,
-  onEvidence,
-}: {
-  doc: Doc;
-  evaluate: boolean;
-  unavailable?: boolean;
-  onEvidence?: () => void;
-}) {
-  const j = doc.jev,
-    visual = doc.evidence?.length && !doc.evidence.some((e) => e.text);
-  if (visual)
-    return (
-      <span
-        className="judgment muted"
-        data-decision="visual_not_checked"
-        role={onEvidence ? "button" : undefined}
-        tabIndex={onEvidence ? 0 : undefined}
-        aria-label={
-          onEvidence ? `View evidence for ${doc.filename}` : undefined
-        }
-        onClick={
-          onEvidence
-            ? (e) => {
-                e.stopPropagation();
-                onEvidence();
-              }
-            : undefined
-        }
-        onKeyDown={
-          onEvidence
-            ? (e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onEvidence();
-                }
-              }
-            : undefined
-        }
-      >
-        <ImageIcon size={14} />
-        <span className="judgment-label">Visual match · Not checked</span>
-      </span>
-    );
-  const supported =
-    !!j?.supporting_chunk_ids?.length &&
-    doc.evidence?.some(
-      (e) => j.supporting_chunk_ids?.includes(e.evidence_id) && e.text,
-    );
-  const label =
-    evaluate &&
-    j?.status === "evaluated" &&
-    (!["direct", "partial"].includes(j.label || "") || supported)
-      ? j.label
-      : undefined;
-  const labels: Record<string, string> = {
-    direct: "Supports answer",
-    partial: "Partially supports",
-    related: "Related",
-    uncertain: "Needs context",
-    unrelated: "Not relevant",
-  };
-  const unknownCoverage =
-    evaluate &&
-    j?.status === "evaluated" &&
-    supported &&
-    j.coverage === "unknown";
-  const possibleConflict =
-    evaluate &&
-    j?.status === "evaluated" &&
-    !!j.possible_conflicting_chunk_ids?.length;
-  const disagreement =
-    evaluate &&
-    j?.status === "evaluated" &&
-    ["accepted", "possible"].includes(j.evidence_disagreement || "");
-  const conflict =
-    evaluate && j?.status === "evaluated" && !!j.conflicting_chunk_ids?.length;
-  return (
-    <span
-      role={onEvidence ? "button" : undefined}
-      tabIndex={onEvidence ? 0 : undefined}
-      aria-label={onEvidence ? `View evidence for ${doc.filename}` : undefined}
-      aria-description={j?.explanation}
-      onClick={
-        onEvidence
-          ? (e) => {
-              e.stopPropagation();
-              onEvidence();
-            }
-          : undefined
-      }
-      onKeyDown={
-        onEvidence
-          ? (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                e.stopPropagation();
-                onEvidence();
-              }
-            }
-          : undefined
-      }
-      title={j?.explanation}
-      data-decision={
-        disagreement
-          ? "evidence_disagreement"
-          : conflict
-            ? "conflict"
-            : possibleConflict
-              ? "possible_conflict"
-              : unknownCoverage
-                ? "supported_unknown"
-                : label || "not_checked"
-      }
-      className={
-        "judgment " +
-        (disagreement || conflict || possibleConflict
-          ? "uncertain"
-          : label || "muted")
-      }
-    >
-      {evaluate && (j?.status === "unavailable" || (unavailable && !j?.status)) ? (
-        <CircleDashed size={14} aria-hidden="true" />
-      ) : disagreement || conflict || possibleConflict ? (
-        <TriangleAlert size={14} aria-hidden="true" />
-      ) : unknownCoverage ? (
-        <CircleHelp size={14} aria-hidden="true" />
-      ) : label === "direct" ? (
-        <FileCheck2 size={14} aria-hidden="true" />
-      ) : label ? (
-        <CircleHelp size={14} aria-hidden="true" />
-      ) : (
-        <CircleDashed size={14} aria-hidden="true" />
-      )}
-      <span className="judgment-label">
-        {evaluate &&
-        (j?.status === "unavailable" || (unavailable && !j?.status))
-          ? "Not checked · Provider unavailable"
-          : disagreement
-            ? "Evidence disagrees"
-            : conflict
-              ? "Conflicts with premise"
-              : possibleConflict
-                ? "Possible conflict"
-                : unknownCoverage
-                  ? "Supports · Coverage unknown"
-                  : label
-                    ? labels[label]
-                    : "Not checked"}
-        {Array.isArray(j?.basis) && j.basis.includes("ocr")
-          ? " · OCR evidence"
-          : ""}
-      </span>
-    </span>
-  );
-}
+import { useT, kindWord } from "../../../shared/words";
+import { usePortalContainer } from "../../../shared/root";
 export type SelectionEvent = Pick<
   MouseEvent,
   "metaKey" | "ctrlKey" | "shiftKey"
@@ -186,7 +31,6 @@ export default function FileList(p: {
   search?: boolean;
   query?: string;
   evaluate?: boolean;
-  unavailable?: boolean;
   layout: "list" | "grid";
   scope?: string;
   sort: string;
@@ -196,8 +40,9 @@ export default function FileList(p: {
   onUpdate: (d: Doc) => void;
   onVersions: (d: Doc) => void;
   onDelete: (d: Doc) => void;
-  busy: boolean;
 }) {
+  const t = useT();
+  const portalContainer = usePortalContainer();
   const [context, setContext] = useState("");
   const hoverRead = useRef<{ timer: ReturnType<typeof setTimeout>; controller: AbortController } | undefined>(undefined);
   const cancelHover = () => {
@@ -215,58 +60,54 @@ export default function FileList(p: {
       <Menu.Trigger asChild>
         <button
           className="icon row-menu"
-          aria-label={"File actions for " + d.filename}
-          title="File actions"
+          aria-label={t("fileList.fileActionsFor", { name: d.filename })}
+          title={t("fileList.fileActions")}
         >
           <MoreHorizontal size={16} />
         </button>
       </Menu.Trigger>
-      <Menu.Portal>
+      <Menu.Portal container={portalContainer}>
         <Menu.Content className="menu" align="end">
           <Menu.Item onSelect={() => p.onOpen(d)}>
-            <ExternalLink size={14} aria-hidden="true" /> Open
-          </Menu.Item>
+            <ExternalLink size={14} aria-hidden="true" /> {t("fileList.open")}</Menu.Item>
           <Menu.Item asChild>
-            <a href={fileUrl(d, true)} onClick={e => { e.preventDefault(); void downloadOriginal(d); }}><Download size={14} aria-hidden="true" /> Download</a>
+            <a href={fileUrl(d, true)} onClick={e => { e.preventDefault(); void downloadOriginal(d); }}><Download size={14} aria-hidden="true" /> {t("fileList.download")}</a>
           </Menu.Item>
           <Menu.Separator className="menu-separator" />
-          <Menu.Item onSelect={() => p.onUpdate(d)}><FilePlus2 size={14} aria-hidden="true" /> Update version…</Menu.Item>
-          <Menu.Item disabled={p.busy} onSelect={() => p.onMove([d])}>
-            <FolderInput size={14} aria-hidden="true" /> Move to…
-          </Menu.Item>
-          <Menu.Item onSelect={() => p.onVersions(d)}><History size={14} aria-hidden="true" /> View versions</Menu.Item>
+          <Menu.Item onSelect={() => p.onUpdate(d)}><FilePlus2 size={14} aria-hidden="true" /> {t("fileList.updateVersion")}</Menu.Item>
+          <Menu.Item onSelect={() => p.onMove([d])}>
+            <FolderInput size={14} aria-hidden="true" /> {t("fileList.moveTo")}</Menu.Item>
+          <Menu.Item onSelect={() => p.onVersions(d)}><History size={14} aria-hidden="true" /> {t("fileList.viewVersions")}</Menu.Item>
           <Menu.Separator className="menu-separator" />
-          <Menu.Item className="menu-danger" disabled={p.busy} onSelect={() => p.onDelete(d)}>
-            <Trash2 size={14} aria-hidden="true" /> Delete document…
-          </Menu.Item>
+          <Menu.Item className="menu-danger" onSelect={() => p.onDelete(d)}>
+            <Trash2 size={14} aria-hidden="true" /> {t("fileList.deleteDocument")}</Menu.Item>
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>
   );
   const table = p.layout === "list";
-  const checkedSearch = !!p.search && !!p.evaluate;
   const folderLabel = (d: Doc) => {
     const path = d.folder || "";
-    if (!path) return "Unfiled";
+    if (!path) return t("fileList.unfiled");
     if (p.scope && path.startsWith(p.scope + " / "))
       return path.slice(p.scope.length + 3).split(" / ")[0];
-    if (path === p.scope) return "This folder";
+    if (path === p.scope) return t("fileList.thisFolder");
     return path;
   };
   const searchStatus = (d: Doc) => {
     switch (d.status?.trim().toLowerCase()) {
-      case "indexed": return "Search ready";
+      case "indexed": return t("fileList.searchReady");
       case "pending":
-      case "queued": return "Search queued";
+      case "queued": return t("fileList.searchQueued");
       case "indexing":
-      case "processing": return "Indexing";
-      case "unsupported": return "Search unsupported";
-      case "failed": return "Indexing failed";
-      case "empty": return "No extracted text";
-      case "disabled": return "Search disabled";
+      case "processing": return t("fileList.indexing");
+      case "unsupported": return t("fileList.searchUnsupported");
+      case "failed": return t("fileList.indexingFailed");
+      case "empty": return t("fileList.noExtractedText");
+      case "disabled": return t("fileList.searchDisabled");
       case undefined:
-      case "": return "Search status not reported";
-      default: return "Search status unknown";
+      case "": return t("fileList.searchStatusNotReported");
+      default: return t("fileList.searchStatusUnknown");
     }
   };
   const organizationStatus = (d: Doc) => {
@@ -274,18 +115,17 @@ export default function FileList(p: {
       case undefined:
       case "":
       case "evaluated": return "";
-      case "not_evaluated": return "Jev needs extracted text";
-      case "pending": return "Waiting for Jev to organize";
-      case "reset_failed": return "Jev couldn’t organize this during reset";
-      case "reset_skipped": return "Skipped during organization reset";
-      default: return `Organization ${d.organization_status.replaceAll("_", " ")}`;
+      // "not_evaluated" only says nothing sorted it automatically; a file someone put in a folder is placed.
+      case "not_evaluated": return d.folder ? "" : t("fileList.notPlacedInAFolderYet");
+      default: return t("fileList.organizationStatus", { status: d.organization_status.replaceAll("_", " ") });
     }
   };
+  const answers = (d: Doc) => p.search && p.evaluate && d.answer_check?.status === "answers" ? t("fileList.answersTheQuestion") : "";
   const fileButton = (d: Doc) => (
     <button
       className="file-select"
-      aria-label={"Select " + d.filename}
-      aria-description={["Original saved", searchStatus(d), organizationStatus(d), ...(d.freshness_labels || [])].filter(Boolean).join(" · ")}
+      aria-label={t("fileList.selectFile", { name: d.filename })}
+      aria-description={[t("fileList.originalSaved"), searchStatus(d), organizationStatus(d), answers(d)].filter(Boolean).join(" · ")}
       title={d.filename}
       aria-pressed={p.selectedIds.includes(d.document_id)}
       onClick={(e) => p.onSelect(d, e)}
@@ -316,13 +156,14 @@ export default function FileList(p: {
   );
   const fileStatus = (d: Doc) => (
       <span className="file-description file-readiness-meta">
-        <small className="file-readiness" title={`Original saved · ${searchStatus(d)}`}>
-          <span>Original saved</span>
+        <small className="file-readiness" data-state={d.status?.trim().toLowerCase() === "indexed" ? "ready" : "attention"} title={`${t("fileList.originalSaved")} · ${searchStatus(d)}`}>
+          <span>{t("fileList.originalSaved")}</span>
           <span aria-hidden="true">·</span>
           <span>{searchStatus(d)}</span>
         </small>
-        {organizationStatus(d) && <small className="file-organization-status">{organizationStatus(d)}</small>}
-        {!!d.freshness_labels?.length && <small className="freshness-badge" title="Open the file and choose Review freshness to inspect saved suggestions">{d.freshness_labels.join(" · ")}</small>}
+        {organizationStatus(d) && <small className="file-organization-status" data-state="waiting">{organizationStatus(d)}</small>}
+        {p.search && p.evaluate && <AnswerMark doc={d} onEvidence={() => p.onEvidence(d)} />}
+        {p.search && <WrittenBy record={d} />}
       </span>
   );
   const date = (d: Doc) => (
@@ -330,8 +171,8 @@ export default function FileList(p: {
       dateTime={d.created_at || undefined}
       title={
         d.created_at
-          ? "Latest saved version: " + new Date(d.created_at).toLocaleString()
-          : "Timestamp unavailable"
+          ? t("fileList.latestSavedVersion", { time: new Date(d.created_at).toLocaleString() })
+          : t("fileList.timestampUnavailable")
       }
     >
       {d.created_at
@@ -370,29 +211,26 @@ export default function FileList(p: {
       <table
         className={
           "file-list file-table " +
-          (p.search ? "results-list search-table " : "") +
-          (checkedSearch ? "checked-search" : "")
+          (p.search ? "results-list search-table" : "")
         }
-        aria-label={p.search ? "Search results" : "Files"}
+        aria-label={p.search ? t("fileList.searchResults") : t("fileList.files")}
       >
         <colgroup>
           <col className="name-column" />
           <col className="folder-column" />
           <col className="type-column" />
           <col className="version-column" />
-          {checkedSearch && <col className="evidence-column" />}
           <col className="date-column" />
           <col className="actions-column" />
         </colgroup>
         <thead>
           <tr className="file-columns">
             {[
-              ["filename", "Name"],
-              ["folder", "Folder"],
-              ["type", "Type"],
-              ["version", "Version"],
-              ...(checkedSearch ? [["evidence", "Evidence"]] : []),
-              ["date", "Modified"],
+              ["filename", t("fileList.name")],
+              ["folder", t("fileList.folder")],
+              ["type", t("fileList.type")],
+              ["version", t("fileList.version")],
+              ["date", t("fileList.modified")],
             ].map(([field, name]) => {
               const sortable = ["filename", "type", "date"].includes(field);
               return (
@@ -413,7 +251,7 @@ export default function FileList(p: {
                   {sortable ? (
                     <button
                       onClick={() => p.onSort(field)}
-                      aria-label={"Sort by " + name}
+                      aria-label={t("fileList.sortBy", { name })}
                     >
                       {name}
                       {p.sort === field &&
@@ -430,7 +268,7 @@ export default function FileList(p: {
               );
             })}
             <th scope="col">
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{t("fileList.actions")}</span>
             </th>
           </tr>
         </thead>
@@ -454,22 +292,12 @@ export default function FileList(p: {
                 </span>
               </td>
               <td className="type-cell">
-                {kind(d) === "Markdown" ? "MD" : kind(d)}
+                {kind(d) === "Markdown" ? t("fileList.md") : kindWord(t, kind(d))}
               </td>
               <td className="version-cell">{d.version}</td>
-              {checkedSearch && (
-                <td className="evidence-cell">
-                  <Judgment
-                    doc={d}
-                    evaluate
-                    unavailable={p.unavailable}
-                    onEvidence={() => p.onEvidence(d)}
-                  />
-                </td>
-              )}
               <td className="date-cell">{date(d)}</td>
               <td className="actions-cell">
-                <button className="row-open" aria-label={"Open " + d.filename} title="Open" onClick={(e) => p.onOpen(d, e.currentTarget)}>Open</button>
+                <button className="row-open" aria-label={t("fileList.openFile", { name: d.filename })} title={t("fileList.open")} onClick={(e) => p.onOpen(d, e.currentTarget)}>{t("fileList.open")}</button>
                 {actions(d)}
               </td>
             </tr>
@@ -480,7 +308,7 @@ export default function FileList(p: {
   return (
     <div
       className={"file-grid " + (p.search ? "results-list" : "")}
-      aria-label={p.search ? "Search results" : "Files"}
+      aria-label={p.search ? t("fileList.searchResults") : t("fileList.files")}
     >
       {p.docs.map((d) => (
         <div
@@ -504,28 +332,19 @@ export default function FileList(p: {
               compactPreview
             />
             <span className="file-card-meta">
-              <span title={d.folder || "Unfiled"}>
+              <span title={d.folder || t("fileList.unfiled")}>
                 {formatLabel(d)} · {folderLabel(d)}
               </span>
               <span>{d.version}</span>
             </span>
           </>
-          {p.search && (
-            <Judgment
-              doc={d}
-              evaluate={!!p.evaluate}
-              unavailable={p.unavailable}
-              onEvidence={() => p.onEvidence(d)}
-            />
-          )}
           <button
             className="card-preview-action"
-            aria-label={`Preview ${title(d)}`}
+            aria-label={t("fileList.previewFile", { name: title(d) })}
             onClick={(event) => p.onOpen(d, event.currentTarget)}
           >
             <Eye size={14} />
-            Preview
-          </button>
+            {t("fileList.preview")}</button>
           {actions(d)}
         </div>
       ))}

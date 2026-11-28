@@ -1,4 +1,4 @@
-"""Real OCFL/LanceDB UI contracts; provider decisions are deterministic test fixtures."""
+"""Real OCFL/LanceDB UI contracts; stored organization is saved through the index, never produced by a model."""
 
 import base64
 import json
@@ -7,7 +7,6 @@ import uuid
 import pytest
 from starlette.testclient import TestClient
 
-from symbiknow.organization import rebuild
 from symbiknow.search import index as search
 from symbiknow.api import mcp as server
 from symbiknow.library import storage
@@ -19,7 +18,6 @@ from tests.search.test_search import FixtureEmbedder
 @pytest.fixture
 def context(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DATA_DIR", tmp_path)
-    monkeypatch.setattr("symbiknow.ai.jev.preflight", lambda: None)
     monkeypatch.setattr(server, "STORAGE_ONLY", True)
     server.stop.clear()
     storage.init_storage(tmp_path)
@@ -64,7 +62,7 @@ def mutate(client, action, body, **kwargs):
     )
     # Exercise submission and job reads separately, using the same domain worker
     # as the lifespan. These unit clients deliberately do not start live threads.
-    if response.status_code != 200 or action == "rebuild":
+    if response.status_code != 200:
         return response
     value = response.json()
     def finished(job):
@@ -251,108 +249,6 @@ def test_links_direction_evidence_and_stale_endpoints(context):
         search.save_organization(root, source["document_id"], "v1", decision(links=[link]))
 
 
-@pytest.mark.parametrize("grouping,links", [(True, False), (False, True), (True, True)])
-def test_selective_reset_and_durable_restart(context, grouping, links):
-    root, monkeypatch, _ = context
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.setenv("TYPESAFE_API_KEY", "test-only")
-    meta, other = indexed(root), indexed(root, name="outside.txt")
-    link = {
-        "document_id": other["document_id"],
-        "source_chunk_id": f"{meta['document_id']}:v1:t0",
-        "target_chunk_id": f"{other['document_id']}:v1:t0",
-        "version": "v1",
-        "source_version": "v1",
-        "relation": "related",
-    }
-    search.save_organization(root, meta["document_id"], "v1", decision("Old", ["old"], [link]))
-    search.save_organization(root, other["document_id"], "v1", decision("Outside"))
-    seen = []
-
-    def organize(*args, **kwargs):
-        seen.append(kwargs["folders"])
-        return decision()
-
-    monkeypatch.setattr("symbiknow.ai.jev.organize_document", organize)
-    server.organization_attempts.add((meta["document_id"], "v1"))
-    queued = rebuild.request(folder="Old", grouping=grouping, links=links)
-    assert queued["document_ids"] == [meta["document_id"]]
-    assert (meta["document_id"], "v1") not in server.organization_attempts
-    # All request state comes from disk; restart needs no in-memory queue.
-    assert rebuild.process_one()
-    assert not rebuild.process_one()
-    row = search.get_document_status(root, meta["document_id"])
-    assert row["folder"] == ("Fresh" if grouping else "Old")
-    assert row["groups"] == (["new"] if grouping else ["old"])
-    assert json.loads(row["links_json"]) == ([] if links else [link])
-    assert len(seen) == 1 and "Outside" in seen[0] and "Old" not in seen[0]
-    assert len(storage.list_versions(root, meta["document_id"])) == 1
-    assert rebuild.status()["status"] == "completed"
-    if grouping:
-        assert search.browse_documents(root, folder="Fresh")["total"] == 1
-        assert search.find_documents(root, "cat", mode="keyword", folder="Fresh")
-
-
-def test_reset_failure_clears_and_retry_recovers(context):
-    root, monkeypatch, _ = context
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.setenv("TYPESAFE_API_KEY", "test-only")
-    meta = indexed(root)
-    search.save_organization(root, meta["document_id"], "v1", decision("Old"))
-    monkeypatch.setattr("symbiknow.ai.jev.organize_document", lambda *a, **k: {"status": "unavailable"})
-    rebuild.request()
-    with pytest.raises(ValueError, match="already running"):
-        rebuild.request()
-    rebuild.process_one()
-    rebuild.process_one()
-    assert rebuild.status()["status"] == "partial_failure"
-    assert search.get_document_status(root, meta["document_id"])["folder"] == "New"
-    monkeypatch.setattr("symbiknow.ai.jev.organize_document", lambda *a, **k: decision())
-    rebuild.request(retry=True)
-    rebuild.process_one()
-    rebuild.process_one()
-    assert search.get_document_status(root, meta["document_id"])["folder"] == "Fresh"
-    assert storage.read_file(root, meta["document_id"])[0] == b"cat rests"
-
-
-@pytest.mark.parametrize("fail_after_update", [False, True])
-def test_reset_upload_during_provider_call_retries_latest(context, fail_after_update):
-    root, monkeypatch, _ = context
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.setenv("TYPESAFE_API_KEY", "test-only")
-    meta = indexed(root)
-
-    def upload_during_call(*args, **kwargs):
-        new = add(root, document_id=meta["document_id"], content=b"cat latest")
-        index_document(root, new, b"cat latest", FixtureEmbedder())
-        return {"status": "unavailable"} if fail_after_update else decision("stale")
-
-    monkeypatch.setattr("symbiknow.ai.jev.organize_document", upload_during_call)
-    rebuild.request()
-    rebuild.process_one()
-    assert rebuild.status()["completed_ids"] == []
-    assert rebuild.status()["failures"] == {}
-    assert search.get_document_status(root, meta["document_id"])["folder"] != "stale"
-    monkeypatch.setattr("symbiknow.ai.jev.organize_document", lambda *a, **k: decision("Latest"))
-    rebuild.process_one()
-    assert not rebuild.process_one()  # One atomic publication after preparation.
-    assert search.get_document_status(root, meta["document_id"])["version"] == "v2"
-    assert search.get_document_status(root, meta["document_id"])["folder"] == "Latest"
-    assert storage.read_file(root, meta["document_id"], "v1")[0] == b"cat rests"
-
-
-def test_missing_credentials_and_empty_selection_leave_organization(context):
-    root, monkeypatch, _ = context
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
-    meta = indexed(root)
-    search.save_organization(root, meta["document_id"], "v1", decision("Old"))
-    with pytest.raises(ValueError, match="Jev is unavailable"):
-        rebuild.request()
-    with pytest.raises(ValueError, match="Select"):
-        rebuild.request(grouping=False, links=False)
-    assert search.get_document_status(root, meta["document_id"])["folder"] == "Old"
-
 
 def test_version_keyed_thumbnail_is_derived_and_original_bytes_survive(context):
     from io import BytesIO
@@ -393,7 +289,7 @@ def test_interrupted_generation_publication_keeps_published_view(context):
     assert len(storage.list_versions(root, metadata["document_id"])) == 1
 
 
-def test_upload_schedules_linked_source_organization_without_losing_listing(context):
+def test_upload_drops_linked_source_organization_without_losing_listing(context):
     root, monkeypatch, client = context
     source, target = indexed(root), indexed(root, name="target.txt")
     search.save_organization(
@@ -414,7 +310,6 @@ def test_upload_schedules_linked_source_organization_without_losing_listing(cont
             ],
         ),
     )
-    server.organization_attempts.add((source["document_id"], "v1"))
     result = mutate(
         client,
         "upload",
@@ -432,10 +327,9 @@ def test_upload_schedules_linked_source_organization_without_losing_listing(cont
     ).json()["files"][0]
     assert result["stored"] and result["version"] == "v2"
     assert search.get_document_status(root, target["document_id"])["version"] == "v2"
-    assert (
-        search.get_document_status(root, source["document_id"])["organization_status"] == "pending"
-    )
-    assert (source["document_id"], "v1") not in server.organization_attempts
+    # The linked source's stored organization cited the old target text, so it is dropped, not re-run.
+    row = search.get_document_status(root, source["document_id"])
+    assert row["organization_status"] == "not_evaluated" and row["folder"] == "" and row["links_json"] == "[]"
 
 
 def test_failed_manifest_switch_preserves_previous_fields(context):
@@ -570,111 +464,6 @@ def test_interrupted_delete_recovers_without_restoring_old_upload(context):
     assert search.get_document_status(root, meta["document_id"]) is None
 
 
-def test_reset_shared_taxonomy_skips_and_repeatability_preserve_originals(context):
-    root, monkeypatch, client = context
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.setenv("TYPESAFE_API_KEY", "test-only")
-    fixtures = [
-        ("Atlas / Storage", "Approved policy", "Keep all original versions."),
-        ("Atlas / Storage", "Rejected proposal", "Rejected: delete old versions after seven days."),
-        ("Atlas / Storage", "Restore runbook", "Retrieve originals by version and verify hashes."),
-        ("Atlas / Search", "Retrieval design", "Combine keyword and semantic retrieval."),
-        ("Atlas / Search", "Acceptance checks", "Test exact identifiers and paraphrases."),
-        ("Cedar Shop / Customer support", "Returns", "Returns within thirty days with a receipt."),
-        (
-            "Cedar Shop / Customer support",
-            "Warranty",
-            "Manufacturing defects covered for two years.",
-        ),
-        ("Greenhouse / Plant care", "Watering", "Water basil when topsoil is dry."),
-    ]
-    docs, expected = [], {}
-    for i, (topic, heading, body) in enumerate(fixtures):
-        meta = indexed(
-            root,
-            name=f"unhelpful-{i}.txt",
-            content=(
-                "Shared synthetic QA boilerplate used in unrelated subjects.\n\n"
-                + topic
-                + " / "
-                + heading
-                + "\n"
-                + body
-            ).encode(),
-        )
-        docs.append(meta)
-        expected[meta["document_id"]] = topic
-        search.save_organization(
-            root, meta["document_id"], "v1", decision("Obsolete filename folder")
-        )
-    for name, content in [("empty.txt", b""), ("unsupported.bin", b"\x00\xff")]:
-        docs.append(indexed(root, name=name, content=content))
-    originals = {
-        m["document_id"]: (
-            storage.read_file(root, m["document_id"]),
-            storage.list_versions(root, m["document_id"]),
-        )
-        for m in docs
-    }
-    seen = []
-
-    def organize(document, evidence, neighbors, **vocabulary):
-        folder = expected[document["document_id"]]
-        assert folder in vocabulary["folders"]
-        assert "Obsolete filename folder" not in vocabulary["folders"]
-        assert all("unhelpful" not in f for f in vocabulary["folders"])
-        seen.append(folder)
-        return decision(folder)
-
-    monkeypatch.setattr("symbiknow.ai.jev.organize_document", organize)
-    for _ in range(2):
-        rebuild.request()
-        while rebuild.process_one():
-            pass
-        state = client.get("/api/rebuild").json()
-        assert (state["completed"], state["skipped"], state["failed"]) == (8, 2, 0)
-        assert state["status"] == "completed"
-        assert len(state["details"]) == 2
-        assert search.organization_catalog(root)["folders"] == sorted(set(expected.values()))
-        assert search.browse_documents(root, folder="Atlas")["total"] == 5
-        with pytest.raises(ValueError, match="No failed"):
-            rebuild.request(retry=True)
-    assert len(seen) == 16
-    for m in docs:
-        assert (
-            storage.read_file(root, m["document_id"]),
-            storage.list_versions(root, m["document_id"]),
-        ) == originals[m["document_id"]]
-
-
-@pytest.mark.parametrize("action", ["delete-folder", "delete-document"])
-def test_manual_delete_wins_over_inflight_background_decision(context, action):
-    root, monkeypatch, _ = context
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.setenv("TYPESAFE_API_KEY", "test-only")
-    meta = indexed(root)
-    search.save_organization(
-        root, meta["document_id"], "v1", {**decision("Old"), "status": "pending"}
-    )
-
-    def organize(*args, **kwargs):
-        if action == "delete-folder":
-            ui.delete_item(action, {"folder": "Old"})
-        else:
-            ui.delete_item(action, {"document_id": meta["document_id"], "expected_version": "v1"})
-        return decision("Stale provider decision")
-
-    monkeypatch.setattr("symbiknow.ai.jev.organize_document", organize)
-    server.reconcile_once([meta["document_id"]])
-    row = search.get_document_status(root, meta["document_id"])
-    if action == "delete-folder":
-        assert row["folder"] == ""
-        assert storage.read_file(root, meta["document_id"])[0] == b"cat rests"
-    else:
-        assert row is None
-        assert storage.current_version(root, meta["document_id"]) is None
-        assert meta["document_id"] not in server.retry_ids
-
 
 @pytest.mark.parametrize("relation", ["related", "duplicate"])
 def test_symmetric_connections_display_once_but_both_stored_passages_remain_valid(
@@ -768,7 +557,7 @@ def test_canvas_card_skips_boilerplate_and_search_excerpt_uses_supporting_match(
         "search",
         lambda **args: {
             "matches": [
-                {**doc, "evidence": [first, support], "jev": {"supporting_chunk_ids": ["support"]}}
+                {**doc, "evidence": [first, support], "answer_check": {"status": "answers", "score": 2.0, "evidence_id": "support"}}
             ]
         },
     )
@@ -777,73 +566,6 @@ def test_canvas_card_skips_boilerplate_and_search_excerpt_uses_supporting_match(
     assert result["matches"][0]["evidence"] == [first, support]
     assert storage.read_file(root, doc["document_id"])[0] == b"Original bytes remain exact."
 
-
-@pytest.mark.parametrize("fresh", [False, True])
-def test_full_reset_ordinary_prose_uses_shared_topics_and_preserves_versions(context, fresh):
-    from pathlib import Path
-    from tests.ai.test_jev import sdk_client
-
-    root, monkeypatch, _ = context
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.setenv("TYPESAFE_API_KEY", "test-only")
-    docs = [
-        indexed(root, name=path.name, content=path.read_bytes())
-        for path in sorted((Path(__file__).resolve().parents[1] / "fixtures" / "ordinary-prose").glob("*.txt"))
-    ]
-    if fresh:
-        docs.extend(
-            indexed(root, name=path.name, content=path.read_bytes())
-            for path in sorted((Path(__file__).resolve().parents[1] / "fixtures" / "review-4").glob("*.txt"))
-        )
-    for doc in docs:
-        search.save_organization(
-            root, doc["document_id"], "v1", decision("Obsolete policy", ["Fictional Test"])
-        )
-    before = {doc["document_id"]: storage.list_versions(root, doc["document_id"]) for doc in docs}
-
-    def local_call(state, questions, client=None):
-        if "project_owner" in questions:
-            names = questions["project_owner"].criteria
-            preferred = next(key for key, name in names.items() if name == state["project_hypothesis"])
-            choices = {"project_owner": preferred}
-            nouls = {"project_presence": 0.95}
-        elif "folder" in questions:
-            folders = questions["folder"].criteria
-            preferred = next(iter(folders))
-            choices = {"folder": preferred}
-            nouls = {key: 0.0 for key, q in questions.items() if q.type == "noul"}
-        else:
-            choices = {key: "none" for key in questions if key.startswith("pair_")}
-            nouls = {key: 0.0 for key, q in questions.items() if q.type == "noul"}
-        with sdk_client(choices, nouls) as sdk:
-            return sdk.system_one(state=state, questions=questions)
-
-    monkeypatch.setattr("symbiknow.ai.jev._call", local_call)
-    expected = (
-        ["Vela Labs / Billing"] * 2
-        + ["Vela Labs / Employee access"] * 2
-        + ["Oak Garden / Rosemary"] * 2
-        + (
-            ["Nacre / Commerce"] * 2
-            + ["Nacre / Employee access"] * 2
-            + ["Beacon Studio / Commerce"] * 2
-            if fresh
-            else []
-        )
-    )
-    for _ in range(2):
-        rebuild.request()
-        while rebuild.process_one():
-            pass
-        assert not rebuild.status()["failures"]
-        assert [
-            search.get_document_status(root, doc["document_id"])["folder"] for doc in docs
-        ] == expected
-        for doc in docs:
-            row = search.get_document_status(root, doc["document_id"])
-            assert "Fictional Test" not in row["groups"]
-            assert storage.list_versions(root, doc["document_id"]) == before[doc["document_id"]]
-            assert storage.read_file(root, doc["document_id"])[1]["sha256"] == doc["sha256"]
 
 
 def test_manual_subtree_rename_move_update_and_restart_preserve_originals(context):
@@ -910,105 +632,6 @@ def test_manual_subtree_rename_move_update_and_restart_preserve_originals(contex
     assert read(root)["assignments"][a["document_id"]]["folder"] == "Archive / חיוב"
     assert storage.read_file(root, a["document_id"], "v1")[0] == b"cat rests"
 
-
-def test_reset_preflight_failure_is_atomic_and_full_reset_clears_skips_and_incoming(context):
-    from symbiknow.organization.edits import read
-
-    root, monkeypatch, client = context
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.setenv("TYPESAFE_API_KEY", "test-only")
-    source, outside = indexed(root), indexed(root, name="outside.md")
-    empty = add(root, name="empty.txt", content=b"")
-    search.set_document_status(root, empty, status="empty")
-    for doc in [source, empty]:
-        search.save_organization(root, doc["document_id"], "v1", decision("Old / Child"))
-    mutate(
-        client,
-        "move-documents",
-        {
-            "folder": "Old / Child",
-            "documents": [{"document_id": source["document_id"], "expected_version": "v1"}],
-        },
-    )
-    search.save_organization(
-        root,
-        outside["document_id"],
-        "v1",
-        decision(
-            "Outside",
-            links=[
-                {
-                    "document_id": source["document_id"],
-                    "source_chunk_id": f"{outside['document_id']}:v1:t0",
-                    "target_chunk_id": f"{source['document_id']}:v1:t0",
-                    "version": "v1",
-                    "source_version": "v1",
-                    "relation": "related",
-                }
-            ],
-        ),
-    )
-    before = [storage.list_versions(root, d["document_id"]) for d in [source, empty, outside]]
-
-    def unavailable():
-        raise ValueError("Jev preflight failed")
-
-    monkeypatch.setattr("symbiknow.ai.jev.preflight", unavailable)
-    with pytest.raises(ValueError, match="preflight"):
-        rebuild.request(folder="Old")
-    assert rebuild.status() is None
-    assert read(root)["assignments"]
-    assert search.get_document_status(root, source["document_id"])["folder"] == "Old / Child"
-    monkeypatch.setattr("symbiknow.ai.jev.preflight", lambda: None)
-    monkeypatch.setattr("symbiknow.ai.jev.organize_document", lambda *a, **k: {"status": "unavailable"})
-    job = rebuild.request(folder="Old")
-    assert job["phase"] == "preparing" and len(job["document_ids"]) == 2
-    assert not read(root)["assignments"]
-    for doc in [source, empty]:
-        assert search.get_document_status(root, doc["document_id"])["folder"] == "New"
-    row = search.get_document_status(root, outside["document_id"])
-    assert row["folder"] == "Outside" and not json.loads(row["links_json"])
-    while rebuild.process_one():
-        pass
-    state = rebuild.status()
-    assert (
-        len(state["completed_ids"]) + len(state["failures"]) + len(state["skips"]) == state["total"]
-    )
-    assert state["phase"] == "complete"
-    assert search.get_document_status(root, source["document_id"])["folder"] == "New"
-    assert search.get_document_status(root, empty["document_id"])["folder"] == ""
-    assert json.loads(search.get_document_status(root, outside["document_id"])["links_json"]) == []
-    assert [
-        storage.list_versions(root, d["document_id"]) for d in [source, empty, outside]
-    ] == before
-    original_generation = state["request_id"]
-    monkeypatch.setattr("symbiknow.ai.jev.organize_document", lambda *a, **k: decision())
-    assert rebuild.request(retry=True)["request_id"] == original_generation
-    while rebuild.process_one():
-        pass
-    assert len(rebuild.status()["completed_ids"]) == 1 and len(rebuild.status()["skips"]) == 1
-
-
-def test_staged_reset_resumes_without_repeating_completed_provider_work(context):
-    root, monkeypatch, _ = context
-    monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.setenv("TYPESAFE_API_KEY", "test-only")
-    a, b = indexed(root), indexed(root, name="b.txt")
-    for doc in [a, b]:
-        search.save_organization(root, doc["document_id"], "v1", decision("Old / Stale"))
-    calls = []
-    monkeypatch.setattr("symbiknow.ai.jev.organize_document", lambda document, *args, **kwargs:
-                        (calls.append(document["document_id"]) or decision("New")))
-    rebuild.request()
-    assert rebuild.process_one()
-    assert all(search.get_document_status(root, d["document_id"])["folder"] == "New" for d in [a, b])
-    # Simulate loss of every in-memory acceleration; durable journal/stages own recovery.
-    for name in ("_SNAPSHOT", "_STAMP", "_ACTIVE_JOB", "_ACTIVE_STAMP", "_PERSISTED"):
-        monkeypatch.setattr(rebuild, name, None)
-    while rebuild.process_one():
-        pass
-    assert sorted(calls) == sorted([a["document_id"], b["document_id"]])
-    assert all(search.get_document_status(root, d["document_id"])["folder"] == "New" for d in [a, b])
 
 
 def test_bulk_download_exact_versions_collisions_and_all_or_report_failures(context):
@@ -1123,21 +746,6 @@ def test_csv_card_returns_bounded_literal_cells_for_the_requested_version(contex
     assert historical["evidence"] == []
     assert client.get("/api/download", params=params).content == original
 
-
-def test_staging_restart_replays_durable_progress_without_publication(context, monkeypatch):
-    root, _, _ = context
-    state = {"request_id": "staged-checkpoint", "phase": "preparing", "status": "running",
-             "document_ids": ["a", "b"], "work_ids": ["a", "b"], "completed_ids": [],
-             "failures": {}, "skips": {}, "outcomes": {}, "cursor": 0, "taxonomy_ready": True}
-    rebuild._persist(state)
-    state["completed_ids"].append("a")
-    state["cursor"] = 1
-    rebuild._persist(state)
-    for name in ("_SNAPSHOT", "_STAMP", "_ACTIVE_JOB", "_ACTIVE_STAMP", "_PERSISTED"):
-        monkeypatch.setattr(rebuild, name, None)
-    durable = rebuild.status()
-    assert durable["completed_ids"] == ["a"] and durable["cursor"] == 1
-    assert durable["phase"] == "preparing"
 
 
 def test_all_metadata_sorts_and_recent_order_cover_both_directions_and_pages(context):

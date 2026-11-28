@@ -1,0 +1,81 @@
+/*
+ * brain-ui on Factory Anything's tokens.
+ *
+ * Import this after "brain-ui/style.css". Every colour, font, radius and shadow the brain's screens use is pointed at
+ * a Factory Anything variable, so the screens follow FA's palette, its light/dark switch (the ".dark" class on <html>)
+ * and its fonts without any rule of their own. Nothing here changes the page outside .brain-root.
+ *
+ * The doubled class (.brain-root.brain-root) keeps these values above the screens' defaults whatever the import order.
+ */
+.brain-root.brain-root {
+  /* Fonts: FA's sans (Inter, with Noto Sans Hebrew for Hebrew), its mono stack. */
+  --font-ui: var(--font-sans, "Inter", "Noto Sans Hebrew", ui-sans-serif, system-ui, sans-serif);
+  --font-mono: var(--font-mono-fa, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --preview-font: var(--font-ui);
+
+  /* Surfaces */
+  --surface: var(--c-canvas);
+  --surface-sidebar: var(--c-raised);
+  --surface-subtle: var(--c-sunken);
+  --surface-raised: var(--c-surface);
+  --surface-frame: var(--c-sunken);
+  --preview-surface: var(--c-surface);
+  --page-white: var(--c-surface);
+
+  /* Text */
+  --text: var(--c-fg);
+  --text-secondary: var(--c-muted);
+  --link-muted: var(--c-faint);
+  --preview-ink: var(--c-fg);
+
+  /* Accent and the one primary action */
+  --accent: var(--c-accent);
+  --accent-hover: var(--c-accent-hover);
+  --accent-foreground: var(--c-accent-fg);
+  --accent-soft: var(--c-accent-soft);
+  --accent-soft-ink: var(--c-accent-text);
+  --primary: var(--c-accent);
+  --primary-hover: var(--c-accent-hover);
+  --primary-foreground: var(--c-accent-fg);
+  --selection: var(--c-accent-soft);
+  --focus: var(--c-focus);
+
+  /* Lines */
+  --border: var(--c-line);
+  --border-field: var(--c-line-strong);
+  --border-strong: var(--c-line-strong);
+  --dot: var(--c-line-strong);
+
+  /* State colours */
+  --success: var(--c-ok);
+  --warning: var(--c-warn);
+  --error: var(--c-bad);
+  --error-soft: var(--c-bad-soft);
+  --danger-fill: var(--c-bad);
+  --danger-ink: var(--c-canvas);
+  --evidence: var(--c-warn-soft);
+  --match: color-mix(in srgb, var(--c-warn) 28%, var(--c-surface));
+  --match-current: color-mix(in srgb, var(--c-warn) 62%, var(--c-surface));
+  --match-ink: var(--c-fg);
+  --highlight: var(--c-warn);
+  --highlight-soft: color-mix(in srgb, var(--c-warn) 20%, transparent);
+  --mark-claude: var(--c-info);
+  --mark-claude-soft: var(--c-info-soft);
+  --mark-codex: var(--c-ok);
+  --mark-codex-soft: var(--c-ok-soft);
+  --overlay: color-mix(in srgb, var(--c-fg) 45%, transparent);
+
+  /* Shape and depth */
+  --radius-sm: 0.375rem;
+  --radius-control: 0.6rem;
+  --radius-card: 0.75rem;
+  --radius-dialog: 0.9rem;
+  --shadow-tint: color-mix(in srgb, var(--c-fg) 22%, transparent);
+  --shadow-float: var(--shadow-pop);
+
+  /* Type: FA's body is 15px */
+  --text-md: 0.9375rem;
+
+  color-scheme: light;
+}
+:where(.dark) .brain-root.brain-root { color-scheme: dark; }

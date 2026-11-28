@@ -176,12 +176,7 @@ class LibraryService:
         # The listing is a derived index view. Its body, aggregate view and
         # source/publication token must nevertheless describe one protected read.
         with self.context.snapshots.read():
-            result = self._library(params).to_wire()
-        badges = self.context.freshness.badges([d["document_id"] for d in result["documents"]])
-        for document in result["documents"]:
-            if document["document_id"] in badges:
-                document["freshness_labels"] = badges[document["document_id"]]
-        return DomainResult(result)
+            return DomainResult(self._library(params).to_wire())
 
     def _library(self, params):
         offset, limit = int(params.get("offset", 0)), int(params.get("limit", 60))
@@ -264,20 +259,12 @@ class LibraryService:
                     "folder",
                     "groups",
                     "status",
-                    "organization_status",
                 ],
             ):
                 for row in batch:
                     if not row["folder"] and row["document_id"] not in manual_ids:
                         unfiled_review_count += 1
                     states[row["status"]] = states.get(row["status"], 0) + 1
-                    if "failed" in row["organization_status"]:
-                        states["organization_failed"] = states.get("organization_failed", 0) + 1
-                    if (
-                        row["organization_status"] in {"pending", "reset_pending"}
-                        and row["status"] == "indexed"
-                    ):
-                        states["organization_pending"] = states.get("organization_pending", 0) + 1
                     counts[row["folder"]] = counts.get(row["folder"], 0) + 1
                     groups.update(row["groups"])
                     in_folder = (
@@ -305,21 +292,13 @@ class LibraryService:
 
     def progress(self):
         result = {"processing": self.context.processing.is_set()}
-        from symbiknow.organization.rebuild import progress as rebuild_progress
-
         with INDEX_LOCK:
             derived = revisions(self.context.DATA_DIR)
         result["index_revision"] = derived["index"]
         manual_revision = self.context.DATA_DIR / "temp" / "organization-revision.txt"
-        job = rebuild_progress(self.context) or {}
-        result["organization_reset"] = {
-            "revision": job.get("layout_revision", ""),
-            "scope": job.get("layout_scope"),
-        }
         result["organization_revision"] = (
             derived["organization"]
             + source_revision(self.context.DATA_DIR)
-            + job.get("layout_revision", "")
             + (manual_revision.read_text() if manual_revision.exists() else "")
         )
         from symbiknow.organization.edits import summary, atomic
@@ -334,30 +313,26 @@ class LibraryService:
                 atomic(identity_path, {"schema": 1, "id": str(uuid.uuid4())})
             result["library_id"] = json.loads(identity_path.read_text())["id"]
         result["revision"] = [derived["index"], result["organization_revision"]]
-        result["rebuild_progress"] = job or None
         return result
 
     def delete_item(self, action, args):
-        from symbiknow.organization.rebuild import status
         from symbiknow.search.index import remove_document
 
+        from symbiknow.brain import access
         from symbiknow.library.storage import object_write
+
+        if action == "delete-document":
+            access.require_delete_document(args["document_id"])
+        elif access.restricted() is not None:
+            raise access.AccessDenied("This key may not delete folders")
         guard = object_write(self.context.DATA_DIR, args["document_id"]) if action == "delete-document" else nullcontext()
         with guard, self.context.write_lock, INDEX_LOCK:
-            state = status(self.context)
-            if state and state["status"] in ("queued", "running"):
-                raise ValueError("Wait for the organization rebuild to finish before deleting")
             if action == "delete-document":
                 identity = args["document_id"]
                 self.context.originals.delete(identity, args["expected_version"])
                 remove_document(self.context.DATA_DIR, identity)
                 self.context.status_cache.pop(identity, None)
                 self.context.retry_ids.discard(identity)
-                self.context.organization_attempts.difference_update(
-                    entry
-                    for entry in list(self.context.organization_attempts)
-                    if entry[0] == identity
-                )
                 for path in (self.context.DATA_DIR / "temp" / "thumbnails").glob(
                     f"{identity}-*.jpg"
                 ):
@@ -387,14 +362,11 @@ class LibraryService:
             return result
 
     def card(self, doc_id, version) -> DomainResult:
-        from symbiknow.organization.rebuild import common_context
-
         for _ in range(3):
             token = self._capture_read(doc_id)
-            common = common_context(self.context)
             evidence = (
                 representative_evidence(
-                    document_evidence(self.context.DATA_DIR, doc_id, version), common
+                    document_evidence(self.context.DATA_DIR, doc_id, version), []
                 )
                 if token[0] == version
                 else []

@@ -154,9 +154,9 @@ for (const theme of ["Dark", "Light"])
       .getByRole("button", { name: "Library actions", exact: true })
       .click();
     await page
-      .getByRole("menuitem", { name: "Review history", exact: true })
+      .getByRole("menuitem", { name: "Browse all originals", exact: true })
       .click();
-    await audit(page, theme + " history");
+    await audit(page, theme + " originals");
     await page.keyboard.press("Escape");
     for (const view of ["List", "Cards"]) {
       await chooseView(page, view);

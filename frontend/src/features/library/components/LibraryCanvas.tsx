@@ -27,7 +27,8 @@ import {
   type Link,
 } from "../../../shared/api/client";
 import { preferenceKey, readSaved, save, usePreference } from "../../../shared/presentation/format";
-import { Judgment, type SelectionEvent } from "./FileList";
+import type { SelectionEvent } from "./FileList";
+import { AnswerMark } from "../../search/components/AnswerMark";
 import ContentCard from "./ContentCard";
 function FolderNode({ data }: NodeProps) {
   return (
@@ -143,14 +144,9 @@ function DocumentNode({ data }: NodeProps) {
       </div>
       {data.search ? (
         data.matched ? (
-          <div className="canvas-judgment">
+          <div className="canvas-answer">
             <small>#{Number(data.rank)}</small>
-            <Judgment
-              doc={d}
-              evaluate={!!data.evaluate}
-              unavailable={!!data.unavailable}
-              onEvidence={data.evidence as () => void}
-            />
+            {!!data.evaluate && <AnswerMark doc={d} onEvidence={data.evidence as () => void} />}
           </div>
         ) : (
           <small className="context-label">Related context</small>
@@ -1178,7 +1174,7 @@ export default function LibraryCanvas(p: {
             {selectedLink.source_filename}{" "}
             {["supports", "contradicts"].includes(selectedLink.relation)
               ? "→"
-              : "↔"}{" "}
+              : "and"}{" "}
             {selectedLink.target_filename}
           </span>
           <button onClick={() => p.onLink(selectedLink)}>View evidence</button>
@@ -1371,13 +1367,13 @@ export default function LibraryCanvas(p: {
       </div>
       <span className="canvas-hint">
         {overview
-          ? "Overview · Scroll to browse; open a folder to read · "
-          : "Space + drag to pan · "}
+          ? "Overview. Scroll to browse; open a folder to read. "
+          : "Space + drag to pan. "}
         {p.search
-          ? `${matched.length} results · ${p.docs.length - matched.length} related context`
+          ? `${matched.length} results, ${p.docs.length - matched.length} related context`
           : overview
-            ? `${nodes.filter((n) => n.type === "document").length} preview cards · ${p.total} files in this scope`
-            : `${nodes.filter((n) => n.type === "document").length} preview cards · ${p.total} files in this scope`}
+            ? `${nodes.filter((n) => n.type === "document").length} preview cards, ${p.total} files in this scope`
+            : `${nodes.filter((n) => n.type === "document").length} preview cards, ${p.total} files in this scope`}
       </span>
     </div>
   );

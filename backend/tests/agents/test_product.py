@@ -1,11 +1,9 @@
 import base64
-import threading
 
 import pytest
 
 from symbiknow.core.application import ApplicationContext, ApplicationSettings
 from symbiknow.api.agents.symbiknow import ProductTools
-from symbiknow.organization import edits
 
 
 @pytest.fixture
@@ -60,12 +58,11 @@ def test_registry_all_writes_use_approval_and_browser_validates_versions(product
         "remove_file",
         "move_documents",
         "rename_folder",
-        "resolve_jev_decision",
-        "review_freshness_finding",
-        "scan_freshness",
-        "cancel_freshness_scan",
     ):
         assert tools[name].kind == "approval" and tools[name].preview
+    # Exactly these writes need approval: no decision, scan or rebuild tool remains.
+    assert {name for name, tool in tools.items() if tool.kind == "approval"} == {
+        "upload", "upload_folder", "remove_file", "move_documents", "rename_folder", "move_folder"}
     doc = upload(product)
     with pytest.raises(ValueError):
         product.browser("open_document", {"document_id": doc["document_id"], "version": "v99"})
@@ -234,60 +231,3 @@ def test_read_document_does_not_claim_unindexed_text_was_read(product):
     assert not result["has_more"] and result["characters_read"] == 0
 
 
-@pytest.mark.parametrize("operation", ["rename_folder", "move_folder"])
-@pytest.mark.parametrize("phase", ["preview", "write"])
-def test_folder_approvals_allow_concurrent_freshness_reads(product, monkeypatch, operation, phase):
-    app = product.app
-    doc = upload(product)
-    extracted_text(product, doc, ["Folder document"])
-    edits.edit("move-documents", {
-        "documents": [{"document_id": doc["document_id"], "expected_version": doc["version"]}],
-        "folder": "Atlas",
-    }, app)
-    app.freshness.start([doc["document_id"]])
-    args = {"folder": "Atlas", **(
-        {"name": "Renamed"} if operation == "rename_folder" else {"destination": "Archive"}
-    )}
-    preview = product.preview(operation, args)
-    freshness_lock = app.freshness.lock
-    freshness_locked, approval_waiting = threading.Event(), threading.Event()
-    snapshot_acquired, freshness_reads = [], []
-
-    class ObservedLock:
-        def __enter__(self):
-            approval_waiting.set()
-            freshness_lock.acquire()
-
-        def __exit__(self, *_):
-            freshness_lock.release()
-
-    monkeypatch.setattr(app.freshness, "lock", ObservedLock())
-
-    def read_freshness():
-        with freshness_lock:
-            freshness_locked.set()
-            if not approval_waiting.wait(5):
-                return
-            # Freshness reads take their lock before the application snapshot.
-            # A bounded acquisition exposes an inversion without hanging pytest.
-            acquired = app.write_lock.acquire(timeout=1)
-            snapshot_acquired.append(acquired)
-            if acquired:
-                try:
-                    freshness_reads.append(app.freshness.get())
-                finally:
-                    app.write_lock.release()
-
-    reader = threading.Thread(target=read_freshness)
-    reader.start()
-    try:
-        assert freshness_locked.wait(5)
-        if phase == "preview":
-            assert product.preview(operation, args) == preview
-        else:
-            assert product.write(operation, args, preview)["updated"] == 1
-    finally:
-        reader.join(5)
-    assert not reader.is_alive()
-    assert snapshot_acquired == [True], "Folder approval inverted the freshness/snapshot lock order"
-    assert len(freshness_reads) == 1 and freshness_reads[0]["scan"] is not None

@@ -1,4 +1,4 @@
-"""Real EmbeddingGemma 2 text/image and optional live Jev probes. No substitutes."""
+"""Real Eyes text search vectors and a real Pointer answer score. No substitutes."""
 
 import json
 import os
@@ -12,47 +12,25 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 os.environ.setdefault("HF_HOME", str(Path("data/models").resolve()))
 
-from PIL import Image  # noqa: E402
 from symbiknow.embeddings.runtime import get_embedder  # noqa: E402
-from symbiknow.ai.jev import judge_matches  # noqa: E402
+from symbiknow import senses  # noqa: E402
 
 started = time.perf_counter()
 embedder = get_embedder()
 query = embedder.embed_query("What is the capital of France?")
 document = embedder.embed_documents(["France's capital is Paris."], "France")[0]
-image = embedder.embed_images([Image.new("RGB", (128, 128), "red")])[0]
-visual_query = embedder.embed_query("a bright red square")
-colors = embedder.embed_images([Image.new("RGB", (512, 512), color) for color in ("red", "blue")])
-visual_scores = [sum(a * b for a, b in zip(visual_query, vector)) for vector in colors]
+unrelated = embedder.embed_documents(["The recipe needs two eggs and flour."], "Baking")[0]
 report = {
     "model": embedder.model_id,
     "dimension": len(query),
-    "text_similarity": sum(a * b for a, b in zip(query, document)),
-    "image_dimension": len(image),
+    "text_similarity": float(sum(a * b for a, b in zip(query, document))),
+    "unrelated_similarity": float(sum(a * b for a, b in zip(query, unrelated))),
     "elapsed_seconds": time.perf_counter() - started,
-    "device": str(embedder.model.device),
 }
-report["native_visual_retrieval"] = {
-    "red_score": visual_scores[0],
-    "blue_score": visual_scores[1],
-    "red_ranks_first": visual_scores[0] > visual_scores[1],
-}
-report["jev"] = judge_matches(
+report["answer_ranks_first"] = report["text_similarity"] > report["unrelated_similarity"]
+report["pointer"] = dict(zip(("answer", "unrelated"), senses.pointer_scores(
     "What is France's capital?",
-    [
-        {
-            "document_id": "runtime-probe",
-            "version": "v1",
-            "evidence": [
-                {
-                    "evidence_id": "runtime-probe:v1:0",
-                    "text": "France's capital is Paris.",
-                    "basis": "text",
-                }
-            ],
-        }
-    ],
-)
+    [("France.txt", "France's capital is Paris."), ("Baking.txt", "The recipe needs two eggs and flour.")])))
 print(json.dumps(report, indent=2))
-if report["jev"]["status"] != "evaluated":
-    print("Live Jev check incomplete; set TYPESAFE_API_KEY in .env.", file=sys.stderr)
+if report["pointer"]["answer"] <= report["pointer"]["unrelated"]:
+    print("Pointer did not rank the answering passage first.", file=sys.stderr)

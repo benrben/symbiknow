@@ -1,13 +1,12 @@
 [project]
 name = "symbiknow"
 version = "0.1.0"
-description = "Local OCFL file memory and ten MCP tools for AI agents"
+description = "Local OCFL file memory and MCP tools for AI agents"
 requires-python = ">=3.12,<3.14"
 dependencies = [
   "mcp==2.3.0",
   "filelock==4.1.1",
   "python-dotenv==1.2.4",
-  "typesafe-sdk==0.7.4",
   "lancedb==0.40.0",
   "pyarrow==26.0.0",
   "docling==2.137.0",
@@ -20,12 +19,13 @@ dependencies = [
   "uvicorn==0.54.0",
   "websockets==16.1.1",
   "httpx==0.28.1",
-  "torchao==0.17.0",
+  "pyyaml==6.0.3",
 ]
 
 [project.scripts]
 symbiknow = "symbiknow.api.mcp:main"
 symbiknow-client = "symbiknow.cli.client:main"
+symbiknow-brain = "symbiknow.brain.cli:main"
 
 [dependency-groups]
 dev = [

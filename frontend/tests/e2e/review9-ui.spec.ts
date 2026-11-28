@@ -28,7 +28,6 @@ async function fixture(page: Page, count = 40) {
         provenance: { page: 3 },
       },
     ];
-    const labels = ["direct", "partial", "related", "unrelated", "uncertain"];
     return {
       ...base.documents[0],
       document_id: id,
@@ -40,27 +39,10 @@ async function fixture(page: Page, count = 40) {
       version: "v2",
       folder: i === 0 ? "Symbiknow" : `Symbiknow / Topic ${i % 8}`,
       evidence,
-      jev: {
-        status:
-          i === 7 ? "unavailable" : i === 8 ? "not_evaluated" : "evaluated",
-        label: labels[i % 5],
-        coverage: i === 9 ? "unknown" : "complete",
-        supporting_chunk_ids:
-          i === 3 || i === 7 || i === 8 ? [] : [evidence[1].evidence_id],
-        conflicting_chunk_ids: i === 5 ? [evidence[1].evidence_id] : [],
-        possible_conflicting_chunk_ids:
-          i === 6 ? [evidence[1].evidence_id] : [],
-        evidence_disagreement: i === 4 ? "accepted" : "none_detected",
-        disagreement_chunk_ids: i === 4 ? [evidence[1].evidence_id] : [],
-        explanation:
-          "Answer evidence says no Git; full decision explanation is accessible here.",
-        evaluated_evidence: [
-          {
-            chunk_id: evidence[1].evidence_id,
-            text: evidence[1].text,
-            location: evidence[1].provenance,
-          },
-        ],
+      answer_check: {
+        status: i % 5 < 2 ? "answers" : "related",
+        score: i % 5 < 2 ? 5 : -1,
+        evidence_id: evidence[1].evidence_id,
       },
     };
   });
@@ -89,7 +71,7 @@ async function fixture(page: Page, count = 40) {
       json: {
         status: "ok",
         matches: docs,
-        evaluation: { status: "evaluated" },
+        answer: { status: "not_requested" },
       },
     });
   });
@@ -257,7 +239,7 @@ test("all decision rectangles remain disjoint at detail and summary scales, evid
           ".card-handle",
           ".canvas-meta",
           ".content-card",
-          ".canvas-judgment",
+          ".canvas-answer",
         ]
           .map((s) => c.querySelector(s)!)
           .filter((e) => getComputedStyle(e).display !== "none")
@@ -341,7 +323,7 @@ test("long original evidence actions in every view use accepted window and versi
       "without Git",
     );
     await expect(page.locator(".why-file")).toContainText(
-      "Supporting evidence · v2 · Page 3",
+      "Answers the question · v2 · Page 3",
     );
     await snap(page, `evidence-${view}`);
     await page
@@ -358,7 +340,7 @@ test("long original evidence actions in every view use accepted window and versi
     "Symbiknow preserves previous file contents in OCFL without Git",
   );
   const action = page.getByRole("button", {
-    name: `View evidence for ${data.docs[0].filename}`,
+    name: `Answers the question: view the passage in ${data.docs[0].filename}`,
     exact: true,
   });
   await action.press("Enter");

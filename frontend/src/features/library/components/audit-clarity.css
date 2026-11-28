@@ -1,5 +1,6 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: Ink · redesign: full · the full stamp is in styles/styles.css · v2.0.0 */
 .original-inventory {
-  width: min(920px, calc(100vw - 32px));
+  width: min(920px, calc(100% - 32px));
   max-width: 920px;
   max-height: 85vh;
   overflow: auto;
@@ -9,25 +10,25 @@
   display: none;
 }
 .reader-back-library {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-sm);
   text-align: left;
 }
 .original-inventory > header {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-md);
   align-items: flex-start;
 }
 .inventory-filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin: 16px 0;
+  gap: var(--space-sm);
+  margin: var(--space-md) 0;
 }
 .inventory-filters label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-xs);
   min-width: 0;
 }
 .inventory-filters select {
@@ -36,9 +37,9 @@
 }
 .inventory-controls {
   display: flex;
-  gap: 12px;
+  gap: var(--space-sm);
   flex-wrap: wrap;
-  margin: 12px 0;
+  margin: var(--space-sm) 0;
 }
 .inventory-results {
   list-style: none;
@@ -46,7 +47,7 @@
   margin: 0;
 }
 .inventory-results li {
-  padding: 12px 0;
+  padding: var(--space-sm) 0;
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
@@ -54,7 +55,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-2xs);
   max-width: 100%;
   text-align: left;
 }
@@ -63,30 +64,30 @@
 }
 .inventory-open span,
 .inventory-results p {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--muted);
-  margin: 4px 0;
+  margin: var(--space-2xs) 0;
 }
 .connection-provenance {
-  font-size: 12px;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
-  margin: 14px 0;
+  margin: var(--space-md) 0;
 }
 .connection-provenance dl {
   display: grid;
   grid-template-columns: 90px minmax(0, 1fr);
-  gap: 5px 10px;
+  gap: var(--space-2xs) var(--space-sm);
 }
 .connection-provenance dd {
   margin: 0;
 }
 .search-inventory-context {
-  font-size: 12px;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
   max-width: 75ch;
 }
 .search-inventory-context p {
-  margin: 6px 0;
+  margin: var(--space-xs) 0;
 }
 @media (max-width: 600px) {
   .inventory-filters {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { Search, ChevronUp, ChevronDown, X } from "lucide-react";
 import { findTextMatches, boundedHistory } from "../tools";
 import { readSaved, save, preferenceKey } from "../../../shared/presentation/format";
+import { useT } from "../../../shared/words";
 
 type HighlightStore = {
   set: (key: string, value: unknown) => void;
@@ -16,6 +17,7 @@ export default function ReaderTools(p: {
   identity: string;
   libraryId?: string;
 }) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(0);
   const [count, setCount] = useState(0);
@@ -141,8 +143,9 @@ export default function ReaderTools(p: {
         <input
           ref={input}
           type="search"
-          aria-label="Find in document"
-          placeholder="Find in document…"
+          data-reader-find=""
+          aria-label={t("readerTools.findInDocument")}
+          placeholder={t("readerTools.findInDocument2")}
           maxLength={200}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -163,11 +166,11 @@ export default function ReaderTools(p: {
           <output role="status" aria-live="polite">
             {count
               ? `${current + 1} / ${count}${count === 500 ? "+" : ""}`
-              : "No matches"}
+              : t("readerTools.noMatches")}
           </output>
           <button
             className="icon"
-            aria-label="Previous text match"
+            aria-label={t("readerTools.previousTextMatch")}
             disabled={!count}
             onClick={() => move(-1)}
           >
@@ -175,7 +178,7 @@ export default function ReaderTools(p: {
           </button>
           <button
             className="icon"
-            aria-label="Next text match"
+            aria-label={t("readerTools.nextTextMatch")}
             disabled={!count}
             onClick={() => move(1)}
           >
@@ -183,7 +186,7 @@ export default function ReaderTools(p: {
           </button>
           <button
             className="icon"
-            aria-label="Clear document search"
+            aria-label={t("readerTools.clearDocumentSearch")}
             onClick={() => {
               setQuery("");
               input.current?.focus();
@@ -196,14 +199,13 @@ export default function ReaderTools(p: {
       {resumed && !query && (
         <button
           className="resume-reading"
-          title="You were taken back to where you stopped reading"
+          title={t("readerTools.youWereTakenBackTo")}
           onClick={() => {
             p.content.current?.closest(".inspector-content")?.scrollTo(0, 0);
             setResumed(false);
           }}
         >
-          Back to top
-        </button>
+          {t("readerTools.backToTop")}</button>
       )}
     </div>
   );

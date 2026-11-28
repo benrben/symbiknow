@@ -16,7 +16,6 @@ const {
   overviewFolders,
   overviewPath,
   browseExcerpt,
-  reviewMetrics,
   contextualTitle,
 } = await import(
   "data:text/javascript;base64," + Buffer.from(outputText).toString("base64")
@@ -63,26 +62,6 @@ test("scoped overview separates direct files and immediate subfolders without le
 test("Unfiled is a distinct scope and empty scopes remain empty", () => {
   assert.deepEqual(overviewFolders({ Alpha: 5, "": 1 }, ""), [["", 1]]);
   assert.deepEqual(overviewFolders({ Alpha: 5 }, "Missing"), []);
-});
-test("review metrics omit unknown counts while retaining explicit zero counts", () => {
-  const job = {
-    completed: 90,
-    failed: 0,
-    skipped: 0,
-    grouping: true,
-    grouped: null,
-    unfiled: 0,
-    links_added: null,
-  };
-  assert.equal(reviewMetrics(job), "90 reviewed");
-  assert.equal(
-    reviewMetrics({ ...job, grouped: 0, links_added: 0 }),
-    "90 reviewed · 0 grouped · 0 links added",
-  );
-  assert.equal(
-    reviewMetrics({ ...job, unfiled: 2, failed: 1, skipped: 3 }),
-    "90 reviewed · 2 need a folder · 3 skipped · 1 failed",
-  );
 });
 test("browse cards prefer actual prose over repeated heading and introductory metadata", () => {
   const prose =

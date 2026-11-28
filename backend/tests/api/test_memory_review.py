@@ -62,7 +62,7 @@ def test_conversion_input_cannot_collide_with_worker_artifacts(tmp_path, monkeyp
 
     monkeypatch.setattr(conversion_manager, "get_conversion_manager",
                         lambda: SimpleNamespace(convert=child))
-    units, _, warnings = ingest.extract_units(
+    units, warnings = ingest.extract_units(
         {"filename": filename, "mime_type": "text/html"},
         pinned if staged else original, FixtureEmbedder(), isolated=True,
     )

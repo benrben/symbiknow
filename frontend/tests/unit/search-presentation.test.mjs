@@ -1,19 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import ts from "typescript";
-const source = await readFile(
-  new URL("../../src/features/search/presentation.ts", import.meta.url),
-  "utf8",
-);
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ES2022,
-  },
-});
-const { emptySearchMessage, reconcileSearchMatches, sortSearchMatches, unavailableAnswerMessage } = await import(
-  "data:text/javascript;base64," + Buffer.from(outputText).toString("base64")
+import { loadModule } from "./support/bundle.mjs";
+const { answerSureness, emptySearchMessage, reconcileSearchMatches, sortSearchMatches, unavailableAnswerMessage } = await loadModule(
+  "../../../src/features/search/presentation.ts",
 );
 
 test("date sorting uses instants and keeps unknown dates last in either direction", () => {
@@ -30,114 +19,39 @@ test("date sorting uses instants and keeps unknown dates last in either directio
   assert.deepEqual(ids(docs), ["unknown", "later", "earlier", "invalid"]);
 });
 
-test("a context limit is not a negative answer", () => {
-  const message = emptySearchMessage(
-    { status: "not_evaluated", reason: "context_budget" },
-    true,
-    false,
-  );
-  assert.equal(message.title, "Answer was not checked");
-  assert.match(message.body, /exceeds the answer-checking limit/);
-  assert.match(message.body, /does not mean the answer is missing/);
+test("an Ask that finds nothing says so plainly and still points to the related files", () => {
+  const message = emptySearchMessage({ status: "not_found" }, true, false);
+  assert.equal(message.title, "Not found in your files");
+  assert.match(message.body, /No file in this scope states it/);
 });
-test("files withheld for likely credentials are not a negative answer", () => {
-  const message = emptySearchMessage(
-    { status: "not_evaluated", reason: "sensitive_content" },
-    true,
-    false,
-  );
-  assert.equal(message.title, "Answer was not checked");
-  assert.match(message.body, /may contain credentials/);
-  assert.match(message.body, /does not mean the answer is missing/);
-});
-test("unchecked, unavailable and genuine negative judgments stay distinct", () => {
-  assert.equal(
-    emptySearchMessage({ status: "not_evaluated" }, true, false).title,
-    "Answer was not checked",
-  );
+test("unavailable, not found and a plain search stay distinct", () => {
   assert.equal(
     emptySearchMessage({ status: "unavailable" }, true, true).title,
     "Answer checking unavailable",
   );
   assert.equal(
-    emptySearchMessage(
-      { status: "no_answer_in_evaluated_candidates" },
-      true,
-      false,
-    ).title,
-    "No supported answer found",
-  );
-  assert.equal(
-    emptySearchMessage({ status: "needs_context" }, true, false).title,
-    "More context needed",
+    emptySearchMessage({ status: "not_found" }, true, false).title,
+    "Not found in your files",
   );
   assert.equal(
     emptySearchMessage({ status: "not_requested" }, false, false).title,
     "No matching files",
   );
 });
-
-test("billing failures explain the required fix before another check", () => {
-  const message = emptySearchMessage({
-    status: "unavailable",
-    failure: {
-      code: "billing_required",
-      message: "Jev could not check the evidence because the provider rejected billing.",
-      retryable: false,
-      recovery: "Check credits and billing for the configured Jev provider account, then retry the check.",
-      http_status: 402,
-    },
-  }, true, true);
+test("unavailable answer checking does not say the answer is missing", () => {
+  const message = unavailableAnswerMessage();
   assert.equal(message.title, "Answer checking unavailable");
-  assert.match(message.body, /provider rejected billing/);
-  assert.match(message.body, /Check credits and billing.*then retry/);
   assert.match(message.body, /does not mean the answer is missing/);
   assert.match(message.body, /browse related files/);
-  assert.doesNotMatch(message.body, /Retry the check or/);
+  assert.doesNotMatch(message.body, /billing|retry|provider/i);
 });
-
-test("transient provider failures retain the provider's recovery advice", () => {
-  const message = unavailableAnswerMessage({
-    status: "unavailable",
-    failure: {
-      code: "rate_limited",
-      message: "Jev is temporarily rate limited by the provider.",
-      retryable: true,
-      recovery: "Wait for the provider's rate limit to reset, then retry the check.",
-      http_status: 429,
-    },
-  });
-  assert.match(message.body, /temporarily rate limited/);
-  assert.match(message.body, /Wait for.*rate limit to reset, then retry/);
-});
-
-test("nonretryable failures do not acquire generic retry advice", () => {
-  const message = unavailableAnswerMessage({
-    status: "unavailable",
-    failure: {
-      code: "permission_denied",
-      message: "The provider denied access to Jev.",
-      retryable: false,
-      recovery: "Check the configured provider account's permissions and model access.",
-    },
-  });
-  assert.match(message.body, /permissions and model access/);
-  assert.doesNotMatch(message.body, /retry|try again/i);
-});
-
-test("legacy unavailable responses neither invent a cause nor promise retry will help", () => {
-  const message = unavailableAnswerMessage({ status: "unavailable" });
-  assert.match(message.body, /could not be completed/);
-  assert.match(message.body, /does not mean the answer is missing/);
-  assert.match(message.body, /browse related files/);
-  assert.doesNotMatch(message.body, /billing|retry|try again/i);
-});
-
-test("partial provider failures preserve the meaning of already checked answers", () => {
-  const message = unavailableAnswerMessage({ status: "unavailable" }, true);
-  assert.match(message.body, /Only previously accepted answers are shown/);
-  assert.match(message.body, /browse related files/);
-  assert.doesNotMatch(message.body, /answer is missing/);
+test("the score becomes a plain hint, never a percentage", () => {
+  assert.equal(answerSureness(7.2), "Very sure");
+  assert.equal(answerSureness(5), "Fairly sure");
+  assert.match(answerSureness(3.1), /Close call/);
+  assert.equal(answerSureness(undefined), "");
+  assert.equal(answerSureness(Number.NaN), "");
+  for (const score of [-2, 0, 3, 5, 9]) assert.doesNotMatch(answerSureness(score), /%|\d/);
 });
 
 const match = {
@@ -145,7 +59,7 @@ const match = {
   version: "v2",
   folder: "Project",
   groups: ["Search"],
-  jev: { status: "evaluated" },
+  answer_check: { status: "answers", score: 5, evidence_id: "answer:v2:1" },
 };
 test("a partial or Recent browse list cannot remove a server search result", () => {
   assert.deepEqual(reconcileSearchMatches([match], [], true), [match]);

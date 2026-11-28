@@ -1,0 +1,36 @@
+{
+ "change": {
+  "1_Pooling/config.json": "6147ee30f9df2901f83bc99fbbae3951a64ba3333db85252164c0e849888a67b",
+  "2_Dense/config.json": "b2a82c8f8d4ea4c5b87af1e633f65a5348f44d1c0c7f2de2913d17f9973080b3",
+  "2_Dense/model.safetensors": "2f7334a08ec67daac6b50ec0b151a2c30c49690bb0ea26929b1b83c028e47ccb",
+  "3_LayerNorm/config.json": "f3d06c06d736484f4a308c6e27a057c500c109cb372e9a0702bce14afa3952f1",
+  "3_LayerNorm/model.safetensors": "bd12b572a070c0f4b9a0c0877a3862136c3c567c26b1b059701d691c3aa0b685",
+  "4_Dense/config.json": "0025e3b35cee1a6508f38e90524450075319b0b8cc0c34d4dfcbf56af5ca9ba0",
+  "4_Dense/model.safetensors": "601b32a8910e7d2961f57f7fc530ec34ae3fae7bfea2eacf1d921cfb1e128a10",
+  "config.json": "e7f2e1092b545aa8cd143cd7f79e5d2de12ae14569e266fa385aa894a8ee34ac",
+  "config_sentence_transformers.json": "3ecd5d4a1f97856606a333ee335b2b6d3572b250b9d831561d045122d5bc28a7",
+  "model.safetensors": "1bd4b3793029c9080322835ada41bca5f1fe841143e12256f613ad3020cbd10e",
+  "modules.json": "d8394ab6c24cb0fb80229dafb886fac022ff489e757e3e6ed7d69603d5ae5942",
+  "sentence_bert_config.json": "3084164002c0bca01b0259c5327123803fce32e660a57feb93184ffead186fc8",
+  "tokenizer.json": "a4285a69e0471620769dce979c70a6994eb7ff1554da8fb4bdbc7ad3eb5ad666",
+  "tokenizer_config.json": "68af83775a2bcbeded8824c519ebc0827b75513379d3923833dd630b37ddc2e4"
+ },
+ "eyes": {
+  "1_Pooling/config.json": "b7703fedc62cbe2d1e4fd47338d5ba9ee5b2107d49fc42e85ae848484fdd08bc",
+  "config.json": "3ddf3c7b7f67355ce75e38292c5c558e3efd6d75e8c94d041af7be0a359d67db",
+  "config_sentence_transformers.json": "8009c38deb4eb397d77a41a84ba8b63cbbc382926d43329aa55231e83a484fd2",
+  "configuration_ultrabert.py": "823d10bda19f5164da4f79f8f9c01e5ebd7a75569abce78c0a26b7674fc78cd9",
+  "model.safetensors": "7f0ebbe024024071f643bf82c994942fd8494b6e7750d5b4900719f8fa8ec18c",
+  "modeling_ultrabert.py": "bfca1bd08af72cd170e58b5a048c67b52bc9d06a2a42847c7a387751f527f333",
+  "modules.json": "e4068aab8a95663636c4c28044a95eafdb6492387397ec8283d8f8b31078d645",
+  "sentence_bert_config.json": "3084164002c0bca01b0259c5327123803fce32e660a57feb93184ffead186fc8",
+  "tokenizer.json": "1f47d2aa35608e965991a174e378f63367c44063ab2f8c12f4706e47a2e0d2a8",
+  "tokenizer_config.json": "582e5bfa418dcbd62d870e14a7f1ef7860f58e8cc06947f21ffee474479504b2"
+ },
+ "pointer": {
+  "config.json": "cc8593ac8989f7ca360788862e401457a02138e6dd7fd6a2102c7dab32deb896",
+  "model.safetensors": "082fe741bcba60a5f1da15ddd140e900c2d6134d31eeeecc8783fe99133e727a",
+  "tokenizer.json": "a4285a69e0471620769dce979c70a6994eb7ff1554da8fb4bdbc7ad3eb5ad666",
+  "tokenizer_config.json": "2be21205f663851039706c844a6339321369800ad95f9e2ad56fba11a11f192a"
+ }
+}

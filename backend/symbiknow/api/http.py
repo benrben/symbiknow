@@ -14,11 +14,14 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from symbiknow.api import brain_http
 from symbiknow.api import mcp as server
+from symbiknow.brain.config import brain_mode
 from symbiknow.library import storage
 from symbiknow.organization.policy import clean_text
 from symbiknow.library.service import public
 from symbiknow.search.index import get_document_status
+from symbiknow.search.pointer import ASK_LIMIT, MAX_ASK_LIMIT
 
 BUILD = REPO_ROOT / "frontend" / "dist"
 
@@ -285,8 +288,8 @@ def search_presentation(result):
     for match in result["matches"]:
         match.pop("source", None)
         passages = [r for r in match.get("evidence", []) if r.get("text")]
-        supports = match.get("jev", {}).get("supporting_chunk_ids", [])
-        chosen = next((r for r in passages if r.get("evidence_id") in supports), None)
+        best = match.get("answer_check", {}).get("evidence_id")
+        chosen = next((r for r in passages if r.get("evidence_id") == best), None)
         match["excerpt"] = clean_text(
             (chosen or (passages[0] if passages else {})).get("text", "")
         )
@@ -326,14 +329,9 @@ async def api(request: Request):
                 if result.get("result") and "matches" in result["result"]:
                     search_presentation(result["result"])
                 return JSONResponse(result)
-            if action == "jev-decisions":
-                return JSONResponse(await run_in_threadpool(server.application().decisions.list, int(p.get("limit", 50)), p.get("after", "")))
-            if action == "freshness":
-                return JSONResponse(await run_in_threadpool(
-                    server.application().freshness.get, p.get("scan_id"), p.get("after", ""),
-                    int(p.get("limit", 30)), p.get("category"), p.get("document_id")))
             if action == "runtime":
                 import os
+                from symbiknow import senses
                 from symbiknow.embeddings.runtime import get_embedder, runtime_name
 
                 return JSONResponse(
@@ -341,6 +339,7 @@ async def api(request: Request):
                         "pid": os.getpid(),
                         "runtime": runtime_name(),
                         "model": await run_in_threadpool(get_embedder().stats),
+                        "senses": await run_in_threadpool(senses.stats),
                         "accounting": "GPU allocator values overlap process physical footprint; do not add them.",
                     }
                 )
@@ -360,7 +359,43 @@ async def api(request: Request):
                     p.get("head"),
                 )
                 result["versions"] = [public(v) for v in result["versions"]]
+                from symbiknow.senses.changes import summary
+
+                counts = await run_in_threadpool(summary, server.DATA_DIR, p["id"])
+                for version in result["versions"]:
+                    if version.get("version") in counts:
+                        version["fact_changes"] = counts[version["version"]]
                 return JSONResponse(result)
+            if action == "notes":
+                from symbiknow.senses.notes import listing
+
+                status = p.get("status", "open")
+                return JSONResponse(await run_in_threadpool(
+                    listing, server.DATA_DIR, p.get("id"), None if status == "all" else status,
+                    int(p.get("limit", 100))))
+            if action == "changes":
+                from symbiknow.senses.changes import changes
+
+                found = await run_in_threadpool(changes, server.DATA_DIR, p["id"], p.get("version"))
+                return JSONResponse(found or {"document_id": p["id"], "version": p.get("version"), "items": [],
+                                              "status": "not_recorded"})
+            # --- brain screens: read-only views of the senses, same services as the MCP tools ---
+            if action in {"focus", "imagine", "changed-since"}:
+                from symbiknow.senses import notes as brain_notes
+
+                try:
+                    if action == "focus":
+                        return JSONResponse(await run_in_threadpool(
+                            brain_notes.focus, server.DATA_DIR, p.get("task", ""), int(p.get("limit", "5"))))
+                    if action == "imagine":
+                        lines = await run_in_threadpool(
+                            brain_notes.affected_lines, server.DATA_DIR, p.get("old", ""), p.get("new", ""))
+                        return JSONResponse({"lines": lines})
+                    return JSONResponse(await run_in_threadpool(
+                        brain_notes.changed_since, server.DATA_DIR, p.get("since", ""), int(p.get("limit", "50"))))
+                except (ValueError, FileNotFoundError) as error:
+                    return JSONResponse({"error": str(error)}, status_code=400)
+            # --- end brain screens ---
             if action == "document":
                 return JSONResponse(
                     await run_in_threadpool(
@@ -408,11 +443,6 @@ async def api(request: Request):
                     lambda: [public(get_document_status(server.DATA_DIR, i)) for i in ids]
                 )
                 return JSONResponse({"documents": rows, "links": links[:100]})
-            if action == "rebuild":
-                from symbiknow.organization.rebuild import progress as rebuild_progress
-
-                state = await run_in_threadpool(rebuild_progress)
-                return JSONResponse(state)
         else:
             # Enforce a small, streamed body cap before JSON parsing.
             body = bytearray()
@@ -427,20 +457,6 @@ async def api(request: Request):
                 return JSONResponse(await run_in_threadpool(server.application().corrections.apply, args))
             if action == "project-ownership":
                 return JSONResponse(await run_in_threadpool(server.application().corrections.correct_ownership, args))
-            if action == "jev-decision":
-                return JSONResponse(await run_in_threadpool(
-                    server.application().decisions.resolve, args["decision_id"],
-                    args["action"], args.get("value"), actor="user"))
-            if action == "freshness":
-                return JSONResponse(await run_in_threadpool(
-                    server.application().freshness.start, args.get("document_ids"),
-                    args.get("reference_document_ids"), args.get("request_id")))
-            if action == "freshness-cancel":
-                return JSONResponse(await run_in_threadpool(server.application().freshness.cancel, args["scan_id"]))
-            if action == "freshness-review":
-                return JSONResponse(await run_in_threadpool(
-                    server.application().freshness.review, args["scan_id"], args["finding_id"],
-                    args["expected_revision"], args["decision"], args.get("note", "")))
             if action == "bulk-download":
                 return JSONResponse(await run_in_threadpool(server.application().jobs.start, "bulk-export", {"documents": args.get("documents", [])}))
             if action == "delete-folder":
@@ -482,6 +498,16 @@ async def api(request: Request):
                 # loop from serving unrelated requests or streaming originals.
                 await run_in_threadpool(retry_index)
                 return JSONResponse({"queued": True})
+            if action == "check-note":
+                from symbiknow.senses.notes import check
+
+                return JSONResponse(await run_in_threadpool(
+                    check, server.DATA_DIR, args["note_id"], args.get("outcome"), args.get("reason"), "person"))
+            if action == "describe":
+                result = await run_in_threadpool(
+                    server.application().transfers.describe, args["document_id"], args["expected_version"],
+                    args.get("description"), args.get("request_id"))
+                return JSONResponse({k: v for k, v in result.items() if k != "source"})
             if action == "upload":
                 result = await run_in_threadpool(server.submit_upload, args["files"])
                 result["files"] = [
@@ -493,9 +519,9 @@ async def api(request: Request):
                 if action == "ask" or args.get("evaluate") or args.get("mode") == "answer":
                     options = {k: v for k, v in args.items() if k in {"query", "mode", "limit", "folder", "group"}}
                     if action == "ask":
-                        if not 1 <= options.get("limit", 3) <= 3:
-                            raise ValueError("Ask checks between 1 and 3 files")
-                        options.update(mode="semantic", limit=options.get("limit", 3))
+                        if not 1 <= options.get("limit", ASK_LIMIT) <= MAX_ASK_LIMIT:
+                            raise ValueError(f"Ask reads between 1 and {MAX_ASK_LIMIT} files")
+                        options.update(mode="hybrid", limit=options.get("limit", ASK_LIMIT))
                     options["evaluate"] = True
                     return JSONResponse(await run_in_threadpool(server.application().jobs.start, "ask", options))
                 result = await run_in_threadpool(server.ask if action == "ask" else server.submit_search, **dict(args, detail="full"))
@@ -503,8 +529,6 @@ async def api(request: Request):
                     return JSONResponse(result)
                 search_presentation(result)
                 return JSONResponse(result)
-            if action == "rebuild":
-                return JSONResponse(await run_in_threadpool(server.application().jobs.start, "organization-rebuild", args))
         return JSONResponse({"error": "Unknown action"}, status_code=404)
     except (FileNotFoundError, KeyError):
         return JSONResponse({"error": "Document or requested data not found"}, status_code=404)
@@ -518,63 +542,6 @@ async def api(request: Request):
         )
 
 
-def rebuild_public(state):
-    if state is None:
-        return None
-    details = []
-    unresolved = {
-        identity: result["reason"]
-        for identity, result in state.get("outcomes", {}).items()
-        if result["outcome"] == "unfiled"
-    }
-    for outcome, entries in (
-        ("failed", state["failures"]),
-        ("skipped", state.get("skips", {})),
-        ("unfiled", unresolved),
-    ):
-        for identity, reason in entries.items():
-            row = get_document_status(server.DATA_DIR, identity)
-            details.append(
-                {
-                    "document_id": identity,
-                    "filename": row["filename"] if row else identity,
-                    "outcome": outcome,
-                    "reason": reason,
-                }
-            )
-    return {
-        k: v
-        for k, v in state.items()
-        if k
-        not in (
-            "document_ids",
-            "completed_ids",
-            "vocabulary",
-            "common_lines",
-            "taxonomy_ready",
-            "candidate_folders",
-            "cleared_ids",
-            "outcomes",
-            "work_ids",
-            "cursor",
-        )
-    } | {
-        "completed": len(state["completed_ids"]),
-        "failed": len(state["failures"]),
-        "skipped": len(state.get("skips", {})),
-        "details": details,
-        **(
-            {
-                "grouped": sum(r["outcome"] == "grouped" for r in state["outcomes"].values()),
-                "unfiled": len(unresolved),
-                "links_added": sum(r["links_added"] for r in state["outcomes"].values()),
-            }
-            if "outcomes" in state
-            else {}
-        ),
-    }
-
-
 class LocalProtection:
     def __init__(self, app):
         self.app = app
@@ -586,14 +553,20 @@ class LocalProtection:
             parsed = urlsplit("http://" + host)
             origin = headers.get(b"origin", b"").decode()
             allowed = parsed.hostname in ("localhost", "127.0.0.1", "::1")
-            if origin and origin != "http://" + host:
-                allowed = False
-            if scope["path"].startswith("/api/") and scope["method"] not in ("GET", "HEAD"):
-                allowed = (
-                    allowed
-                    and origin == "http://" + host
-                    and headers.get(b"x-symbiknow-ui") == b"1"
-                )
+            # Brain mode: there is no browser. Factory Anything's server proxies /api/* with the admin bearer from
+            # loopback, and BrainAccess (inside this layer) answers 401 or 403 for every other caller, so the browser
+            # origin and x-symbiknow-ui checks do not apply; the host check above still does. Off in Ben's mode.
+            if brain_mode():
+                pass
+            else:
+                if origin and origin != "http://" + host:
+                    allowed = False
+                if scope["path"].startswith("/api/") and scope["method"] not in ("GET", "HEAD"):
+                    allowed = (
+                        allowed
+                        and origin == "http://" + host
+                        and headers.get(b"x-symbiknow-ui") == b"1"
+                    )
             if not allowed:
                 await JSONResponse({"error": "Local same-origin access required"}, status_code=403)(
                     scope, receive, send
@@ -602,7 +575,30 @@ class LocalProtection:
         await self.app(scope, receive, send)
 
 
+# --- brain mode (headless server for other programs): no UI, no chat routes, GET /health ---
+async def brain_health(_request):
+    from symbiknow.brain import runtime as brain_runtime
+
+    return JSONResponse(brain_runtime.STATE.health(), headers={"Cache-Control": "no-store"})
+
+
+def create_brain_app():
+    from symbiknow.brain import runtime as brain_runtime
+
+    app = server.mcp.streamable_http_app()
+    brain_runtime.start_model_fetch(server.DATA_DIR)  # downloads in the background; /health reports progress
+    app.router.routes.append(Route("/health", brain_health, methods=["GET"]))
+    app.router.routes.append(Route("/api/{action}", api, methods=["GET", "POST"]))
+    app.router.routes.extend(brain_http.routes())  # key admin API (admin token, loopback only)
+    app.add_middleware(brain_http.BrainAccess)  # 401 without a valid bearer; /health stays open
+    app.add_middleware(LocalProtection)  # outermost: the host check and the admin-bearer exception
+    return app
+# --- end brain mode ---
+
+
 def create_app():
+    if brain_mode():
+        return create_brain_app()
     # SDK 2.3 enters server.lifespan once in its HTTP manager, sharing it across
     # all MCP sessions and the browser. Mounting a separate owner is unnecessary.
     app = server.mcp.streamable_http_app()

@@ -161,62 +161,15 @@ async function fixture(page: Page) {
       json: { source: [passage(docs[0])], target: [passage(docs[1])], link },
     }),
   );
-  const states = [
-    "direct",
-    "partial",
-    "unknown",
-    "related",
-    "unrelated",
-    "unchecked",
-    "possible",
-    "conflict",
-    "visual",
-    "outage",
-    "context",
-    "ocr",
-  ];
   const matches = docs.slice(0, 18).map((d, i) => {
-    const state = states[i % states.length],
-      e = passage(d),
-      support = ["direct", "partial", "unknown", "ocr"].includes(state);
+    const e = passage(d);
     return {
       ...d,
-      evidence: [state === "visual" ? { ...e, text: "", basis: "visual" } : e],
-      jev: {
-        status:
-          state === "outage"
-            ? "unavailable"
-            : ["visual", "unchecked"].includes(state)
-              ? "not_evaluated"
-              : "evaluated",
-        label: ["unknown", "context"].includes(state)
-          ? "uncertain"
-          : state === "ocr"
-            ? "direct"
-            : ["possible", "conflict"].includes(state)
-              ? "related"
-              : state,
-        coverage:
-          state === "unknown"
-            ? "unknown"
-            : state === "direct"
-              ? "complete"
-              : state === "partial"
-                ? "partial"
-                : "none",
-        evidence_presence: support ? "supported" : "not_established",
-        supporting_chunk_ids: support ? [e.evidence_id] : [],
-        conflicting_chunk_ids: state === "conflict" ? [e.evidence_id] : [],
-        possible_conflicting_chunk_ids:
-          state === "possible" ? [e.evidence_id] : [],
-        explanation:
-          "Fixture decision: supporting facts are separate from coverage; possible conflicts require verification.",
-        basis:
-          state === "visual"
-            ? "visual_match"
-            : state === "ocr"
-              ? ["ocr"]
-              : ["text"],
+      evidence: [e],
+      answer_check: {
+        status: i % 3 === 0 ? "answers" : "related",
+        score: i % 3 === 0 ? 5 : -1,
+        evidence_id: e.evidence_id,
       },
     };
   });
@@ -233,7 +186,7 @@ async function fixture(page: Page) {
       json: {
         matches: filtered,
         status: "ok",
-        evaluation: { status: "unavailable" },
+        answer: { status: "unavailable" },
       },
     });
   });
@@ -357,87 +310,6 @@ for (const size of [
     await capture(page, `canvas-${size.width}`);
   });
 }
-
-test("all search evidence meanings and presentation changes share one intent", async ({
-  page,
-}) => {
-  const data = await fixture(page);
-  await storageScope(page);
-  await setAnswerChecking(page, true);
-  await page.getByLabel("Search your knowledge").fill("reset and versions");
-  await page.getByLabel("Search your knowledge").press("Enter");
-  await expect(page.locator(".file-row")).toHaveCount(18);
-  const decisions = await page
-    .locator(".file-table .judgment")
-    .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-decision")));
-  for (const label of [
-    "Supports answer",
-    "Partially supports",
-    "Supports · Coverage unknown",
-    "Needs context",
-    "Related",
-    "Not relevant",
-    "Not checked",
-    "Possible conflict",
-    "Conflicts with premise",
-    "Visual match · Not checked",
-  ]) {
-    await expect(page.locator(".file-table")).toContainText(label);
-  }
-  await page
-    .getByRole("button", {
-      name: /^Select Reset and recovery(?:\.[^.]+)?$/,
-      exact: true,
-    })
-    .click();
-  await page
-    .getByRole("button", {
-      name: /^Select Reset and recovery(?:\.[^.]+)?$/,
-      exact: true,
-    })
-    .press("Enter");
-  await capture(page, "evaluated-list-reader");
-  const requests = data.searches.length;
-  await chooseView(page, "Cards");
-  await expect(page.locator(".grid-file")).toHaveCount(18);
-  await capture(page, "evaluated-cards");
-  await chooseView(page, "Canvas");
-  await expect(page.locator(".react-flow__node-document")).toHaveCount(18);
-  await capture(page, "evaluated-canvas");
-  const canvasDecisions = await page
-    .locator(".canvas-judgment .judgment")
-    .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-decision")));
-  expect(canvasDecisions).toEqual(decisions);
-  await page.getByRole("button", { name: "Zoom out", exact: true }).click();
-  await page.getByRole("button", { name: "Zoom out", exact: true }).click();
-  await page.getByLabel("Connection visibility").selectOption("hidden");
-  await chooseView(page, "List");
-  await page
-    .getByRole("separator", { name: "Resize sidebar", exact: true })
-    .press("ArrowRight");
-  await page
-    .getByRole("separator", { name: "Resize inspector", exact: true })
-    .press("ArrowLeft");
-  expect(data.searches.length).toBe(requests);
-  expect(
-    await page
-      .locator(".file-table .judgment")
-      .evaluateAll((nodes) =>
-        nodes.map((n) => n.getAttribute("data-decision")),
-      ),
-  ).toEqual(decisions);
-  await expect(page.getByLabel("Search your knowledge")).toHaveValue(
-    "reset and versions",
-  );
-  await expectSearchMode(page, "semantic");
-  await expect(page.locator('.file-row[aria-selected="true"]')).toHaveCount(1);
-  await page.getByRole("button", { name: "Clear search" }).click();
-  await expect(page.locator(".file-table .judgment")).toHaveCount(0);
-  await fs.writeFile(
-    path.join(out, "shared-intent.json"),
-    JSON.stringify({ requests: data.searches, decisions }, null, 2),
-  );
-});
 
 test("canvas previews, collapsed search accounting, zoom and real link strip", async ({
   page,
@@ -677,7 +549,7 @@ test("active query scope discards delayed responses; disclosure and filter popov
     await route.fulfill({
       json: {
         status: "ok",
-        evaluation: { status: "not_requested" },
+        answer: { status: "not_requested" },
         matches: args.folder?.endsWith("Versioning")
           ? [data.docs.find((d) => d.folder.endsWith("Versioning"))!]
           : data.matches,
@@ -725,321 +597,11 @@ test("active query scope discards delayed responses; disclosure and filter popov
     await expect(
       page.getByRole("heading", { name: "Versioning", exact: true }),
     ).toBeVisible();
-    await expect(page.locator(".judgment")).toHaveCount(0);
+    await expect(page.locator(".answer-mark")).toHaveCount(0);
     expect(requests.length).toBe(2);
   } finally {
     release();
   }
-});
-
-test("reset moves files to New then visibly rebuilds folders before the job finishes", async ({
-  page,
-}) => {
-  const data = await fixture(page);
-  let revision = "compact-static";
-  let job: Record<string, unknown> | null = null;
-  await page.route("**/api/progress", (route) =>
-    route.fulfill({
-      json: {
-        index_revision: "compact-static",
-        organization_revision: revision,
-        processing: false,
-      },
-    }),
-  );
-  await page.route("**/api/rebuild", (route) => {
-    if (route.request().method() === "POST") {
-      for (const doc of data.docs) {
-        doc.folder = "New";
-        doc.groups = [];
-      }
-      for (const key of Object.keys(data.folders)) delete data.folders[key];
-      data.folders.New = 96;
-      revision = "reset-cleared";
-      data.organization({
-        organization_revision: revision,
-        groups: [],
-        organization_reset: { revision: "reset-publication-test", scope: null },
-      });
-      job = {
-        request_id: "reset-publication-test",
-        mode: "reset",
-        status: "running",
-        phase: "preparing",
-        activity: "Reviewing folders and links",
-        total: 96,
-        completed: 0,
-        failed: 0,
-        skipped: 0,
-        unfiled: 0,
-        grouped: 0,
-        links_added: 0,
-        grouping: true,
-        links: true,
-      };
-    }
-    return route.fulfill({ json: job });
-  });
-  await page.goto("/");
-  await expect(
-    page.getByRole("button", { name: "Symbiknow 96", exact: true }),
-  ).toBeVisible();
-  await chooseView(page, "Map");
-  await expect(
-    page.getByRole("region", { name: "Symbiknow map cluster", exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Library actions", exact: true })
-    .click();
-  await page
-    .getByRole("menuitem", { name: "Reset organization…", exact: true })
-    .click();
-  await expect(page.getByRole("dialog")).toContainText(
-    "move to New before scanning starts",
-  );
-  await page
-    .getByRole("button", { name: "Reset & rebuild", exact: true })
-    .click();
-  const activity = page.getByRole("region", { name: "Jev activity" });
-  await expect(activity).toContainText(
-    "Files move from New into rebuilt folders",
-  );
-  await expect(activity).toContainText("0 / 96 files");
-  await expect(
-    page.getByRole("button", { name: "New 96", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Symbiknow 96", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("region", { name: "New map cluster", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "Symbiknow map cluster", exact: true }),
-  ).toHaveCount(0);
-
-  // One reviewed file appears in its new folder while the rest remain in New.
-  // Polling must update the actual folder tree, without a reload or manual refresh.
-  data.docs[0].folder = "Reset result / Ready";
-  data.docs[0].groups = ["Rebuilt"];
-  data.folders.New = 95;
-  data.folders["Reset result / Ready"] = 1;
-  revision = "reset-first-file";
-  data.organization({
-    organization_revision: revision,
-    groups: ["Rebuilt"],
-    organization_reset: { revision: "reset-publication-test", scope: null },
-  });
-  job = { ...job, completed: 1, grouped: 1, links_added: 1 };
-  await expect(
-    page.getByRole("button", { name: "Reset result 1", exact: true }),
-  ).toBeVisible({ timeout: 10000 });
-  await expect(
-    page.getByRole("button", { name: "New 95", exact: true }),
-  ).toBeVisible();
-  await expect(activity).toContainText("1 / 96 files");
-  await expect(activity).toContainText("1 links added");
-  await expect(
-    page.getByRole("region", { name: "Reset result map cluster", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "New map cluster", exact: true }),
-  ).toContainText("95 total");
-  await capture(page, "reset-rebuilding-live");
-
-  for (const doc of data.docs) doc.folder = "Reset result / Ready";
-  data.docs[0].folder = "";
-  for (const key of Object.keys(data.folders)) delete data.folders[key];
-  data.folders["Reset result / Ready"] = 95;
-  data.folders[""] = 1;
-  revision = "reset-published";
-  data.organization({
-    organization_revision: revision,
-    organization_reset: { revision: "reset-publication-test", scope: null },
-  });
-  job = {
-    ...job,
-    status: "completed",
-    phase: "complete",
-    completed: 96,
-    activity: "Complete",
-    layout_revision: "reset-publication-test",
-    unfiled: 1,
-  };
-  await expect(
-    page.getByRole("button", { name: "Reset result 95", exact: true }),
-  ).toBeVisible({ timeout: 10000 });
-  await expect(
-    page.getByRole("button", { name: "Symbiknow 96", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "New 95", exact: true }),
-  ).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Library actions", exact: true })
-    .click();
-  await page
-    .getByRole("menuitem", { name: "Show review status", exact: true })
-    .click();
-  await expect(page.getByLabel("Review status", { exact: true })).toContainText(
-    "Organization reset complete",
-  );
-  await expect(
-    page.getByRole("progressbar", { name: "Jev review progress" }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByLabel("Review status", { exact: true }),
-  ).not.toContainText("Files move from New");
-});
-
-test("folder reset revisions clear affected tree and canvas storage, while links-only preserves placement", async ({
-  page,
-}) => {
-  const data = await fixture(page);
-  await storageScope(page);
-  const prefix = await page.evaluate(() =>
-    Object.keys(localStorage)
-      .find((k) => k.endsWith(".organizationRevision"))!
-      .replace("organizationRevision", ""),
-  );
-  const recovery = "Symbiknow / Storage / Recovery",
-    versioning = "Symbiknow / Storage / Versioning";
-  const state = {
-    positions: { "compact-0": { x: 55, y: 66 } },
-    folderById: { "compact-0": recovery },
-    collapsed: [recovery],
-    viewport: { x: 10, y: 20, zoom: 1 },
-  };
-  await page.evaluate(
-    ({ prefix, recovery, versioning, state }) => {
-      localStorage.setItem(
-        prefix + "canvas:" + recovery,
-        JSON.stringify(state),
-      );
-      localStorage.setItem(
-        prefix + "canvas:" + recovery + "|search:heldout",
-        JSON.stringify(state),
-      );
-      localStorage.setItem(
-        prefix + "canvas:" + versioning,
-        JSON.stringify({
-          ...state,
-          positions: { "compact-19": { x: 55, y: 66 } },
-          folderById: { "compact-19": versioning },
-          collapsed: [versioning],
-        }),
-      );
-      localStorage.setItem(
-        prefix + "expanded",
-        JSON.stringify([
-          "Symbiknow",
-          "Symbiknow / Storage",
-          recovery,
-          versioning,
-        ]),
-      );
-    },
-    { prefix, recovery, versioning, state },
-  );
-  async function refresh() {
-    await page
-      .getByRole("button", { name: "Library actions", exact: true })
-      .click();
-    await page
-      .getByRole("menuitem", { name: "Refresh library", exact: true })
-      .click();
-  }
-  data.organization({ organization_revision: "links-only" });
-  await refresh();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (key) => localStorage.getItem(key),
-        prefix + "organizationRevision",
-      ),
-    )
-    .toBe('"links-only"');
-  expect(
-    JSON.parse(
-      (await page.evaluate(
-        (key) => localStorage.getItem(key),
-        prefix + "canvas:" + recovery,
-      ))!,
-    ),
-  ).toEqual(state);
-  data.organization({
-    organization_revision: "scoped",
-    organization_reset: { revision: "scope-reset", scope: recovery },
-  });
-  await refresh();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (key) => localStorage.getItem(key),
-        prefix + "canvas:" + recovery,
-      ),
-    )
-    .toBeNull();
-  expect(
-    await page.evaluate(
-      (key) => localStorage.getItem(key),
-      prefix + "canvas:" + recovery + "|search:heldout",
-    ),
-  ).toBeNull();
-  expect(
-    JSON.parse(
-      (await page.evaluate(
-        (key) => localStorage.getItem(key),
-        prefix + "canvas:" + versioning,
-      ))!,
-    ),
-  ).toEqual({
-    ...state,
-    positions: { "compact-19": { x: 55, y: 66 } },
-    folderById: { "compact-19": versioning },
-    collapsed: [versioning],
-  });
-  expect(
-    JSON.parse(
-      (await page.evaluate(
-        (key) => localStorage.getItem(key),
-        prefix + "expanded",
-      ))!,
-    ),
-  ).toEqual(["Symbiknow", "Symbiknow / Storage", versioning]);
-  data.organization({
-    organization_revision: "full",
-    organization_reset: { revision: "full-reset", scope: null },
-  });
-  await refresh();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (key) => localStorage.getItem(key),
-        prefix + "canvas:" + versioning,
-      ),
-    )
-    .toBeNull();
-  expect(
-    JSON.parse(
-      (await page.evaluate(
-        (key) => localStorage.getItem(key),
-        prefix + "expanded",
-      ))!,
-    ),
-  ).toEqual([]);
-  await fs.writeFile(
-    path.join(out, "reset-presentation.json"),
-    JSON.stringify(
-      {
-        linksOnlyPreserved: true,
-        scopedPreservedSibling: true,
-        fullClearedTreeAndCanvas: true,
-      },
-      null,
-      2,
-    ),
-  );
 });
 
 test("readable contrast, reduced motion, persistent density, context selection and narrow reading", async ({

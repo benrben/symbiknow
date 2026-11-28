@@ -1,15 +1,20 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: Ink · redesign: full · the full stamp is in styles/styles.css · v2.0.0 */
 .import-formats {
   flex-shrink: 0;
-  padding: 5px 20px;
+  padding: var(--space-2xs) var(--space-lg);
   border-bottom: 1px solid var(--border);
-  font-size: 11px;
+  font-size: var(--text-sm);
   background: var(--surface-subtle);
 }
 .import-formats summary { cursor: pointer; width: fit-content; }
-.import-formats p { margin: 7px 0; max-width: 1000px; }
+.import-formats p { margin: var(--space-xs) 0; max-width: 1000px; }
 .transfers .transfer-receipt { display: block; }
-.transfer-summary, .transfer-warning { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.transfer-warnings { padding: 4px 0 4px 22px; }
-.transfer-warnings p, .transfer-receipt > p { margin: 5px 0; }
-.transfer-warning { margin: 5px 0; }
-.transfer-warning code { overflow-wrap: anywhere; font-size: 10px; }
+.transfer-summary, .transfer-warning { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.transfer-warnings { padding: var(--space-2xs) 0 var(--space-2xs) var(--space-lg); }
+.transfer-warnings p, .transfer-receipt > p { margin: var(--space-2xs) 0; }
+.transfer-warning { margin: var(--space-2xs) 0; }
+.transfer-warning code { overflow-wrap: anywhere; font-size: var(--text-sm); }
+.transfer-describe { display: flex; flex-direction: column; gap: var(--space-2xs); padding: var(--space-2xs) 0 var(--space-2xs) var(--space-lg); max-width: 640px; }
+.transfer-describe label { font-size: var(--text-sm); color: var(--text-secondary); }
+.transfer-describe textarea { font: inherit; resize: vertical; }
+.transfer-describe button { align-self: flex-start; }

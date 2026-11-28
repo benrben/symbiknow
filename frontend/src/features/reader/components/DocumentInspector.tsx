@@ -29,7 +29,7 @@ import {
   DocumentIcon as FileText,
   ConnectionsIcon as Link2,
 } from "../../../shared/components/KnowledgeIcons";
-import FreshnessReview from "../../freshness/components/FreshnessReview";
+import DocumentNotes from "../../notes/DocumentNotes";
 import {
   api,
   title,
@@ -37,6 +37,7 @@ import {
   fileUrl,
   location,
   indexingLabel,
+  isImage,
   linkKey,
   type Doc,
   type Detail,
@@ -47,10 +48,18 @@ import {
 } from "../../../shared/api/client";
 import { contextualTitle } from "../../library/presentation";
 import { searchEvidence, passagePreview } from "../../search/evidence";
-import { Judgment } from "../../library/components/FileList";
+import { AnswerMark } from "../../search/components/AnswerMark";
 import ConnectionProvenance from "../../connections/components/ConnectionProvenance";
 import OrganizationHistory from "../../organization/components/OrganizationHistory";
+import FactChanges from "./FactChanges";
+import ImageDescription from "./ImageDescription";
 import { readPreview } from "../preview";
+import { useT, kindWord } from "../../../shared/words";
+import { usePortalContainer } from "../../../shared/root";
+import { useCssValues } from "../../../shared/root";
+import { useFeatures } from "../../../shared/features";
+import { WrittenBy } from "../../brain/WrittenBy";
+import ImagineCheck from "../../brain/ImagineCheck";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -76,6 +85,7 @@ export function Preview({
   libraryId?: string;
   active?: boolean;
 }) {
+  const t = useT();
   const dataRevision = useDataRevision();
   const [visibleRevision, setVisibleRevision] = useState(dataRevision);
   useEffect(() => {
@@ -98,6 +108,8 @@ export function Preview({
     [imageUrl],
   );
   const { theme } = useAppearance();
+  const previewColors = useCssValues(["--preview-font", "--preview-ink", "--preview-surface"]);
+  const preview = { font: previewColors["--preview-font"], ink: previewColors["--preview-ink"], surface: previewColors["--preview-surface"] };
   const k = kind(doc);
   // Original bytes are immutable at a pinned version. Only extracted card
   // previews need another read when the evidence/index revision changes.
@@ -166,7 +178,7 @@ export function Preview({
         node.tabIndex = -1;
         return {
           id,
-          text: node.textContent || "Section",
+          text: node.textContent || t("documentInspector.section"),
           level: Number(node.tagName.slice(1)),
         };
       }),
@@ -175,23 +187,20 @@ export function Preview({
   if (error && k !== "PDF")
     return (
       <p role="status">
-        {error} Metadata, history and download remain available.
-        <a
+        {error} {t("documentInspector.metadataHistoryAndDownloadRemain")}<a
           href={fileUrl(doc, true)}
           onClick={(e) => {
             e.preventDefault();
             void downloadOriginal(doc);
           }}
         >
-          Download original
-        </a>
+          {t("documentInspector.downloadOriginal")}</a>
       </p>
     );
   if (loading)
     return (
       <p className="secondary" role="status">
-        Loading preview…
-      </p>
+        {t("documentInspector.loadingPreview")}</p>
     );
   if (k === "Image")
     return (
@@ -199,7 +208,7 @@ export function Preview({
         className="image-preview"
         src={imageUrl}
         alt={doc.filename}
-        onError={() => setError("Image preview failed.")}
+        onError={() => setError(t("documentInspector.imagePreviewFailed"))}
       />
     );
   if (k === "PDF")
@@ -212,7 +221,7 @@ export function Preview({
         sandbox=""
         srcDoc={
           '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; img-src data:; form-action &#39;none&#39;; base-uri &#39;none&#39;">' +
-          `<style>:root{color-scheme:${theme}}body{margin:0;padding:8px;font:15px/23px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:${theme === "dark" ? "#eceef2" : "#252932"};background:${theme === "dark" ? "#202124" : "#ffffff"};overflow-wrap:anywhere}h1,h2,h3{font-size:16px;line-height:22px}pre,table{display:block;max-width:100%;overflow:auto}pre{white-space:pre;font-size:13px}</style>` +
+          `<style>:root{color-scheme:${theme}}body{margin:0;padding:8px;font:15px/23px ${preview.font};color:${preview.ink};background:${preview.surface};overflow-wrap:anywhere}h1,h2,h3{font-size:16px;line-height:22px}pre,table{display:block;max-width:100%;overflow:auto}pre{white-space:pre;font-size:13px}</style>` +
           DOMPurify.sanitize(text, {
             FORBID_TAGS: [
               "script",
@@ -257,9 +266,8 @@ export function Preview({
         />
         {headings.length > 0 && (
           <label className="document-outline">
-            On this page
-            <select
-              aria-label="On this page"
+            {t("documentInspector.onThisPage")}<select
+              aria-label={t("documentInspector.onThisPage")}
               value=""
               onChange={(e) => {
                 const node = document.getElementById(e.target.value);
@@ -267,7 +275,7 @@ export function Preview({
                 node?.focus({ preventScroll: true });
               }}
             >
-              <option value="">Jump to section…</option>
+              <option value="">{t("documentInspector.jumpToSection")}</option>
               {headings.map((h) => (
                 <option key={h.id} value={h.id}>
                   {" ".repeat(Math.max(0, h.level - 1))}
@@ -321,8 +329,7 @@ export function Preview({
     return (
       <div className="preview-table-wrap">
         <p className="extracted-preview-label">
-          Preview · first {table.length - 1} data rows · up to 6 columns
-        </p>
+          {t("documentInspector.previewFirst")}{" "}{table.length - 1} {t("documentInspector.dataRowsUpTo6")}</p>
         <table className="card-table">
           <tbody>
             {table.map((row, i) => (
@@ -340,8 +347,7 @@ export function Preview({
     return (
       <div className="prose">
         <p className="extracted-preview-label">
-          Extracted content preview · download for original formatting
-        </p>
+          {t("documentInspector.extractedContentPreviewDownloadFor")}</p>
         <Markdown
           components={{
             img: () => null,
@@ -354,9 +360,7 @@ export function Preview({
     );
   return (
     <p className="secondary">
-      This format has no browser preview. Your original file is stored and
-      available to download.
-    </p>
+      {t("documentInspector.thisFormatHasNoBrowser")}</p>
   );
 }
 export function EvidencePassage({
@@ -366,15 +370,19 @@ export function EvidencePassage({
   e: Evidence;
   highlight?: boolean;
 }) {
+  const t = useT();
   return (
     <div className="passage" id={"evidence-" + e.evidence_id}>
-      <a href={"#evidence-" + e.evidence_id}>{location(e)}</a>
+      <a
+        href={"#evidence-" + e.evidence_id}
+        onClick={(event) => {
+          // Stay inside the host page: no hash change, just bring the passage into view.
+          event.preventDefault();
+          event.currentTarget.closest(".passage")?.scrollIntoView({ block: "nearest" });
+        }}
+      >{location(e)}</a>
       <small>
-        {e.basis === "ocr"
-          ? "OCR evidence"
-          : e.basis === "visual"
-            ? "Visual evidence"
-            : "Text evidence"}
+        {e.basis === "description" ? t("documentInspector.imageDescription") : t("documentInspector.textEvidence")}
       </small>
       {e.text && (
         <p>
@@ -387,7 +395,7 @@ export function EvidencePassage({
       )}
       {e.text.length > 900 && (
         <details>
-          <summary>View complete passage</summary>
+          <summary>{t("documentInspector.viewCompletePassage")}</summary>
           <pre className="complete-passage">{e.text}</pre>
         </details>
       )}
@@ -411,7 +419,6 @@ export default function DocumentInspector(p: {
   };
   onVersion: (v: string) => void;
   onMove: (d: Doc) => void;
-  busy: boolean;
   refreshKey?: string;
   match?: Doc;
   evaluate: boolean;
@@ -427,6 +434,9 @@ export default function DocumentInspector(p: {
   visibleIds?: string[];
   onLink: (l: Link) => void;
 }) {
+  const t = useT();
+  const features = useFeatures();
+  const portalContainer = usePortalContainer();
   const closeRef = useRef<HTMLButtonElement>(null);
   const readingContent = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -682,7 +692,7 @@ export default function DocumentInspector(p: {
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
           const field = e.currentTarget.querySelector<HTMLInputElement>(
-            '[aria-label="Find in document"]',
+            '[data-reader-find]',
           );
           if (field) {
             e.preventDefault();
@@ -692,7 +702,7 @@ export default function DocumentInspector(p: {
         }
       }}
       className={"inspector" + (p.hidden ? " hidden" : "")}
-      aria-label={p.hidden ? undefined : "Document inspector"}
+      aria-label={p.hidden ? undefined : t("documentInspector.documentInspector")}
       aria-hidden={p.hidden || undefined}
     >
       <div className="inspector-heading">
@@ -705,26 +715,26 @@ export default function DocumentInspector(p: {
           </h2>
           <p className="secondary">
             {historical
-              ? "Historical version"
+              ? t("documentInspector.historicalVersion")
               : (detail ? detail.organization?.folder : p.doc.folder) ||
-                "Unfiled"}{" "}
+                t("documentInspector.unfiled")}{" "}
           </p>
         </div>
         <button
           className="reader-expand"
-          aria-label={p.expanded ? "Show file list" : "Expand reader"}
-          title={p.expanded ? "Show the file list beside this document" : "Expand reader"}
+          aria-label={p.expanded ? t("documentInspector.showFileList") : t("documentInspector.expandReader")}
+          title={p.expanded ? t("documentInspector.showTheFileListBeside") : t("documentInspector.expandReader")}
           onClick={p.onExpand}
         >
           {p.expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-          <span>{p.expanded ? "Show file list" : "Expand reader"}</span>
+          <span>{p.expanded ? t("documentInspector.showFileList") : t("documentInspector.expandReader")}</span>
         </button>
         <button
           ref={closeRef}
           className={
             p.expanded ? "reader-back close-inspector" : "icon close-inspector"
           }
-          aria-label={p.expanded ? "Back to library" : "Close inspector"}
+          aria-label={p.expanded ? t("documentInspector.backToLibrary") : t("documentInspector.closeInspector")}
           onClick={() => {
             setTab("preview");
             p.onClose();
@@ -732,28 +742,26 @@ export default function DocumentInspector(p: {
         >
           {p.expanded ? (
             <>
-              <ArrowLeft size={16} /> Back to library
-            </>
+              <ArrowLeft size={16} /> {t("documentInspector.backToLibrary")}</>
           ) : (
             <X size={20} />
           )}
         </button>
       </div>
       <div className="inspector-meta">
-        <FreshnessReview doc={doc} onOpen={p.onSelect} onUpdate={p.onUpdate} />
         <span title={doc.filename}>
-          {kind(doc)} · {version}
+          {kindWord(t, kind(doc))} · {version}
           {doc.created_at
-            ? " · Saved " + new Date(doc.created_at).toLocaleDateString()
+            ? " · " + t("documentInspector.savedOn", { date: new Date(doc.created_at).toLocaleDateString() })
             : ""}
         </span>
         <Menu.Root>
           <Menu.Trigger asChild>
-            <button className="icon" aria-label="Document actions" title="Document actions">
+            <button className="icon" aria-label={t("documentInspector.documentActions")} title={t("documentInspector.documentActions")}>
               <MoreHorizontal />
             </button>
           </Menu.Trigger>
-          <Menu.Portal>
+          <Menu.Portal container={portalContainer}>
             <Menu.Content className="menu" align="end">
               <Menu.Item
                 onSelect={() =>
@@ -763,10 +771,9 @@ export default function DocumentInspector(p: {
                   })
                 }
               >
-                <FilePlus2 size={14} aria-hidden="true" /> Update file…
-              </Menu.Item>
+                <FilePlus2 size={14} aria-hidden="true" /> {t("documentInspector.updateFile")}</Menu.Item>
               <Menu.Item
-                disabled={p.busy || !!historical}
+                disabled={!!historical}
                 onSelect={() =>
                   p.onMove({
                     ...p.doc,
@@ -774,15 +781,12 @@ export default function DocumentInspector(p: {
                   })
                 }
               >
-                <FolderInput size={14} aria-hidden="true" /> Move to…
-              </Menu.Item>
+                <FolderInput size={14} aria-hidden="true" /> {t("documentInspector.moveTo")}</Menu.Item>
               <Menu.Item onSelect={() => setTab("history")}>
-                <History size={14} aria-hidden="true" /> View versions
-              </Menu.Item>
+                <History size={14} aria-hidden="true" /> {t("documentInspector.viewVersions")}</Menu.Item>
               <Menu.Separator className="menu-separator" />
               <Menu.Item
                 className="menu-danger"
-                disabled={p.busy}
                 onSelect={() =>
                   p.onDelete({
                     ...p.doc,
@@ -790,83 +794,91 @@ export default function DocumentInspector(p: {
                   })
                 }
               >
-                <Trash2 size={14} aria-hidden="true" /> Delete document…
-              </Menu.Item>
+                <Trash2 size={14} aria-hidden="true" /> {t("documentInspector.deleteDocument")}</Menu.Item>
             </Menu.Content>
           </Menu.Portal>
         </Menu.Root>
       </div>
       <Tabs.Root value={tab} onValueChange={setTab}>
-        <Tabs.List className="tabs" aria-label="Document tabs">
+        <Tabs.List className="tabs" aria-label={t("documentInspector.documentTabs")}>
           {[
             "preview",
             ...(matched ? ["evidence"] : []),
             "history",
-            "connections",
+            ...(features.connections ? ["connections"] : []),
             "details",
-          ].map((t) => (
-            <Tabs.Trigger key={t} value={t}>
-              {t === "history" ? (
+          ].map((tab) => (
+            <Tabs.Trigger key={tab} value={tab}>
+              {tab === "history" ? (
                 <VersionsIcon size={16} />
-              ) : t === "preview" ? (
+              ) : tab === "preview" ? (
                 <FileText size={16} />
-              ) : t === "evidence" ? (
+              ) : tab === "evidence" ? (
                 <EvidenceIcon size={16} />
-              ) : t === "connections" ? (
+              ) : tab === "connections" ? (
                 <Link2 size={16} />
               ) : (
                 <Info className="tab-icon" size={16} aria-hidden="true" />
               )}
-              {t === "history"
-                ? "Versions"
-                : t === "preview"
-                  ? "Document"
-                  : t === "evidence"
-                    ? "Evidence"
-                    : t === "connections"
-                      ? "Connections"
-                      : "Details"}
+              {tab === "history"
+                ? t("documentInspector.versions")
+                : tab === "preview"
+                  ? t("documentInspector.document")
+                  : tab === "evidence"
+                    ? t("documentInspector.evidence")
+                    : tab === "connections"
+                      ? t("documentInspector.connections")
+                      : t("documentInspector.details")}
             </Tabs.Trigger>
           ))}
         </Tabs.List>
         <div className="inspector-content" ref={readingContent}>
           {/* The original is pinned by ID/version and does not depend on links or metadata. */}
           <Tabs.Content value="preview">
+            {detail && isImage(doc.filename, doc.mime_type) && (
+              <ImageDescription
+                doc={doc}
+                current={!historical}
+                onSaved={(saved) => {
+                  setVersion(saved);
+                  p.onVersion(saved);
+                }}
+              />
+            )}
+            {features.imagine && !historical && detail && ["Text", "Markdown", "HTML", "CSV", "Word"].includes(kind(doc)) && (
+              <ImagineCheck
+                selection={() => window.getSelection()?.toString() ?? ""}
+                onOpen={(ref) => {
+                  const query = new URLSearchParams({ id: ref.document_id, section: "summary" });
+                  if (ref.version) query.set("version", ref.version);
+                  void api<{ document: Doc }>("document?" + query).then((found) => p.onSelect(found.document), () => undefined);
+                }}
+              />
+            )}
             {matched && (
-              <section className="search-context" aria-label="Search context">
-                <Judgment
-                  doc={matched}
-                  evaluate={p.evaluate}
-                  unavailable={p.unavailable}
-                />
+              <section className="search-context" aria-label={t("documentInspector.searchContext")}>
+                {p.evaluate && <AnswerMark doc={matched} />}
                 <small>
                   {version} ·{" "}
-                  {rows.filter((r) => r.priority < 3).length
-                    ? "Evaluated evidence available"
-                    : "Retrieved passages"}
+                  {p.evaluate && matched.answer_check
+                    ? matched.answer_check.status === "answers"
+                      ? t("documentInspector.thisFileHasTheAnswer")
+                      : t("documentInspector.relatedToTheQuestion")
+                    : t("documentInspector.retrievedPassages")}
+                  {p.evaluate && p.unavailable ? t("documentInspector.answerCheckingUnavailable") : ""}
                 </small>
-                {p.evaluate &&
-                  matched.jev?.cross_document_assessment_status ===
-                    "unavailable" && (
-                    <small>
-                      Supporting passages retained · Source comparison
-                      unavailable
-                    </small>
-                  )}
                 <details className="result-explanation">
-                  <summary>Why this result?</summary>
+                  <summary>{t("documentInspector.whyThisResult")}</summary>
                   <p>
-                    {p.evaluate &&
-                    matched.jev?.status === "evaluated" &&
-                    matched.jev.explanation
-                      ? matched.jev.explanation
-                      : `Search returned ${rows.length} passage${rows.length === 1 ? "" : "s"} from this saved version. Open Evidence to inspect the matching text and its source location.`}
+                    {t("documentInspector.searchReturnedPassages", { count: rows.length })}
                   </p>
                 </details>
                 <button onClick={() => setTab("evidence")}>
-                  View evidence
-                </button>
+                  {t("documentInspector.viewEvidence")}</button>
               </section>
+            )}
+            {!historical && !p.hidden && (
+              <DocumentNotes doc={doc} onOpenFile={p.onSelect} />
             )}
             {renderPreview && (
               <Preview
@@ -875,13 +887,9 @@ export default function DocumentInspector(p: {
                 active={!p.hidden}
                 doc={doc}
                 highlights={
-                  p.evaluate && !historical
-                    ? matched?.evidence
-                        ?.filter((e) =>
-                          matched.jev?.supporting_chunk_ids?.includes(
-                            e.evidence_id,
-                          ),
-                        )
+                  p.evaluate && !historical && matched?.answer_check?.status === "answers"
+                    ? matched.evidence
+                        ?.filter((e) => e.evidence_id === matched.answer_check?.evidence_id)
                         .map((e) => e.text)
                     : []
                 }
@@ -889,21 +897,18 @@ export default function DocumentInspector(p: {
             )}
             {historical && detail && (
               <p className="notice">
-                Original {version}. Current organization and links are shown
-                only for the latest version.
-                <button
+                {t("documentInspector.original")}{" "}{version}{t("documentInspector.currentOrganizationAndLinksAre")}<button
                   onClick={() => {
                     setVersion(detail.current_version);
                     p.onVersion(detail.current_version);
                   }}
                 >
-                  Back to current version
-                </button>
+                  {t("documentInspector.backToCurrentVersion")}</button>
               </p>
             )}
-            {!historical && detail && !!detail.connections.length && (
+            {features.connections && !historical && detail && !!detail.connections.length && (
               <section className="connected-files">
-                <h3>Related documents</h3>
+                <h3>{t("documentInspector.relatedDocuments")}</h3>
                 {detail.connections.slice(0, 5).map((l) => (
                   <button key={linkKey(l)} onClick={() => p.onLink(l)}>
                     <FileText size={22} />
@@ -918,8 +923,8 @@ export default function DocumentInspector(p: {
                         {l.relation}
                         {["supports", "contradicts"].includes(l.relation)
                           ? l.source_document_id === doc.document_id
-                            ? " · Outgoing"
-                            : " · Incoming"
+                            ? t("documentInspector.outgoing")
+                            : t("documentInspector.incoming")
                           : ""}
                       </small>
                     </span>
@@ -930,21 +935,19 @@ export default function DocumentInspector(p: {
                   className="link-button"
                   onClick={() => setTab("connections")}
                 >
-                  Why linked?
-                </button>
+                  {t("documentInspector.whyLinked")}</button>
               </section>
             )}
           </Tabs.Content>
           {error ? (
             <div role="alert">
-              Document details unavailable: {error}
+              {t("documentInspector.documentDetailsUnavailable")}{" "}{error}
               <button onClick={() => setRetry((n) => n + 1)}>
-                Retry details
-              </button>
+                {t("documentInspector.retryDetails")}</button>
             </div>
           ) : !detail ? (
             tab !== "preview" ? (
-              <p role="status">Loading document details…</p>
+              <p role="status">{t("documentInspector.loadingDocumentDetails")}</p>
             ) : null
           ) : (
             <>
@@ -954,30 +957,20 @@ export default function DocumentInspector(p: {
                     className="why-file"
                     ref={evidenceRef}
                     tabIndex={-1}
-                    aria-label="Search evidence"
+                    aria-label={t("documentInspector.searchEvidence")}
                   >
                     <h3>
                       <FileText size={20} />
-                      Why this file? · {version}
+                      {t("documentInspector.whyThisFile")}{" "}{version}
                     </h3>
-                    <Judgment
-                      doc={matched}
-                      evaluate={p.evaluate}
-                      unavailable={p.unavailable}
-                    />
+                    {p.evaluate && <AnswerMark doc={matched} />}
                     <p className="secondary">
-                      {p.evaluate && matched.jev?.status === "evaluated"
-                        ? matched.jev.explanation
-                        : "Retrieved passages from this version. Answer checking is off or unavailable."}
+                      {p.evaluate && matched.answer_check
+                        ? matched.answer_check.status === "answers"
+                          ? t("documentInspector.theHighlightedPassageAnswersThe")
+                          : t("documentInspector.thesePassagesAreRelatedTo")
+                        : t("documentInspector.retrievedPassagesFromThisVersion")}
                     </p>
-                    {p.evaluate &&
-                      matched.jev?.cross_document_assessment_status ===
-                        "unavailable" && (
-                        <p className="secondary">
-                          Source comparison unavailable; accepted local support
-                          does not establish agreement across documents.
-                        </p>
-                      )}
                     {rows
                       .filter((r, i) => r.priority < 3 || i === 0)
                       .map((r) => (
@@ -994,7 +987,7 @@ export default function DocumentInspector(p: {
                     {rows.filter((r, i) => r.priority === 3 && i > 0).length >
                       0 && (
                       <details>
-                        <summary>Other retrieved passages</summary>
+                        <summary>{t("documentInspector.otherRetrievedPassages")}</summary>
                         {rows
                           .filter((r, i) => r.priority === 3 && i > 0)
                           .map((r) => (
@@ -1006,54 +999,64 @@ export default function DocumentInspector(p: {
                       </details>
                     )}
                     <button onClick={() => setTab("preview")}>
-                      Return to original
-                    </button>
+                      {t("documentInspector.returnToOriginal")}</button>
                   </section>
                 )}
               </Tabs.Content>
               <Tabs.Content value="history">
-                <h3>Every saved version</h3>
+                <h3>{t("documentInspector.everySavedVersion")}</h3>
                 <p className="secondary">
-                  Choose a version to pin preview and download.
-                </p>
+                  {t("documentInspector.chooseAVersionToPin")}</p>
                 {(history?.versions || [doc]).map((v) => (
-                  <button
-                    className={
-                      "version-row " + (version === v.version ? "selected" : "")
-                    }
-                    key={v.version}
-                    onClick={() => {
-                      setVersion(v.version);
-                      p.onVersion(v.version);
-                      setTab("preview");
-                    }}
-                  >
-                    <strong>
-                      {v.version}
-                      {v.version === detail.current_version ? " · Current" : ""}
-                    </strong>
-                    <span>{new Date(v.created_at || "").toLocaleString()}</span>
-                    <small>
-                      {v.filename} · {v.size?.toLocaleString()} bytes
-                    </small>
-                  </button>
+                  <div className="version-entry" key={v.version}>
+                    <button
+                      className={
+                        "version-row " +
+                        (version === v.version ? "selected" : "")
+                      }
+                      onClick={() => {
+                        setVersion(v.version);
+                        p.onVersion(v.version);
+                        setTab("preview");
+                      }}
+                    >
+                      <strong>
+                        {v.version}
+                        {v.version === detail.current_version
+                          ? t("documentInspector.current")
+                          : ""}
+                      </strong>
+                      <span>
+                        {new Date(v.created_at || "").toLocaleString()}
+                      </span>
+                      <small>
+                        {v.filename} · {v.size?.toLocaleString()} {t("documentInspector.bytes")}</small>
+                    </button>
+                    <WrittenBy record={v} />
+                    {v.fact_changes && (
+                      <FactChanges
+                        documentId={p.doc.document_id}
+                        version={v.version}
+                        counts={v.fact_changes}
+                      />
+                    )}
+                  </div>
                 ))}
                 {history?.has_more && (
                   <button
                     disabled={historyBusy}
                     onClick={() => void loadHistory(true)}
                   >
-                    Load older versions
-                  </button>
+                    {t("documentInspector.loadOlderVersions")}</button>
                 )}
               </Tabs.Content>
               <Tabs.Content value="details">
-                <h3>File details</h3>
+                <h3>{t("documentInspector.fileDetails")}</h3>
                 {detail.indexing_error && (
                   <p className="secondary">{detail.indexing_error}</p>
                 )}
                 {indexRetry.error && (
-                  <p role="alert">Indexing retry failed: {indexRetry.error}</p>
+                  <p role="alert">{t("documentInspector.indexingRetryFailed")}{" "}{indexRetry.error}</p>
                 )}
                 {detail.organization?.status === "failed" && (
                   <button
@@ -1080,22 +1083,22 @@ export default function DocumentInspector(p: {
                       }
                     }}
                   >
-                    {indexRetry.busy ? "Retrying indexing…" : "Retry indexing"}
+                    {indexRetry.busy ? t("documentInspector.retryingIndexing") : t("documentInspector.retryIndexing")}
                   </button>
                 )}
                 <dl className="document-details">
-                  <dt>Original filename</dt>
+                  <dt>{t("documentInspector.originalFilename")}</dt>
                   <dd>{doc.filename}</dd>
-                  <dt>Type</dt>
+                  <dt>{t("documentInspector.type")}</dt>
                   <dd>{doc.mime_type}</dd>
-                  <dt>Size</dt>
-                  <dd>{doc.size?.toLocaleString() ?? "—"} bytes</dd>
-                  <dt>Version</dt>
+                  <dt>{t("documentInspector.size")}</dt>
+                  <dd>{doc.size?.toLocaleString() ?? "—"} {t("documentInspector.bytes")}</dd>
+                  <dt>{t("documentInspector.version")}</dt>
                   <dd>
                     {version}
-                    {historical ? " · Historical" : " · Current"}
+                    {historical ? t("documentInspector.historical") : t("documentInspector.current")}
                   </dd>
-                  <dt>Saved</dt>
+                  <dt>{t("documentInspector.saved")}</dt>
                   <dd>
                     {doc.created_at
                       ? new Date(doc.created_at).toLocaleString()
@@ -1103,9 +1106,9 @@ export default function DocumentInspector(p: {
                   </dd>
                   {!historical && (
                     <>
-                      <dt>Folder</dt>
-                      <dd>{detail.organization?.folder || "Unfiled"}</dd>
-                      <dt>Project</dt>
+                      <dt>{t("documentInspector.folder")}</dt>
+                      <dd>{detail.organization?.folder || t("documentInspector.unfiled")}</dd>
+                      <dt>{t("documentInspector.project")}</dt>
                       <dd>
                         {namedValue(
                           detail.organization_review?.effective_owner,
@@ -1113,32 +1116,32 @@ export default function DocumentInspector(p: {
                           namedValue(
                             detail.organization_review?.canonical_project,
                           ) ||
-                          "Unassigned"}
+                          t("documentInspector.unassigned")}
                       </dd>
-                      <dt>Topics</dt>
+                      <dt>{t("documentInspector.topics")}</dt>
                       <dd>{detail.organization?.groups?.join(", ") || "—"}</dd>
                     </>
                   )}
-                  <dt>Processing</dt>
+                  <dt>{t("documentInspector.processing")}</dt>
                   <dd>
                     {historical
-                      ? "Historical original"
+                      ? t("documentInspector.historicalOriginal")
                       : indexingLabel(detail.organization?.status)}
                   </dd>
-                  <dt>Organization</dt>
+                  <dt>{t("documentInspector.organization")}</dt>
                   <dd>
                     {historical
-                      ? "Organization not recorded for this historical version"
+                      ? t("documentInspector.organizationNotRecordedForThis")
                       : detail.organization_review?.origin === "manual"
-                        ? "Manual correction"
+                        ? t("documentInspector.placedByYou")
                         : detail.organization?.organization_status ===
                             "not_evaluated"
-                          ? "Jev needs extracted text"
+                          ? t("documentInspector.notPlacedInAFolder")
                           : detail.organization?.organization_status ===
                               "evaluated"
-                            ? "Reviewed"
+                            ? t("documentInspector.placedEarlier")
                             : detail.organization?.organization_status ||
-                              "Pending"}
+                              t("documentInspector.notPlacedInAFolder")}
                   </dd>
                 </dl>
                 <OrganizationHistory
@@ -1147,22 +1150,20 @@ export default function DocumentInspector(p: {
                 />
                 {!historical && (
                   <details className="why-here">
-                    <summary>Why this folder?</summary>
+                    <summary>{t("documentInspector.whyThisFolder")}</summary>
                     <p className="secondary">
                       {detail.organization_review?.origin === "manual"
-                        ? "The folder was assigned manually. Routine indexing preserves this correction."
+                        ? t("documentInspector.youPlacedThisFileIn")
                         : typeof detail.organization_review
                               ?.organization_reason === "string"
                           ? detail.organization_review.organization_reason
-                          : detail.organization_review?.evidence_ids
-                            ? "Jev selected this folder from content candidates using the passages below."
-                            : "No assignment passage IDs were recorded for this older organization result. Current extracted passages are shown for reference."}
+                          : t("documentInspector.thisFolderWasSetEarlier")}
                     </p>
                     {namedValue(
                       detail.organization_review?.effective_owner,
                     ) && (
                       <p>
-                        Effective project:{" "}
+                        {t("documentInspector.effectiveProject")}{" "}
                         {namedValue(
                           detail.organization_review?.effective_owner,
                         )}
@@ -1172,7 +1173,7 @@ export default function DocumentInspector(p: {
                       detail.organization_review?.automatic_owner_suggestion,
                     ) && (
                       <p>
-                        Automatic project suggestion:{" "}
+                        {t("documentInspector.automaticProjectSuggestion")}{" "}
                         {namedValue(
                           detail.organization_review
                             ?.automatic_owner_suggestion,
@@ -1184,11 +1185,11 @@ export default function DocumentInspector(p: {
                       "manual_folder_override",
                     ) && (
                       <p>
-                        Manual folder placement:{" "}
+                        {t("documentInspector.manualFolderPlacement")}{" "}
                         {namedValue(
                           detail.organization_review?.manual_folder_override,
                           "folder",
-                        ) || "None recorded"}
+                        ) || t("documentInspector.noneRecorded")}
                       </p>
                     )}
                     {Array.isArray(
@@ -1205,15 +1206,15 @@ export default function DocumentInspector(p: {
                               typeof item === "string" && !!item.trim(),
                           );
                         return reason ? (
-                          <p>Project correction reason: {reason}</p>
+                          <p>{t("documentInspector.projectCorrectionReason")}{" "}{reason}</p>
                         ) : null;
                       })()}
                     {typeof detail.organization_review?.project_scope ===
                       "string" && (
                       <p>
-                        Project scope:{" "}
+                        {t("documentInspector.projectScope")}{" "}
                         {detail.organization_review.project_scope ||
-                          "Unspecified"}
+                          t("documentInspector.unspecified")}
                       </p>
                     )}
                     {detail.evidence
@@ -1234,18 +1235,15 @@ export default function DocumentInspector(p: {
                 )}
               </Tabs.Content>
               <Tabs.Content value="connections">
-                <h3>Document connections</h3>
+                <h3>{t("documentInspector.documentConnections")}</h3>
                 {historical ? (
                   <p className="secondary">
-                    Current links are not historical evidence. Preview or
-                    download this saved version.
-                  </p>
+                    {t("documentInspector.currentLinksAreNotHistorical")}</p>
                 ) : (
                   <>
                     {!detail.connections.length && (
                       <p className="secondary">
-                        No validated connections for this version.
-                      </p>
+                        {t("documentInspector.noValidatedConnectionsForThis")}</p>
                     )}
                     {detail.connections.map((l) => (
                       <button
@@ -1259,7 +1257,7 @@ export default function DocumentInspector(p: {
                             {l.source_filename}{" "}
                             {["supports", "contradicts"].includes(l.relation)
                               ? "→"
-                              : "↔"}{" "}
+                              : t("documentInspector.and")}{" "}
                             {l.target_filename}
                           </strong>
                           <small>
@@ -1278,7 +1276,7 @@ export default function DocumentInspector(p: {
                           {p.link.source_filename} ({p.link.source_version}){" "}
                           {["supports", "contradicts"].includes(p.link.relation)
                             ? "→"
-                            : "↔"}{" "}
+                            : t("documentInspector.and")}{" "}
                           {p.link.target_filename} ({p.link.version})
                         </p>
                         {p.visibleIds &&
@@ -1286,10 +1284,7 @@ export default function DocumentInspector(p: {
                             (id) => !p.visibleIds!.includes(id),
                           ) && (
                             <p className="secondary">
-                              A linked endpoint is outside the loaded files in
-                              this view. View connected file opens its saved
-                              version.
-                            </p>
+                              {t("documentInspector.aLinkedEndpointIsOutside")}</p>
                           )}
                         <ConnectionProvenance
                           link={p.link}
@@ -1298,7 +1293,7 @@ export default function DocumentInspector(p: {
                         {linkError ? (
                           <p role="alert">{linkError}</p>
                         ) : !linkDetail ? (
-                          <p role="status">Loading supporting passages…</p>
+                          <p role="status">{t("documentInspector.loadingSupportingPassages")}</p>
                         ) : (
                           <>
                             {(() => {
@@ -1318,31 +1313,29 @@ export default function DocumentInspector(p: {
                                 <details className="link-claim-proof">
                                   <summary>
                                     {extra
-                                      ? "Additional checked reference"
-                                      : "Claims used for this connection"}
+                                      ? t("documentInspector.additionalCheckedReference")
+                                      : t("documentInspector.claimsUsedForThisConnection")}
                                   </summary>
                                   <p className="secondary">
-                                    The connection was checked against these
-                                    passages:
-                                  </p>
+                                    {t("documentInspector.theConnectionWasCheckedAgainst")}</p>
                                   <p>
-                                    <strong>Source claim</strong>
+                                    <strong>{t("documentInspector.sourceClaim")}</strong>
                                     <br />
                                     {sourceClaim}
                                   </p>
                                   <p>
-                                    <strong>Target claim</strong>
+                                    <strong>{t("documentInspector.targetClaim")}</strong>
                                     <br />
                                     {targetClaim}
                                   </p>
                                 </details>
                               ) : null;
                             })()}
-                            <h4>Source passage</h4>
+                            <h4>{t("documentInspector.sourcePassage")}</h4>
                             {linkDetail.source.map((e) => (
                               <EvidencePassage key={e.evidence_id} e={e} />
                             ))}
-                            <h4>Target passage</h4>
+                            <h4>{t("documentInspector.targetPassage")}</h4>
                             {linkDetail.target.map((e) => (
                               <EvidencePassage key={e.evidence_id} e={e} />
                             ))}
@@ -1369,8 +1362,7 @@ export default function DocumentInspector(p: {
                                 })
                               }
                             >
-                              View connected file
-                            </button>
+                              {t("documentInspector.viewConnectedFile")}</button>
                           </>
                         )}
                       </section>
@@ -1385,7 +1377,7 @@ export default function DocumentInspector(p: {
       <footer className="inspector-footer">
         <label className="version-select">
           <select
-            aria-label="Preview version"
+            aria-label={t("documentInspector.previewVersion")}
             onFocus={() => setHistoryOpen(true)}
             value={version}
             onChange={(e) => {
@@ -1400,7 +1392,7 @@ export default function DocumentInspector(p: {
               <option key={v.version} value={v.version}>
                 {v.version}
                 {v.version === (detail?.current_version || p.doc.version)
-                  ? " · Current"
+                  ? t("documentInspector.current")
                   : ""}
               </option>
             ))}
@@ -1408,18 +1400,16 @@ export default function DocumentInspector(p: {
         </label>
         {history?.has_more && historyOpen && (
           <button disabled={historyBusy} onClick={() => void loadHistory(true)}>
-            Older versions
-          </button>
+            {t("documentInspector.olderVersions")}</button>
         )}
         <div>
-          <button className="open-file" title="Preview the original file" onClick={() => p.onOpen(true)}>
+          <button className="open-file" title={t("documentInspector.previewTheOriginalFile")} onClick={() => p.onOpen(true)}>
             <ExternalLink size={18} />
-            Open file
-          </button>
+            {t("documentInspector.openFile")}</button>
           <a
             className="button icon"
-            aria-label={"Download " + version}
-            title={"Download the original " + version}
+            aria-label={t("documentInspector.downloadVersion", { version })}
+            title={t("documentInspector.downloadTheOriginalVersion", { version })}
             href={fileUrl(doc, true)}
             onClick={(e) => {
               e.preventDefault();
@@ -1431,7 +1421,7 @@ export default function DocumentInspector(p: {
         </div>
       </footer>
       <Dialog.Root open={p.open} onOpenChange={p.onOpen}>
-        <Dialog.Portal>
+        <Dialog.Portal container={portalContainer}>
           <Dialog.Overlay className="overlay" />
           <Dialog.Content
             className="preview-dialog"
@@ -1444,11 +1434,10 @@ export default function DocumentInspector(p: {
               {doc.filename} · {version}
             </Dialog.Title>
             <Dialog.Description className="sr-only">
-              Original file preview of the selected saved version.
-            </Dialog.Description>
+              {t("documentInspector.originalFilePreviewOfThe")}</Dialog.Description>
             <Dialog.Close
               className="icon preview-close"
-              aria-label="Close file preview"
+              aria-label={t("documentInspector.closeFilePreview")}
             >
               <X />
             </Dialog.Close>
@@ -1462,7 +1451,7 @@ export default function DocumentInspector(p: {
               }}
             >
               <Download size={18} />
-              Download {version}
+              {t("documentInspector.download")}{" "}{version}
             </a>
           </Dialog.Content>
         </Dialog.Portal>

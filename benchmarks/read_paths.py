@@ -76,7 +76,6 @@ with tempfile.TemporaryDirectory(prefix="symbiknow-audit-") as temporary:
         "aggregate_cache_miss": lambda: readmodel.aggregates(root),
         "scope_posting_key": lambda: index.scope_tokens(folder="Project"),
         "browse_broad_scope_60": lambda: index.browse_documents(root, folder="Project", group="all", limit=60),
-        "empty_decision_queue": lambda: ctx.decisions.list(),
         "browse_first_60": lambda: index.browse_documents(root, limit=60),
         "browse_last_60": lambda: index.browse_documents(root, cursor=cursor, limit=60),
         "incoming_links_no_match": lambda: index.relationship_rows(root, "missing-target"),
@@ -89,8 +88,6 @@ with tempfile.TemporaryDirectory(prefix="symbiknow-audit-") as temporary:
             samples.append((time.perf_counter() - start) * 1000)
             if name == "aggregate_cache_miss":
                 assert value["library_total"] == args.documents
-            if name == "empty_decision_queue":
-                assert not value["decisions"] and not value["has_more"]
             if name.startswith("browse"):
                 assert len(value["documents"]) == 60 and value["total"] == args.documents
         ordered = sorted(samples)

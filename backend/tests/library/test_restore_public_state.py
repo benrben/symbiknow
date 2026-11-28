@@ -1,21 +1,19 @@
-"""Complement structural restore drills with real reviewed freshness and completed jobs.
+"""Complement structural restore drills with completed jobs and manual placements.
 
-All originals and databases are disposable. Provider judgments are deterministic
-fixtures: this tests restoration semantics, not hosted judgment/model quality.
+All originals and databases are disposable.
 """
 import base64
 import shutil
 import sqlite3
 
 from symbiknow.core.application import ApplicationContext
-from symbiknow.freshness import judgments
 from symbiknow.library import storage
 from symbiknow.organization import edits, readmodel
 from symbiknow.search import index
 from tests.search.test_search import FixtureEmbedder, _add
 
 
-def test_relocated_restore_serves_reviewed_freshness_completed_jobs_and_manual_views(tmp_path, monkeypatch):
+def test_relocated_restore_serves_completed_jobs_and_manual_views(tmp_path, monkeypatch):
     source, restored = tmp_path / "stopped-source", tmp_path / "restored-library"
     context = ApplicationContext(source)
     embedder = FixtureEmbedder()
@@ -29,23 +27,6 @@ def test_relocated_restore_serves_reviewed_freshness_completed_jobs_and_manual_v
         {"document_id": doc["document_id"], "expected_version": doc["version"]}
         for doc in (policy, reference)
     ]}, context)
-
-    monkeypatch.setattr(judgments, "classify", lambda passages, filename: {
-        passage["id"]: "claim" for passage in passages})
-    monkeypatch.setattr(judgments, "compare_many", lambda pairs, contexts, as_of, **callbacks: {
-        pair["id"]: {"scope": "same", "relation": "incompatible"} for pair in pairs})
-    scan = context.freshness.start(reference_document_ids=[reference["document_id"]], request_id="review-before-backup")
-    for _ in range(100):
-        if not context.freshness.process_one():
-            break
-    else:
-        raise AssertionError("Deterministic freshness fixture did not finish")
-    before = context.freshness.get(scan["scan_id"])
-    assert before["scan"]["status"] == "completed", before["scan"]
-    finding = before["findings"][0]
-    assert finding["category"] == "possibly_outdated" and finding["validity"] == "valid"
-    review = context.freshness.review(scan["scan_id"], finding["finding_id"], finding["revision"],
-                                     "historical", "Retain the human applicability decision after restore")
 
     completed = context.jobs.start("original-range", {"item": {
         "document_id": policy["document_id"], "version": "v1", "length": 256,
@@ -77,24 +58,13 @@ def test_relocated_restore_serves_reviewed_freshness_completed_jobs_and_manual_v
         "document_id": policy["document_id"], "version": "v1", "length": 256,
     }])["files"][0]["content_base64"]) == archived_bytes
 
-    page = recovered.freshness.get(scan["scan_id"])
-    assert page["scan"]["status"] == "completed" and not page["scan"]["coverage_changed"]
-    actual_finding = next(item for item in page["findings"] if item["finding_id"] == finding["finding_id"])
-    assert actual_finding["validity"] == "valid"
-    assert actual_finding["revision"] == review["revision"]
-    assert actual_finding["review"] == "historical"
-    assert actual_finding["review_note"] == "Retain the human applicability decision after restore"
-    for evidence in actual_finding["evidence"]:
-        row = index.resolve_evidence(restored, evidence["document_id"], evidence["version"], evidence["evidence_id"])
-        assert row["text"][evidence["start"]:evidence["end"]] == evidence["text"]
-
     view = recovered.library.library({"folder": "Manual / Retention"}).to_wire()
     assert view["total"] == 2 and view["library_id"] == before_view["library_id"]
     assert {(doc["document_id"], doc["version"], doc["folder"]) for doc in view["documents"]} == {
         (doc["document_id"], doc["version"], "Manual / Retention") for doc in (policy, reference)
     }
     databases = list(restored.rglob("*.sqlite3"))
-    assert {file.name for file in databases} >= {"work.sqlite3", "reviews.sqlite3", "manual-organization.sqlite3"}
+    assert {file.name for file in databases} >= {"work.sqlite3", "manual-organization.sqlite3"}
     for file in databases:
         with sqlite3.connect(file) as db:
             assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok", file

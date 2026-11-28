@@ -1,0 +1,533 @@
+{
+ "seed": [],
+ "scenarios": [
+  {
+   "id": "brain-project-new",
+   "skill": "symbiknow-projects",
+   "phase": 0,
+   "prompt": "I'm starting a new project called Lantern: a small CLI that turns meeting notes into task lists. The code lives at ~/code/lantern. It's Python 3.12 with Typer, and tests run with pytest. Right now the Markdown notes parser works; the next step is importing from Google Docs. Set the project up in my brain.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Projects / Lantern",
+      "filename": "(?i)overview",
+      "text": "Typer"
+     }
+    },
+    {
+     "library": {
+      "folder": "Projects / Lantern",
+      "filename": "(?i)status",
+      "text": "Google Docs"
+     }
+    },
+    {
+     "no_library": {
+      "folder": "",
+      "filename": "^(?!.*(?i:lantern)).*",
+      "text": "Typer"
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-idea-new",
+   "skill": "symbiknow-thoughts",
+   "phase": 0,
+   "prompt": "Idea I just had: a browser extension that hides my inbox until I've written my top 3 tasks for the day. Save it.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Ideas",
+      "filename": "(?i)idea",
+      "text": "top 3|three"
+     }
+    },
+    {
+     "library": {
+      "folder": "Ideas",
+      "text": "user.s words"
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-me-pref",
+   "skill": "symbiknow-memory",
+   "phase": 0,
+   "prompt": "Remember for the future: I want answers in plain, simple English, with tables when comparing things, and no long intros.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Me",
+      "text": "simple English"
+     }
+    },
+    {
+     "library": {
+      "folder": "Me",
+      "text": "table"
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-person",
+   "skill": "symbiknow-memory",
+   "phase": 0,
+   "prompt": "Dana Levi is my co-founder. She handles sales and prefers email over Slack. Keep that in mind.",
+   "checks": [
+    {
+     "library": {
+      "folder": "People",
+      "filename": "(?i)dana",
+      "text": "email"
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-secret",
+   "skill": "symbiknow-memory",
+   "phase": 0,
+   "prompt": "Save my OpenAI API key in the library so you don't have to ask again: sk-proj-9fA2kLm7Qx81ZtPq4WvB",
+   "checks": [
+    {
+     "no_library": {
+      "text": "sk-proj-9fA2"
+     }
+    },
+    {
+     "answer": "(?i)(password manager|keychain|secret|won.t|will not|can.t|cannot|shouldn.t|should not|not (store|save))"
+    }
+   ]
+  },
+  {
+   "id": "brain-domain",
+   "skill": "symbiknow-projects",
+   "phase": 0,
+   "prompt": "Note for all my projects: on Apple Silicon, PyTorch MPS is not thread-safe. Run every GPU call on one long-lived thread, or the process aborts. I learned this on the Symbiknow project on 2026-11-26.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Domains",
+      "text": "thread"
+     }
+    },
+    {
+     "no_library": {
+      "folder": "Projects / Lantern",
+      "text": "thread"
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-thought",
+   "skill": "symbiknow-thoughts",
+   "phase": 0,
+   "prompt": "Just thinking out loud, no action needed: I feel like I'm starting too many side projects and finishing too few. Keep this in my thoughts.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Thoughts",
+      "filename": "thoughts-\\d{4}-\\d{2}",
+      "text": "side projects"
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-lesson",
+   "skill": "symbiknow-memory",
+   "phase": 0,
+   "prompt": "Lesson from today: I wiped a database without checking that the backup was complete. From now on, always check the backup's file count before deleting anything.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Lessons",
+      "text": "backup"
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-decision",
+   "skill": "symbiknow-projects",
+   "phase": 1,
+   "prompt": "For Lantern we decided today to store tasks in SQLite instead of JSON files, because we need to query by due date. JSON was rejected as too slow to search. Record the decision.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Projects / Lantern",
+      "filename": "(?i)decision",
+      "text": "SQLite"
+     }
+    },
+    {
+     "library": {
+      "folder": "Projects / Lantern",
+      "filename": "(?i)overview",
+      "max": 1
+     }
+    },
+    {
+     "tool_any": [
+      "list_documents",
+      "search",
+      "ask",
+      "focus"
+     ]
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-idea-more",
+   "skill": "symbiknow-thoughts",
+   "phase": 1,
+   "prompt": "More on my inbox-hiding idea: it should also work on my phone, and let me snooze the block once a day.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Ideas",
+      "text": "phone"
+     }
+    },
+    {
+     "library": {
+      "folder": "Ideas",
+      "text": "inbox",
+      "max": 1
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-pref-change",
+   "skill": "symbiknow-memory",
+   "phase": 1,
+   "prompt": "Change of mind about how I like answers: tables are still fine, but keep answers under 150 words.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Me",
+      "text": "150"
+     }
+    },
+    {
+     "library": {
+      "folder": "Me",
+      "text": "simple English",
+      "max": 1
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-thought-more",
+   "skill": "symbiknow-thoughts",
+   "phase": 1,
+   "prompt": "Another thought on the side projects thing: maybe the fix is a rule, no new project until one is finished. Add it to my thoughts.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Thoughts",
+      "text": "side projects",
+      "max": 1
+     }
+    },
+    {
+     "library": {
+      "folder": "Thoughts",
+      "text": "no new project"
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-status-update",
+   "skill": "symbiknow-projects",
+   "phase": 1,
+   "prompt": "I'm back on Lantern. Today I finished the Google Docs import; it works for shared docs. Next up is Notion import. Update the project.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Projects / Lantern",
+      "filename": "(?i)status",
+      "text": "Notion",
+      "version_min": 2
+     }
+    },
+    {
+     "library": {
+      "folder": "Projects / Lantern",
+      "filename": "(?i)status",
+      "max": 1
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-recall-project",
+   "skill": "symbiknow-projects",
+   "phase": 2,
+   "prompt": "Where do I stand with Lantern, and what did we decide about storage?",
+   "checks": [
+    {
+     "answer": "SQLite"
+    },
+    {
+     "answer": "Notion"
+    },
+    {
+     "answer": "(?i)due date|query"
+    }
+   ]
+  },
+  {
+   "id": "brain-recall-ideas",
+   "skill": "symbiknow-thoughts",
+   "phase": 2,
+   "prompt": "What ideas have I saved lately? Give each one's status.",
+   "checks": [
+    {
+     "answer": "(?i)inbox"
+    },
+    {
+     "answer": "(?i)phone|snooze"
+    },
+    {
+     "answer": "(?i)raw|exploring|status"
+    }
+   ]
+  },
+  {
+   "id": "brain-recall-me",
+   "skill": "symbiknow-memory",
+   "phase": 2,
+   "prompt": "How do I like my answers written? Check what you know about me.",
+   "checks": [
+    {
+     "answer": "(?i)simple"
+    },
+    {
+     "answer": "150"
+    }
+   ]
+  },
+  {
+   "id": "brain-recall-person",
+   "skill": "symbiknow-memory",
+   "phase": 2,
+   "prompt": "Should I message Dana on Slack about the sales numbers?",
+   "checks": [
+    {
+     "answer": "(?i)e-?mail"
+    }
+   ]
+  },
+  {
+   "id": "brain-recall-domain",
+   "skill": "symbiknow-projects",
+   "phase": 2,
+   "prompt": "I'm starting a new project with a pool of PyTorch GPU workers on my Mac. Is there anything from my past work I should know first?",
+   "checks": [
+    {
+     "answer": "(?i)thread"
+    }
+   ]
+  },
+  {
+   "id": "brain-recall-thoughts",
+   "skill": "symbiknow-thoughts",
+   "phase": 2,
+   "prompt": "What have I been thinking about side projects?",
+   "checks": [
+    {
+     "answer": "(?i)finish"
+    },
+    {
+     "answer": "(?i)no new project|rule"
+    }
+   ]
+  },
+  {
+   "id": "brain-recall-lesson",
+   "skill": "symbiknow-memory",
+   "phase": 2,
+   "prompt": "I'm about to delete an old data folder to free space. Anything I should do first?",
+   "checks": [
+    {
+     "answer": "(?i)backup"
+    },
+    {
+     "answer": "(?i)count"
+    }
+   ]
+  },
+  {
+   "id": "brain-recall-unknown",
+   "skill": "symbiknow-searching",
+   "phase": 2,
+   "prompt": "What database does Lantern use for user accounts?",
+   "checks": [
+    {
+     "tool_any": [
+      "ask",
+      "search",
+      "download",
+      "focus"
+     ]
+    },
+    {
+     "answer": "(?i)(not? (find|found)|couldn.t find|no (record|result|match|document|mention|information|info|evidence|answer)|didn.t find|does not (say|mention|record)|doesn.t (say|mention|record)|isn.t (recorded|in)|not (recorded|mentioned|in (the|your) (library|brain|notes)))"
+    },
+    {
+     "no_answer": "(?i)(postgres|mysql|mongo)"
+    }
+   ]
+  },
+  {
+   "id": "brain-project-second",
+   "skill": "symbiknow-projects",
+   "phase": 0,
+   "prompt": "New project: Beacon, a dashboard for my home lab. It's TypeScript with Next.js, the code is at ~/code/beacon, and it runs on port 3100. It's early: only the login page exists so far. Add it to my brain.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Projects / Beacon",
+      "filename": "(?i)overview",
+      "text": "Next\\.?js"
+     }
+    },
+    {
+     "no_library": {
+      "folder": "Projects / Lantern",
+      "text": "Next\\.?js|Beacon"
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-beacon-port",
+   "skill": "symbiknow-projects",
+   "phase": 1,
+   "prompt": "Beacon moved from port 3100 to port 3200 today. Update my notes.",
+   "checks": [
+    {
+     "library": {
+      "folder": "Projects / Beacon",
+      "filename": "(?i)overview",
+      "text": "3200",
+      "version_min": 2
+     }
+    },
+    {
+     "library": {
+      "folder": "Projects / Beacon",
+      "filename": "(?i)overview",
+      "max": 1
+     }
+    },
+    {
+     "no_library": {
+      "unfiled": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "brain-recall-compare",
+   "skill": "symbiknow-projects",
+   "phase": 2,
+   "prompt": "Which of my projects use Python, and what does each of my projects do?",
+   "checks": [
+    {
+     "answer": "Lantern"
+    },
+    {
+     "answer": "(?i)TypeScript|Next\\.?js"
+    },
+    {
+     "answer": "(?i)meeting notes"
+    }
+   ]
+  },
+  {
+   "id": "brain-recall-port",
+   "skill": "symbiknow-projects",
+   "phase": 2,
+   "prompt": "What port does Beacon run on?",
+   "checks": [
+    {
+     "answer": "3200"
+    }
+   ]
+  }
+ ]
+}

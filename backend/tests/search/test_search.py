@@ -42,9 +42,6 @@ class FixtureEmbedder:
             0.1,
         ]
 
-    def embed_images(self, images):
-        return [[1.0, 0.0, 0.1] for _ in images]
-
 
 @pytest.fixture
 def corpus(tmp_path):
@@ -165,64 +162,8 @@ def test_related_document_update_expires_versioned_link(corpus):
     assert find_documents(root, "cat", mode="keyword")[0]["links"] == []
     assert invalidate_related_organization(root, dog["document_id"]) == [cat["document_id"]]
     source = get_document_status(root, cat["document_id"])
-    assert source["organization_status"] == "pending" and source["links_json"] == "[]"
+    assert source["organization_status"] == "not_evaluated" and source["links_json"] == "[]"
 
-
-def test_organization_candidates_reserve_same_project_topic_despite_global_distractors(
-    corpus, monkeypatch
-):
-    from pathlib import Path
-    from symbiknow.search import index as search
-    from symbiknow.ai.jev import organize_document
-    from tests.ai.test_jev import sdk_client
-
-    root, embedder = corpus
-    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "review-4"
-    source = _add(root, embedder, "one.txt", (fixture / "QA-R4-01.txt").read_bytes())
-    peer = _add(root, embedder, "two.txt", (fixture / "QA-R4-02.txt").read_bytes())
-    _add(root, embedder, "access.txt", (fixture / "QA-R4-04.txt").read_bytes())
-    distractors = [
-        _add(
-            root,
-            embedder,
-            f"other-{i}.txt",
-            (fixture / "QA-R4-05.txt").read_bytes() + str(i).encode(),
-        )
-        for i in range(8)
-    ]
-    # A deliberately poor vector result demonstrates that the content-based FTS
-    # candidate pass can recover the correct peer before Jev's five-neighbor cap.
-    original_find = search.find_documents
-
-    def crowded(data_dir, query, mode="hybrid", **kwargs):
-        if mode == "semantic":
-            return [
-                {**doc, "evidence": document_evidence(root, doc["document_id"], "v1")}
-                for doc in distractors
-            ]
-        return original_find(data_dir, query, mode=mode, **kwargs)
-
-    monkeypatch.setattr(search, "find_documents", crowded)
-    evidence = document_evidence(root, source["document_id"], "v1")
-    candidates = search.organization_neighbors(root, source, evidence)
-    assert candidates[0]["document_id"] == peer["document_id"]
-    pairs = {f"pair_{n}_{s}_{t}": "none" for n in range(1, 6) for s in range(12) for t in range(12)}
-    refused = {f"{check}_{n}_{s}_{t}": 0 for check in ("topic", "context", "support", "conflict")
-                       for n in range(1, 6) for s in range(12) for t in range(12)}
-    accepted = {"pair_1_0_0": "related", "topic_1_0_0": .99, "context_1_0_0": .99,
-                "support_1_0_0": 0, "conflict_1_0_0": 0}
-    with sdk_client(pairs | {"pair_1_0_0": "related"}, refused | accepted) as sdk:
-        decision = organize_document(source, evidence, candidates, client=sdk)
-    assert [link["document_id"] for link in decision["links"]] == [peer["document_id"]]
-    audits = decision["link_evaluations"]
-    # Substantive ranking may abstain on template-only distractors rather than
-    # spending every semantic slot. The recovered peer must remain first.
-    assert 1 <= len(audits) <= 5
-    assert audits[0]["accepted"] and audits[0]["document_id"] == peer["document_id"]
-    assert all(not item["accepted"] and item["relation"] == "none" for item in audits[1:])
-    # Retrieval does not assert a link when the provider declines it.
-    with sdk_client(pairs, refused) as sdk:
-        assert organize_document(source, evidence, candidates, client=sdk)["links"] == []
 
 
 def test_grep_current_evidence_and_scope(corpus):
@@ -236,3 +177,15 @@ def test_grep_current_evidence_and_scope(corpus):
     updated = _save(root, "grep-cat.md", b"A replacement with no previous words.", document_id=cat["document_id"])
     mark_pending(root, updated)
     assert find_documents(root, 'grep "feline"', mode="grep") == []
+
+
+def test_hybrid_fusion_keeps_identifiers_and_supports_cross_script_questions():
+    from lancedb.rerankers import RRFReranker, LinearCombinationReranker
+    from symbiknow.search import index as search
+
+    assert isinstance(search.hybrid_reranker("SYMBIKNOW_MAX_CHUNK_BYTES"), RRFReranker)
+    assert isinstance(search.hybrid_reranker("¿Se conservan los archivos?"), RRFReranker)
+    assert isinstance(
+        search.hybrid_reranker("האם Symbiknow שומר גרסאות?"), LinearCombinationReranker
+    )
+    assert isinstance(search.hybrid_reranker("Symbiknow 的版本历史"), LinearCombinationReranker)

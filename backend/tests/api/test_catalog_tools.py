@@ -13,9 +13,10 @@ from symbiknow.api.agents.symbiknow import ProductTools
 from symbiknow.cli.client import call, server_parameters
 from symbiknow.core.application import ApplicationContext
 from symbiknow.library import storage
+from symbiknow.skills import catalog
 
 
-READS = {"list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs"}
+READS = {"list_documents", "get_taxonomy", "get_organization_history", "list_jobs"}
 
 
 def test_read_tool_discovery_preparation_and_bounds(tmp_path):
@@ -26,13 +27,13 @@ def test_read_tool_discovery_preparation_and_bounds(tmp_path):
                 assert tools[name].annotations.read_only_hint
                 assert not tools[name].annotations.destructive_hint
                 assert not tools[name].annotations.open_world_hint
-                assert name in client.instructions
+                assert any(f"`{name}`" in catalog.read_skill(skill["name"])["content"]
+                           for skill in catalog.list_skills())
                 response = await client.call_tool(name, {"limit": 101})
                 assert response.is_error
             inventory = await call(client, "list_documents", {})
             assert inventory["documents"] == [] and inventory["total_originals"] == 0
             assert (await call(client, "get_taxonomy", {}))["items"] == []
-            assert (await call(client, "list_jev_decisions", {}))["decisions"] == []
             jobs = await call(client, "list_jobs", {})
             assert {row["kind"] for row in jobs["jobs"]} == {"library-catalog"}
             error = await client.call_tool("get_organization_history", {"document_id": "../../private/key"})

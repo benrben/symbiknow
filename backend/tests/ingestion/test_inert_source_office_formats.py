@@ -112,12 +112,12 @@ def test_real_office_conversion_uses_bounded_isolated_worker(suffix):
 
     manager = get_conversion_manager()
     try:
-        units, visual, warnings = extract_units(
+        units, warnings = extract_units(
             {"filename": f"owned.{suffix}", "mime_type": "application/octet-stream"},
             office_bytes(suffix), FixtureEmbedder(), isolated=True,
         )
         assert "Mira" in "\n".join(row["text"] for row in units)
-        assert not visual and not warnings
+        assert not warnings
     finally:
         manager.close()
 
@@ -129,7 +129,6 @@ def test_reconcile_indexes_newly_supported_original_without_retrying_other_unsup
 
     monkeypatch.setattr(server, "DATA_DIR", tmp_path)
     monkeypatch.setattr(server, "STORAGE_ONLY", False)
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
     server.application().stop.clear()
     enabled = storage.save_file(tmp_path, b"# Mira owns Atlas source", "source.py")
     unsupported = storage.save_file(tmp_path, b"\x00\xff", "opaque.bin")

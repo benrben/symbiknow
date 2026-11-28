@@ -38,14 +38,42 @@ export async function fixture(page: Page) {
         endpoint = url.pathname.split("/").at(-1);
       const i = Number((q.get("id") || "quality-0").split("-").at(-1)),
         doc = documents[i] || documents[0];
-      if (endpoint === "freshness")
+      if (endpoint === "notes") return route.fulfill({ json: { notes: [], count: 0 } });
+      // "Browse all originals" reads the catalog; without this route it got a document instead and went blank.
+      if (endpoint === "catalog") {
+        const offset = Number(q.get("cursor") || 0),
+          limit = Number(q.get("limit") || 50);
         return route.fulfill({
           json: {
-            scan: null,
-            findings: [],
+            documents: documents.slice(offset, offset + limit).map((d) => ({
+              ...d,
+              indexing_status: "indexed",
+              indexing_error: "",
+              searchable: true,
+              project: null,
+              topics: [],
+            })),
+            count: Math.min(limit, Math.max(0, 70 - offset)),
+            total_originals: 70,
+            total: 70,
+            has_more: offset + limit < 70,
+            next_cursor: offset + limit < 70 ? String(offset + limit) : null,
+            revision: "fixed",
+            filters: {},
+          },
+        });
+      }
+      if (endpoint === "taxonomy")
+        return route.fulfill({
+          json: {
+            items: [
+              { dimension: "folders", id: "Research / Guides", name: "Research / Guides", count: 70, definition: null },
+              { dimension: "statuses", id: "indexed", name: "indexed", count: 70, definition: null },
+            ],
+            revision: "fixed",
             has_more: false,
-            next_after: "",
-            recent_scans: [],
+            next_cursor: null,
+            semantics: {},
           },
         });
       if (endpoint === "library") {
@@ -111,24 +139,6 @@ export async function fixture(page: Page) {
               json: { source: [evidence(0)], target: [evidence(1)], link },
             });
       }
-      if (endpoint === "rebuild")
-        return route.fulfill({
-          json: {
-            request_id: "quality-job",
-            status: "completed",
-            mode: "links",
-            total: 70,
-            completed: 70,
-            failed: 0,
-            skipped: 0,
-            links_added: 1,
-            details: [],
-            failures: {},
-            folder: null,
-            grouping: false,
-            links: true,
-          },
-        });
       if (endpoint === "history")
         return route.fulfill({
           json: {
@@ -139,7 +149,7 @@ export async function fixture(page: Page) {
         });
       if (endpoint === "search")
         return route.fulfill({
-          json: { matches: [], evaluation: { status: "not_requested" } },
+          json: { matches: [], answer: { status: "not_requested" } },
         });
       return route.fulfill({ json: {} });
     },

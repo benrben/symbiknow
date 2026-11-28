@@ -13,7 +13,7 @@ test("exact text treats punctuation as data and preserves raw input across Seman
       operation: new URL(route.request().url()).pathname,
     });
     return route.fulfill({
-      json: { matches: [], evaluation: { status: "not_requested" } },
+      json: { matches: [], answer: { status: "not_requested" } },
     });
   });
   await setSearchMode(page, "exact");

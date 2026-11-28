@@ -6,7 +6,7 @@ filenames are metadata, never storage paths. No OCFL inventory is written here.
 
 from __future__ import annotations
 
-from symbiknow.core.paths import REPO_ROOT
+from symbiknow.core import native
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -66,10 +66,7 @@ def _check_binary(binary: str) -> str:
 
 
 def _binary() -> str:
-    local = REPO_ROOT / ".tools/native/bin/rocfl"
-    binary = os.environ.get("ROCFL_BIN") or (
-        str(local) if local.exists() else shutil.which("rocfl")
-    )
+    binary = native.find("rocfl", "ROCFL_BIN")
     if not binary:
         raise StorageError("rocfl 1.7.0 is missing; install it and set ROCFL_BIN")
     return _check_binary(binary)
@@ -217,8 +214,7 @@ class _MetadataReader:
                     stream.close()
 
     def _start(self):
-        local = REPO_ROOT / ".tools/native/bin/symbiknow-ocfl-reader"
-        binary = str(local) if local.exists() else shutil.which("symbiknow-ocfl-reader")
+        binary = native.find("symbiknow-ocfl-reader")
         if not binary:
             raise StorageError("Install the pinned OCFL reader: scripts/setup/install_ocfl_reader.sh")
         result = subprocess.run([binary, "--version"], capture_output=True, timeout=10)
@@ -565,6 +561,21 @@ def read_file(
     return content, metadata
 
 
+MAX_DESCRIPTION = 2000  # characters; one image description stays one search passage
+
+
+def clean_description(value):
+    """None, or the description with whitespace collapsed. Raises ValueError for a wrong type or length."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("description must be text")
+    value = " ".join(value.split())
+    if len(value) > MAX_DESCRIPTION:
+        raise ValueError(f"description must be at most {MAX_DESCRIPTION} characters")
+    return value or None
+
+
 def save_file(
     data_dir: str | Path,
     content: bytes,
@@ -575,6 +586,7 @@ def save_file(
     request_id: str | None = None,
     expected_version: str | None = None,
     create_only: bool = False,
+    description: str | None = None,
 ) -> dict:
     """Commit bytes before returning. Retries with a request_id create no version.
 
@@ -614,6 +626,13 @@ def save_file(
         else hashlib.sha256(content).hexdigest(),
         "size": content.stat().st_size if isinstance(content, Path) else len(content),
     }
+    description = clean_description(description)
+    from symbiknow.library import secret_scan
+
+    secret_scan.check(content, description, source)
+    if description:
+        # Part of this version: an image is searchable only through it, and changing it is a new version.
+        fields["description"] = description
     init_storage(data_dir)
     with object_write(data_dir, document_id):
         with _write_lock(data_dir):
@@ -652,6 +671,11 @@ def save_file(
                 "version": version,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
+            from symbiknow.brain import access
+
+            if written_by := access.current_written_by():
+                # Brain mode: who saved this version (key, actor, factory/job/agent or person).
+                metadata["written_by"] = written_by
             metadata_bytes = json.dumps(metadata, ensure_ascii=False).encode()
             if len(metadata_bytes) > _METADATA_BYTES:
                 raise ValueError("Serialized version metadata exceeds the 16 MiB commit limit")
@@ -755,8 +779,6 @@ def clear_deleted_caches(data_dir, document_id):
     purge_corrections(data_dir, document_id)
     from symbiknow.organization.projects import purge_document as purge_projects
     purge_projects(data_dir, document_id)
-    from symbiknow.organization.receipts import purge_document as purge_receipts
-    purge_receipts(data_dir, document_id)
     with _range_db(data_dir) as db:
         db.execute("DELETE FROM files WHERE id=?", (document_id,))
         db.execute("DELETE FROM blocks WHERE id=?", (document_id,))

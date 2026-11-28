@@ -113,14 +113,7 @@ def test_model_manager_routes_queries_to_interactive_lane_and_keeps_one_owner():
     calls = []
 
     class Runtime:
-        vision = False
-        model = object()
-
-        def __init__(self, **kwargs):
-            self.vision = kwargs["vision"]
-            self.model = object()
-
-        def encode(self, items, **kwargs):
+        def encode(self, items):
             calls.extend(items)
             if len(calls) == 1:
                 entered.set()
@@ -147,33 +140,11 @@ def test_model_manager_routes_queries_to_interactive_lane_and_keeps_one_owner():
     owner.unload(force=True)
 
 
-def test_processor_batches_independent_images_instead_of_one_multi_image_source():
-    from symbiknow.embeddings.runtime import _features
-
-    first, second = object(), object()
-    requests = []
-
-    def processor(**kwargs):
-        requests.append(kwargs)
-        return dict(input_ids=np.ones((len(kwargs["images"]), 4)))
-
-    assert _features(processor, [first, second], images=True)["input_ids"].shape[0] == 2
-    assert requests[0]["images"] == [[first], [second]]
-    assert requests[0]["padding"] is True
-    _features(processor, [first], images=True)
-    assert requests[1]["images"] == [[first]]
-
-
 def test_model_owner_rejects_loss_of_per_source_vector_identity():
     from symbiknow.embeddings.runtime import EmbeddingUnavailable
 
     class Broken:
-        vision = True
-
-        def __init__(self, **kwargs):
-            self.model = object()
-
-        def encode(self, *args, **kwargs):
+        def encode(self, items):
             return np.ones((1, 3), dtype=np.float32)
 
         def clear(self):
@@ -181,5 +152,5 @@ def test_model_owner_rejects_loss_of_per_source_vector_identity():
 
     owner = ModelManager(factory=Broken, timeout=0)
     with pytest.raises(EmbeddingUnavailable, match="vector count"):
-        owner.embed_images([object(), object()])
+        owner.embed_documents(["first passage", "second passage"])
     owner.unload(force=True)

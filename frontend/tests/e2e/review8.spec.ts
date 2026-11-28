@@ -39,10 +39,10 @@ async function fixture(page: any) {
       filename: `Review topic ${Math.floor(i / 2)} document ${i % 2}.md`,
       folder: `Canvas review / Topic ${Math.floor(i / 2)}`,
       evidence: [passage],
-      jev: {
-        status: i < 8 ? "evaluated" : "not_evaluated",
-        label: i % 2 ? "uncertain" : "direct",
-        supporting_chunk_ids: i % 2 ? [] : [passage.evidence_id],
+      answer_check: {
+        status: i % 2 ? "related" : "answers",
+        score: i % 2 ? -1 : 5,
+        evidence_id: passage.evidence_id,
       },
     };
   });
@@ -62,7 +62,7 @@ async function fixture(page: any) {
 }
 
 for (const mode of ["semantic", "exact", "grep", "ask"]) {
-  test(`many folders retain all search matches, ranks and readable judgments in ${mode}`, async ({
+  test(`many folders retain all search matches, ranks and readable answer marks in ${mode}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1102, height: 864 });
@@ -76,7 +76,7 @@ for (const mode of ["semantic", "exact", "grep", "ask"]) {
       return route.fulfill({
         json: {
           matches: docs,
-          evaluation: { status: "evaluated" },
+          answer: { status: "not_requested" },
           status: "ok",
         },
       });
@@ -112,11 +112,11 @@ for (const mode of ["semantic", "exact", "grep", "ask"]) {
         nodes.map((n) => ({
           id: n.getAttribute("data-id"),
           title: n.querySelector(".canvas-title")?.getAttribute("aria-label"),
-          rank: n.querySelector(".canvas-judgment > small")?.textContent,
+          rank: n.querySelector(".canvas-answer > small")?.textContent,
         })),
       );
     const font = await page
-      .locator(".canvas-judgment .judgment")
+      .locator(".canvas-answer .answer-mark")
       .evaluateAll((nodes) => {
         const zoom = Number(
           getComputedStyle(document.querySelector(".canvas")!).getPropertyValue(
@@ -143,7 +143,7 @@ for (const mode of ["semantic", "exact", "grep", "ask"]) {
             getComputedStyle(el).getPropertyValue("--canvas-zoom"),
           );
           const decisions = [
-            ...el.querySelectorAll(".canvas-judgment .judgment"),
+            ...el.querySelectorAll(".canvas-answer .answer-mark"),
           ];
           const detailReadable =
             zoom >= 0.75 &&
@@ -233,7 +233,7 @@ test("revision churn queues one refresh without canceling a slow search and keep
     await route.fulfill({
       json: {
         matches: docs,
-        evaluation: { status: "evaluated" },
+        answer: { status: "not_requested" },
         status: "ok",
       },
     });

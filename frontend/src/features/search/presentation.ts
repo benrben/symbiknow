@@ -1,4 +1,5 @@
 import type { Doc, SearchAnswer } from "../../shared/api/client";
+import { tNow as t } from "../../shared/words";
 
 export function sortSearchMatches(matches: Doc[], sort: string, descending: boolean) {
   if (sort === "relevance") return matches;
@@ -55,24 +56,14 @@ export function reconcileSearchMatches(
   });
 }
 
-export function unavailableAnswerMessage(
-  answer: SearchAnswer,
-  hasCheckedAnswers = false,
-) {
-  // The backend supplies fixed, sanitized messages rather than provider bodies.
-  const failure = answer.failure;
-  const guidance = failure
-    ? `${failure.message} ${failure.recovery}`
-    : "Answer checking could not be completed.";
+export function unavailableAnswerMessage() {
   return {
-    title: "Answer checking unavailable",
-    body: `${guidance} ${hasCheckedAnswers
-      ? "Only previously accepted answers are shown."
-      : "This does not mean the answer is missing."} Switch to Search to browse related files.`,
+    title: t("searchPresentation.answerCheckingUnavailable"),
+    body: t("searchPresentation.answerCheckingUnavailableBody"),
   };
 }
 
-// Presentation only: the backend decides whether an answer was established.
+// Presentation only: the backend decides whether an answer was found.
 export function emptySearchMessage(
   answer: SearchAnswer,
   evaluate: boolean,
@@ -80,27 +71,27 @@ export function emptySearchMessage(
 ) {
   if (!evaluate)
     return {
-      title: "No matching files",
-      body: "Try different words, another mode, or a broader scope.",
+      title: t("searchPresentation.noMatchingFiles"),
+      body: t("searchPresentation.tryDifferentWords"),
     };
-  if (unavailable) return unavailableAnswerMessage(answer);
-  if (answer.status === "not_evaluated")
+  if (unavailable) return unavailableAnswerMessage();
+  if (answer.status === "not_found")
     return {
-      title: "Answer was not checked",
-      body:
-        answer.reason === "context_budget"
-          ? "The retrieved text exceeds the answer-checking limit. Narrow the question or folder, or show related files. This does not mean the answer is missing."
-          : answer.reason === "sensitive_content"
-          ? "The retrieved files may contain credentials, so their text was not sent for answer checking. Open the related files to read them locally. This does not mean the answer is missing."
-          : "The retrieved files were not evaluated. Retry the check or show related files; this does not mean the answer is missing.",
+      title: t("searchPresentation.notFound"),
+      body: t("searchPresentation.notFoundBody"),
     };
   return {
-    title:
-      answer.status === "needs_context"
-        ? "More context needed"
-        : "No supported answer found",
-    body: `Checked ${answer.evaluated_count ?? 0} of ${answer.candidate_count ?? 0} candidates in this scope. ${answer.status === "needs_context" ? "The evidence is ambiguous or conflicting." : "No answer was established in the checked passages."}`,
+    title: t("searchPresentation.noMatchingFiles"),
+    body: t("searchPresentation.tryDifferentWords"),
   };
+}
+
+/** A plain hint for how sure the local check is. The score is a raw model score, so it is never shown as a percentage. */
+export function answerSureness(score?: number) {
+  if (typeof score !== "number" || !Number.isFinite(score)) return "";
+  if (score >= 6) return t("searchPresentation.verySure");
+  if (score >= 4.5) return t("searchPresentation.fairlySure");
+  return t("searchPresentation.closeCall");
 }
 
 // Cosine distance of the best semantic match at or beyond which nothing is a

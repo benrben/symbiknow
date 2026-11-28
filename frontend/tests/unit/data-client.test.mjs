@@ -1,12 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-const react = new URL('../../node_modules/react/index.js', import.meta.url).href;
-const source = (await readFile(new URL('../../src/shared/api/client.ts', import.meta.url),'utf8'))
-  .replace('from "react"', `from ${JSON.stringify(react)}`);
-const { outputText } = ts.transpileModule(source, {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}});
-const {api,invalidateResponses,peekCachedLibrary}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
+import { loadModule } from './support/bundle.mjs';
+const {api,invalidateResponses,peekCachedLibrary}=await loadModule('../../../src/shared/api/client.ts');
 const reply = value => ({ok:true,json:async()=>value});
 function deferred() {let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};}
 

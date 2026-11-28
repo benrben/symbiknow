@@ -1,4 +1,4 @@
-"""A live stdio MCP → OCFL → Docling → EmbeddingGemma 2 → Jev check."""
+"""A live stdio MCP → OCFL → Docling → Eyes → Pointer check (local Ask)."""
 
 import argparse
 import asyncio
@@ -15,6 +15,7 @@ import uuid
 # scripts/checks first on sys.path; remove it before importing the real SDK.
 sys.path[:] = [entry for entry in sys.path if Path(entry).resolve() != Path(__file__).resolve().parent]
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+from symbiknow.embeddings.runtime import model_id  # noqa: E402
 from dotenv import load_dotenv  # noqa: E402
 from mcp import Client  # noqa: E402
 from symbiknow.cli.client import server_parameters  # noqa: E402
@@ -74,8 +75,9 @@ async def run():
                 "remove_file",
                 "ask",
                 "get_job",
-                "resolve_jev_decision",
-                "list_documents", "get_taxonomy", "list_jev_decisions", "get_organization_history", "list_jobs",
+                "describe",
+                "list_documents", "get_taxonomy", "get_organization_history", "list_jobs",
+                "list_skills", "read_skill",
             }
             original = b"France is in Europe. The capital of France is Paris."
             started = time.perf_counter()
@@ -132,30 +134,23 @@ async def run():
             query_seconds = time.perf_counter() - started
             assert answer["matches"][0]["document_id"] == saved["document_id"]
             assert answer["matches"][0]["version"] == "v1"
-            assert answer["evaluation"]["status"] == "evaluated"
-            assert answer["matches"][0]["jev"]["label"] == "direct"
-            for _ in range(40):
-                organization = (
-                    await call(
-                        session,
-                        "search",
-                        {
-                            "query": "France",
-                            "mode": "keyword",
-                            "limit": 1,
-                            "detail": "full",
-                        },
-                    )
-                )["matches"][0]
-                if organization["organization_status"] == "evaluated":
-                    break
-                await asyncio.sleep(0.25)
-            assert organization["organization_status"] == "evaluated"
+            assert answer["answer"]["status"] == "answered", answer["answer"]
+            assert answer["answer"]["document_id"] == saved["document_id"]
+            assert answer["matches"][0]["answer_check"]["status"] == "answers"
+            organization = (
+                await call(
+                    session,
+                    "search",
+                    {"query": "France", "mode": "keyword", "limit": 1, "detail": "full"},
+                )
+            )["matches"][0]
+            assert organization["organization_status"] == "not_evaluated"
             return {
                 "tools": sorted(t.name for t in tools.tools),
                 "real_bytes_verified": True,
-                "model": "google/embeddinggemma-2",
-                "jev": answer["matches"][0]["jev"],
+                "model": model_id(),
+                "answer": answer["answer"],
+                "answer_check": answer["matches"][0]["answer_check"],
                 "organization": {
                     key: organization[key]
                     for key in ("organization_status", "folder", "groups", "links")

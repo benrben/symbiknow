@@ -9,10 +9,11 @@ import threading
 
 import pytest
 
+from symbiknow.core import native
 from symbiknow.library import storage
 
 
-BINARY = Path(__file__).resolve().parents[3] / ".tools/native/bin/symbiknow-ocfl-reader"
+BINARY = Path(native.find("symbiknow-ocfl-reader"))
 
 
 @pytest.fixture

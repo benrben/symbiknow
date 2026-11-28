@@ -89,6 +89,25 @@ explicit application MCP allowlist, excluding inherited plugins, hooks and nativ
 file, terminal and browser tools. It preserves your existing CLI login and global
 settings. Versions older than the verified minimum remain unavailable; each start still applies and checks the restrictions.
 
+## Brain mode (another program's shared memory)
+
+Brain mode is a headless Symbiknow server that another Python program installs as a normal dependency. It needs no
+Node, no shell setup and no Rust: the wheel carries prebuilt `rocfl` and `symbiknow-ocfl-reader` for macOS arm64 and
+Linux x86_64/aarch64 (built by `scripts/brain/build_native.sh`), and the three senses models (about 750 MB) download
+by themselves on first start into `<data-dir>/models`, each checked against its SHA-256.
+
+```sh
+uv add /path/to/symbiknow          # or: uv add /path/to/symbiknow-0.1.0-py3-none-any.whl
+uv run symbiknow-brain serve --data-dir ~/brain --port 8790 --admin-token-file ~/brain/token
+curl http://127.0.0.1:8790/health   # {"status": "ready", ...} once the models are loaded
+```
+
+From Python: `from symbiknow.brain import launcher; brain = launcher.start(data_dir, port, admin_token_file, timeout=900)`;
+then `brain.mcp_url`, `brain.admin_token`, `brain.health()`, `brain.stop()`.
+`SYMBIKNOW_BRAIN_MODELS_SOURCE` (https base URL or a folder laid out like `models/senses`) replaces the download source
+for offline installs. Do not install from a `git+https` URL without `GIT_LFS_SKIP_SMUDGE=1`: the repository stores the
+models in Git LFS.
+
 ## Background work and performance
 
 Uploads acknowledge durable chunks before verification and indexing. Semantic,

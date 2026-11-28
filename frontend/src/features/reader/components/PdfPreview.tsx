@@ -3,8 +3,10 @@ import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { fileUrl, pdfPageUrl, type Doc } from "../../../shared/api/client";
 import { readPreview } from "../preview";
+import { useT } from "../../../shared/words";
 
 export default function PdfPreview({ doc }: { doc: Doc }) {
+  const t = useT();
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState<number>();
   const [preview, setPreview] = useState<{ identity: string; url: string }>();
@@ -26,7 +28,7 @@ export default function PdfPreview({ doc }: { doc: Doc }) {
         if (!response.ok)
           throw new Error(
             (await response.json().catch(() => ({}))).error ||
-              "PDF page unavailable",
+              t("pdfPreview.pageUnavailable"),
           );
         const count = Number(response.headers.get("X-PDF-Page-Count"));
         const blob = await response.blob();
@@ -51,19 +53,19 @@ export default function PdfPreview({ doc }: { doc: Doc }) {
       <div className="pdf-navigation">
         <button
           className="icon"
-          aria-label="Previous PDF page"
+          aria-label={t("pdfPreview.previousPdfPage")}
           disabled={page === 1 || loading}
           onClick={() => setPage(page - 1)}
         >
           <ChevronLeft size={16} />
         </button>
         <span aria-live="polite">
-          Page {page}
-          {pages ? ` of ${pages}` : ""}
+          {t("pdfPreview.page")}{" "}{page}
+          {pages ? " " + t("pdfPreview.ofPages", { pages }) : ""}
         </span>
         <button
           className="icon"
-          aria-label="Next PDF page"
+          aria-label={t("pdfPreview.nextPdfPage")}
           disabled={!pages || page >= pages || loading}
           onClick={() => setPage(page + 1)}
         >
@@ -73,19 +75,19 @@ export default function PdfPreview({ doc }: { doc: Doc }) {
           href={fileUrl(doc)}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="Open original PDF"
+          aria-label={t("pdfPreview.openOriginalPdf")}
         >
           <ExternalLink size={15} />
         </a>
       </div>
       {loading && (
         <p className="secondary" role="status">
-          Loading page {page}…
+          {t("pdfPreview.loadingPage")}{" "}{page}…
         </p>
       )}
       {error && (
         <p className="notice" role="status">
-          PDF page preview unavailable. {error}.{" "}
+          {t("pdfPreview.pdfPagePreviewUnavailable")}{" "}{error}.{" "}
           <a
             href={fileUrl(doc, true)}
             onClick={(e) => {
@@ -93,16 +95,15 @@ export default function PdfPreview({ doc }: { doc: Doc }) {
               void downloadOriginal(doc);
             }}
           >
-            Download PDF
-          </a>
+            {t("pdfPreview.downloadPdf")}</a>
         </p>
       )}
       {url && (
         <img
           className="image-preview pdf-page-preview"
-          alt={`Page ${page} of ${doc.filename}`}
+          alt={t("pdfPreview.pageOfFile", { page, name: doc.filename })}
           src={url}
-          onError={() => setError("PDF page preview unavailable")}
+          onError={() => setError(t("pdfPreview.pagePreviewUnavailable"))}
         />
       )}
     </div>

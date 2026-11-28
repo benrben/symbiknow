@@ -4,18 +4,19 @@ import { LibraryIcon as FileText, UnfiledIcon as Inbox } from "../../../shared/c
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { folderCounts } from "../../../shared/api/client";
 import { preferenceKey, readSaved, save } from "../../../shared/presentation/format";
+import { useT, useBrand } from "../../../shared/words";
+import { BrandMark } from "../../../shared/components/BrandMark";
 export function Logo() {
+  const t = useT();
+  const { logoSrc } = useBrand();
   return (
     <span className="logo">
-      <img
-        className="logo-symbol"
-        src="/icons/symbiknow.svg"
-        alt=""
-        width={32}
-        height={32}
-      />
-      Symbiknow
-    </span>
+      {logoSrc ? (
+        <img className="logo-symbol" src={logoSrc} alt="" width={32} height={32} />
+      ) : (
+        <BrandMark className="logo-symbol" size={32} />
+      )}
+      {t("sidebar.brandName")}</span>
   );
 }
 export default function Sidebar(p: {
@@ -27,10 +28,13 @@ export default function Sidebar(p: {
   libraryId?: string;
   total: number;
   status: string;
+  /** True when the status line needs no mention (defaults to the plain "Your library" text). */
+  quiet?: boolean;
   onChoose: (folder?: string, recent?: boolean) => void;
   onDelete: (folder: string, count: number) => void;
   onEdit: (action: "rename-folder" | "move-folder", folder: string) => void;
 }) {
+  const t = useT();
   const [expanded, setExpanded] = useState<string[]>([]),
     [focused, setFocused] = useState("");
   const [folderQuery, setFolderQuery] = useState("");
@@ -113,20 +117,19 @@ export default function Sidebar(p: {
         <button
           ref={menuButton}
           className="mobile-navigation-toggle"
-          aria-label="Folders — toggle library navigation"
+          aria-label={t("sidebar.foldersToggleLibraryNavigation")}
           aria-expanded={navigationOpen}
           aria-controls={navigationId}
           onClick={() => setNavigationOpen((v) => !v)}
         >
           <Folder size={16} />
-          Folders
-          <ChevronDown size={14} />
+          {t("sidebar.folders")}<ChevronDown size={14} />
         </button>
       </div>
-      <nav id={navigationId} aria-label="Library navigation">
+      <nav id={navigationId} aria-label={t("sidebar.libraryNavigation")}>
         <button
-          aria-label={`All files ${p.total}`}
-          aria-description={`${p.total} files`}
+          aria-label={t("sidebar.allFilesCount", { count: p.total })}
+          aria-description={t("sidebar.filesCount", { count: p.total })}
           aria-current={
             p.folder === undefined && !p.recent ? "page" : undefined
           }
@@ -134,7 +137,7 @@ export default function Sidebar(p: {
           onClick={() => choose()}
         >
           <FileText size={16} />
-          <span>All files</span>
+          <span>{t("sidebar.allFiles")}</span>
           <small aria-hidden="true"> {p.total}</small>
         </button>
         <button
@@ -143,29 +146,29 @@ export default function Sidebar(p: {
           onClick={() => choose(undefined, true)}
         >
           <Clock3 />
-          <span>Recent</span>
+          <span>{t("sidebar.recent")}</span>
         </button>
         <button
-          aria-label={`Unfiled ${counts[""] || 0}`}
-          aria-description={`${counts[""] || 0} files`}
+          aria-label={t("sidebar.unfiledCount", { count: counts[""] || 0 })}
+          aria-description={t("sidebar.filesCount", { count: counts[""] || 0 })}
           aria-current={p.folder === "" && !p.recent ? "page" : undefined}
           className={p.folder === "" && !p.recent ? "active" : ""}
           onClick={() => choose("")}
         >
           <Inbox size={16} />
-          <span>Unfiled</span>
+          <span>{t("sidebar.unfiled")}</span>
           <small aria-hidden="true"> {counts[""] || 0}</small>
         </button>
-        <h2>Folders</h2>
+        <h2>{t("sidebar.folders")}</h2>
         {(p.onNextTaxonomy || p.onFirstTaxonomy) && <div>
-          {p.onFirstTaxonomy && <button onClick={p.onFirstTaxonomy}>First folders</button>}
-          {p.onNextTaxonomy && <button onClick={p.onNextTaxonomy}>Next folders and groups</button>}
+          {p.onFirstTaxonomy && <button onClick={p.onFirstTaxonomy}>{t("sidebar.firstFolders")}</button>}
+          {p.onNextTaxonomy && <button onClick={p.onNextTaxonomy}>{t("sidebar.nextFoldersAndGroups")}</button>}
         </div>}
         <input
           className="sidebar-folder-search"
           type="search"
-          aria-label="Find a folder"
-          placeholder="Find a folder…"
+          aria-label={t("sidebar.findAFolder")}
+          placeholder={t("sidebar.findAFolder2")}
           value={folderQuery}
           onChange={(e) => {
             setFolderQuery(e.target.value);
@@ -173,9 +176,9 @@ export default function Sidebar(p: {
           }}
         />
         {folderQuery && !visible.length && (
-          <p role="status">No matching folders.</p>
+          <p role="status">{t("sidebar.noMatchingFolders")}</p>
         )}
-        <div role="tree" aria-label="Folders">
+        <div role="tree" aria-label={t("sidebar.folders")}>
           {visible.map((f) => {
             const depth = f.split(" / ").length,
               children = paths.some((path) => path.startsWith(f + " / "));
@@ -234,9 +237,7 @@ export default function Sidebar(p: {
               >
                 <button
                   className="disclosure icon"
-                  aria-label={
-                    (expanded.includes(f) ? "Collapse " : "Expand ") + f
-                  }
+                  aria-label={t(expanded.includes(f) ? "sidebar.collapseFolder" : "sidebar.expandFolder", { name: f })}
                   tabIndex={-1}
                   disabled={!children}
                   onClick={() => {
@@ -253,7 +254,7 @@ export default function Sidebar(p: {
                 </button>
                 <button
                   className="folder-label"
-                  aria-label={`${f} ${counts[f]}`}
+                  aria-label={t("sidebar.folderCount", { name: f, count: counts[f] })}
                   tabIndex={-1}
                   onClick={() => {
                     choose(f);
@@ -269,7 +270,7 @@ export default function Sidebar(p: {
                   <Menu.Trigger asChild>
                     <button
                       className="icon folder-menu"
-                      aria-label={"Folder actions for " + f}
+                      aria-label={t("sidebar.folderActionsFor", { name: f })}
                     >
                       <MoreHorizontal size={16} />
                     </button>
@@ -286,20 +287,17 @@ export default function Sidebar(p: {
                       <Menu.Item
                         onSelect={() => p.onEdit("rename-folder", f)}
                       >
-                        <Pencil size={14} aria-hidden="true" /> Rename…
-                      </Menu.Item>
+                        <Pencil size={14} aria-hidden="true" /> {t("sidebar.rename")}</Menu.Item>
                       <Menu.Item
                         onSelect={() => p.onEdit("move-folder", f)}
                       >
-                        <FolderInput size={14} aria-hidden="true" /> Move to…
-                      </Menu.Item>
+                        <FolderInput size={14} aria-hidden="true" /> {t("sidebar.moveTo")}</Menu.Item>
                       <Menu.Separator className="menu-separator" />
                       <Menu.Item
                         className="menu-danger"
                         onSelect={() => p.onDelete(f, counts[f])}
                       >
-                        <Trash2 size={14} aria-hidden="true" /> Remove folder…
-                      </Menu.Item>
+                        <Trash2 size={14} aria-hidden="true" /> {t("sidebar.removeFolder")}</Menu.Item>
                     </Menu.Content>
                   </Menu.Portal>
                 </Menu.Root>
@@ -311,8 +309,7 @@ export default function Sidebar(p: {
       <div className="local-library">
         <HardDrive size={18} />
         <div>
-          Local library
-          {p.status !== "Your library" && <small>
+          {t("sidebar.localLibrary")}{!(p.quiet ?? p.status === "Your library") && <small>
             <span
               className={
                 p.status === "Up to date" ? "status-dot" : "status-dot pending"

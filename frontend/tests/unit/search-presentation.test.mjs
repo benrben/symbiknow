@@ -1,19 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import ts from "typescript";
-const source = await readFile(
-  new URL("../../src/features/search/presentation.ts", import.meta.url),
-  "utf8",
-);
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ES2022,
-  },
-});
-const { answerSureness, emptySearchMessage, reconcileSearchMatches, sortSearchMatches, unavailableAnswerMessage } = await import(
-  "data:text/javascript;base64," + Buffer.from(outputText).toString("base64")
+import { loadModule } from "./support/bundle.mjs";
+const { answerSureness, emptySearchMessage, reconcileSearchMatches, sortSearchMatches, unavailableAnswerMessage } = await loadModule(
+  "../../../src/features/search/presentation.ts",
 );
 
 test("date sorting uses instants and keeps unknown dates last in either direction", () => {

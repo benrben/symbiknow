@@ -8,11 +8,13 @@ import {
   type LineNote,
 } from "../../shared/api/client";
 import "./notes.css";
+import { useT } from "../../shared/words";
 
 const LIMIT = 200;
 
 /** Every open note in the library, grouped by file. Each note opens its file in the reader. */
 export default function LibraryNotes({ onOpen }: { onOpen: (doc: Doc) => void }) {
+  const t = useT();
   const revision = useDataRevision();
   const [open, setOpen] = useState(false);
   const [notes, setNotes] = useState<LineNote[]>([]);
@@ -41,17 +43,16 @@ export default function LibraryNotes({ onOpen }: { onOpen: (doc: Doc) => void })
   const docOf = (n: LineNote): Doc => ({
     document_id: n.document_id,
     version: n.version,
-    filename: n.filename || "File",
+    filename: n.filename || t("libraryNotes.file"),
     mime_type: n.mime_type || "text/plain",
   });
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        <button className="notes-trigger" title="Lines that someone should check">
+        <button className="notes-trigger" title={t("libraryNotes.linesThatSomeoneShouldCheck")}>
           <NotebookPen size={16} aria-hidden="true" />
-          Notes
-          {ready && notes.length > 0 && (
-            <span className="status-pill" aria-label={`${count} open notes`}>
+          {t("libraryNotes.notes")}{ready && notes.length > 0 && (
+            <span className="status-pill" aria-label={t("libraryNotes.openNotesCount", { count })}>
               {count}
             </span>
           )}
@@ -62,13 +63,12 @@ export default function LibraryNotes({ onOpen }: { onOpen: (doc: Doc) => void })
         <Dialog.Content className="reset-dialog notes-dialog">
           <div className="search-options-heading">
             <div>
-              <Dialog.Title>Notes</Dialog.Title>
+              <Dialog.Title>{t("libraryNotes.notes")}</Dialog.Title>
               <Dialog.Description>
-                Lines in your files that someone should check. Your files change only when you edit them.
-              </Dialog.Description>
+                {t("libraryNotes.linesInYourFilesThat")}</Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <button className="icon" aria-label="Close notes">
+              <button className="icon" aria-label={t("libraryNotes.closeNotes")}>
                 <X size={18} />
               </button>
             </Dialog.Close>
@@ -77,14 +77,12 @@ export default function LibraryNotes({ onOpen }: { onOpen: (doc: Doc) => void })
             <p className="notice error" role="alert">
               {error}{" "}
               <button type="button" onClick={() => setAgain((n) => n + 1)}>
-                Retry
-              </button>
+                {t("libraryNotes.retry")}</button>
             </p>
           )}
           {!error && ready && !notes.length && (
             <p className="secondary">
-              No open notes. A note appears when a saved change may make a line in another file out of date.
-            </p>
+              {t("libraryNotes.noOpenNotesANote")}</p>
           )}
           {[...groups].map(([id, list]) => {
             const doc = docOf(list[0]);
@@ -102,7 +100,7 @@ export default function LibraryNotes({ onOpen }: { onOpen: (doc: Doc) => void })
                           onOpen({ ...doc, version: n.version });
                         }}
                       >
-                        <small>Line {n.line_number}</small>
+                        <small>{t("libraryNotes.line")}{" "}{n.line_number}</small>
                         <span>{n.message}</span>
                       </button>
                     </li>

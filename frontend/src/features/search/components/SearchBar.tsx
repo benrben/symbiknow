@@ -8,6 +8,7 @@ import {
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState, type RefObject, type ReactNode } from "react";
 import { folderCounts } from "../../../shared/api/client";
+import { useT } from "../../../shared/words";
 export type Mode = "semantic" | "grep";
 type SearchStyle = Mode | "exact";
 export default function SearchBar(p: {
@@ -30,6 +31,7 @@ export default function SearchBar(p: {
   submitted: boolean;
   actions: ReactNode;
 }) {
+  const t = useT();
   const [folderQuery, setFolderQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchStyle, setSearchStyle] = useState<SearchStyle>(p.mode);
@@ -60,50 +62,50 @@ export default function SearchBar(p: {
             }
           }}
         >
-          <div className="search-ask-switch" role="group" aria-label="Search or ask">
-            <button type="button" aria-pressed={!p.evaluate} onClick={() => p.onEvaluate(false)}><Search size={14}/>Search</button>
-            <button type="button" aria-pressed={p.evaluate} onClick={() => p.onEvaluate(true)}><Sparkles size={14}/>Ask</button>
+          <div className="search-ask-switch" role="group" aria-label={t("searchBar.searchOrAsk")}>
+            <button type="button" aria-pressed={!p.evaluate} onClick={() => p.onEvaluate(false)}><Search size={14}/>{t("searchBar.search")}</button>
+            <button type="button" aria-pressed={p.evaluate} onClick={() => p.onEvaluate(true)}><Sparkles size={14}/>{t("searchBar.ask")}</button>
           </div>
           <input
             ref={p.inputRef}
-            aria-label="Search your knowledge"
-            placeholder={p.evaluate ? "Ask a question about your files…" : searchStyle === "exact" ? "Search exact text…" : p.mode === "grep" ? 'grep -in "your pattern"' : p.folder ? "Search in " + p.folder.split(" / ").at(-1) : "Find an idea, a file, a connection…"}
+            aria-label={t("searchBar.searchYourKnowledge")}
+            placeholder={p.evaluate ? t("searchBar.askAQuestionAboutYour") : searchStyle === "exact" ? t("searchBar.searchExactText") : p.mode === "grep" ? t("searchBar.grepInYourPattern") : p.folder ? t("searchBar.searchIn", { folder: p.folder.split(" / ").at(-1) ?? "" }) : t("searchBar.findAnIdeaAFile")}
             value={p.query}
             onChange={(e) => p.onQuery(e.target.value)}
           />
           {p.query || p.submitted ? (
             <button
               type="button"
-              title="Clear search"
-              aria-label="Clear search"
+              title={t("searchBar.clearSearch")}
+              aria-label={t("searchBar.clearSearch")}
               className="icon"
               onClick={p.onClear}
             >
               <X size={16} />
             </button>
           ) : (
-            <kbd>⌘ K</kbd>
+            <kbd>{t("searchBar.k")}</kbd>
           )}
-          <button className="search-submit" type="submit" aria-label={p.evaluate ? "Ask" : "Run search"}>↵</button>
+          <button className="search-submit" type="submit" aria-label={p.evaluate ? t("searchBar.ask") : t("searchBar.runSearch")}>↵</button>
         </form>
-        {!p.evaluate ? <select className="search-method-select" aria-label="Search mode" title="Search mode" value={searchStyle} onChange={e => {
+        {!p.evaluate ? <select className="search-method-select" aria-label={t("searchBar.searchMode")} title={t("searchBar.searchMode")} value={searchStyle} onChange={e => {
           const next = e.target.value as SearchStyle;
           setSearchStyle(next);
           p.onMode(next === "semantic" ? "semantic" : "grep");
-        }}><option value="semantic">Semantic</option><option value="exact">Exact text</option><option value="grep">Advanced grep</option></select>
-          : <span className="ask-method" role="status" title="Ask finds the best passages by meaning and checks them on this computer. Nothing is sent anywhere. Switch to Search to change the mode.">Semantic + local check</span>}
-        {!p.evaluate && searchStyle === "exact" && <div className="exact-search-options" role="group" aria-label="Exact text options">
-          <label><input type="checkbox" checked={matchCase} onChange={e => setMatchCase(e.target.checked)} /> Match case</label>
-          <label><input type="checkbox" checked={wholeWord} onChange={e => setWholeWord(e.target.checked)} /> Whole word</label>
+        }}><option value="semantic">{t("searchBar.semantic")}</option><option value="exact">{t("searchBar.exactText")}</option><option value="grep">{t("searchBar.advancedGrep")}</option></select>
+          : <span className="ask-method" role="status" title={t("searchBar.askFindsTheBestPassages")}>{t("searchBar.semanticLocalCheck")}</span>}
+        {!p.evaluate && searchStyle === "exact" && <div className="exact-search-options" role="group" aria-label={t("searchBar.exactTextOptions")}>
+          <label><input type="checkbox" checked={matchCase} onChange={e => setMatchCase(e.target.checked)} /> {t("searchBar.matchCase")}</label>
+          <label><input type="checkbox" checked={wholeWord} onChange={e => setWholeWord(e.target.checked)} /> {t("searchBar.wholeWord")}</label>
         </div>}
         <Dialog.Root open={filtersOpen} onOpenChange={setFiltersOpen}>
           <Dialog.Trigger asChild>
             <button
               className="filters-button"
-              aria-label={`Search scope and filters${filterCount ? ` ${filterCount}` : ""}`}
+              aria-label={filterCount ? t("searchBar.scopeAndFiltersCount", { count: filterCount }) : t("searchBar.scopeAndFilters")}
             >
               <SlidersHorizontal size={16} />
-              <span className="filters-label">Filters</span>
+              <span className="filters-label">{t("searchBar.filters")}</span>
               {filterCount > 0 && (
                 <span className="filter-count"> {filterCount}</span>
               )}
@@ -114,44 +116,40 @@ export default function SearchBar(p: {
             <Dialog.Content className="reset-dialog search-options-dialog">
               <div className="search-options-heading">
                 <div>
-                  <Dialog.Title>Search filters</Dialog.Title>
+                  <Dialog.Title>{t("searchBar.searchFilters")}</Dialog.Title>
                   <Dialog.Description>
-                    Choose where to search and how to find relevant files. Use Browse all originals in Library actions to filter saved files by project or search status.
-                  </Dialog.Description>
+                    {t("searchBar.chooseWhereToSearchAnd")}</Dialog.Description>
                 </div>
                 <Dialog.Close asChild>
-                  <button className="icon" aria-label="Close search filters">
+                  <button className="icon" aria-label={t("searchBar.closeSearchFilters")}>
                     <X size={18} />
                   </button>
                 </Dialog.Close>
               </div>
               <label className="field-label" htmlFor="find-folder">
-                Folder
-              </label>
+                {t("searchBar.folder")}</label>
               <input
                 id="find-folder"
                 className="folder-picker-search"
-                placeholder="Find folder…"
+                placeholder={t("searchBar.findFolder")}
                 value={folderQuery}
                 onChange={(e) => setFolderQuery(e.target.value)}
               />
               <div
                 className="folder-options"
                 role="group"
-                aria-label="Search folder"
+                aria-label={t("searchBar.searchFolder")}
               >
                 <button
                   aria-pressed={p.folder === undefined}
                   onClick={() => p.onFolder(undefined)}
                 >
-                  All files
-                </button>
+                  {t("searchBar.allFiles")}</button>
                 <button
                   aria-pressed={p.folder === ""}
                   onClick={() => p.onFolder("")}
                 >
-                  Unfiled
-                </button>
+                  {t("searchBar.unfiled")}</button>
                 {paths.map((f) => (
                   <button
                     key={f}
@@ -167,27 +165,25 @@ export default function SearchBar(p: {
                   </button>
                 ))}
                 {folderQuery && !paths.length && (
-                  <p className="secondary">No matching folders.</p>
+                  <p className="secondary">{t("searchBar.noMatchingFolders")}</p>
                 )}
               </div>
               <label className="field-label" htmlFor="search-group">
-                Topic group
-              </label>
+                {t("searchBar.topicGroup")}</label>
               <select
                 id="search-group"
-                aria-label="Topic group"
+                aria-label={t("searchBar.topicGroup")}
                 value={p.group || ""}
                 onChange={(e) => p.onGroup(e.target.value || undefined)}
               >
-                <option value="">All groups</option>
+                <option value="">{t("searchBar.allGroups")}</option>
                 {p.groups.map((g) => (
                   <option key={g}>{g}</option>
                 ))}
               </select>
               <p className="field-help">
-                Topics describe subjects across folders. A folder is placement, not project ownership.
-              </p>
-              <p className="field-help">Search finds passages by meaning, exact text, or advanced grep. Ask finds passages by meaning and checks on this computer whether one of them answers your question.</p>
+                {t("searchBar.topicsDescribeSubjectsAcrossFolders")}</p>
+              <p className="field-help">{t("searchBar.searchFindsPassagesByMeaning")}</p>
               <div className="search-options-footer">
                 <button
                   onClick={() => {
@@ -196,33 +192,32 @@ export default function SearchBar(p: {
                     setFolderQuery("");
                   }}
                 >
-                  Clear filters
-                </button>
+                  {t("searchBar.clearFilters")}</button>
                 <Dialog.Close asChild>
-                  <button className="primary">Done</button>
+                  <button className="primary">{t("searchBar.done")}</button>
                 </Dialog.Close>
               </div>
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
-        <button className="import-button primary" aria-label="Import" title="Import files" onClick={p.add}>
+        <button className="import-button primary" aria-label={t("searchBar.import")} title={t("searchBar.importFiles")} onClick={p.add}>
           <Upload size={16} />
-          <span className="import-label">Import</span>
+          <span className="import-label">{t("searchBar.import")}</span>
         </button>
         {p.actions}
       </header>
       {(p.evaluate || searchStyle === "grep") && <div className="tool-explanation" role="note"><span>{p.evaluate
-        ? "Ask reads the best matching files on this computer and shows the passage that answers your question, if there is one."
-        : 'Advanced grep searches extracted text in the current scope. Example: grep -in "cache" · Supports -i, -F, -E, -w, -x, -v, -n and -e. No file paths or shell operators.'}</span></div>}
+        ? t("searchBar.askReadsTheBestMatching")
+        : t("searchBar.advancedGrepSearchesExtractedText")}</span></div>}
       {(p.folder !== undefined || p.group) && (
-        <div className="scope-chips" aria-label="Current search scope">
+        <div className="scope-chips" aria-label={t("searchBar.currentSearchScope")}>
           {p.folder !== undefined && (
             <button
-              title={p.folder || "Unfiled"}
+              title={p.folder || t("searchBar.unfiled")}
               onClick={() => p.onFolder(undefined)}
-              aria-label={`Clear folder scope: ${p.folder || "Unfiled"}`}
+              aria-label={t("searchBar.clearFolderScope", { folder: p.folder || t("searchBar.unfiled") })}
             >
-              <span>{p.folder || "Unfiled"}</span>
+              <span>{p.folder || t("searchBar.unfiled")}</span>
               <X size={13} />
             </button>
           )}
@@ -230,9 +225,9 @@ export default function SearchBar(p: {
             <button
               title={p.group}
               onClick={() => p.onGroup(undefined)}
-              aria-label={`Clear group filter: Group: ${p.group}`}
+              aria-label={t("searchBar.clearGroupFilter", { group: p.group })}
             >
-              <span>Group: {p.group}</span>
+              <span>{t("searchBar.group")}{" "}{p.group}</span>
               <X size={13} />
             </button>
           )}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { api, folderCounts, type Doc } from "../../../shared/api/client";
 import "./organization.css";
+import { useT } from "../../../shared/words";
 export type OrganizationTarget =
   | { action: "rename-folder" | "move-folder"; folder: string }
   | { action: "move-documents"; docs: Doc[] };
@@ -14,6 +15,7 @@ export default function OrganizationDialog(p: {
     folder: string;
   }) => Promise<void>;
 }) {
+  const t = useT();
   const [value, setValue] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -44,12 +46,10 @@ export default function OrganizationDialog(p: {
           }}
         >
           <Dialog.Title>
-            {rename ? "Rename folder" : "Move to folder"}
+            {rename ? t("organizationDialog.renameFolder") : t("organizationDialog.moveToFolder")}
           </Dialog.Title>
           <Dialog.Description>
-            Logical folders only. Original files and version history stay
-            intact.
-          </Dialog.Description>
+            {t("organizationDialog.logicalFoldersOnlyOriginalFiles")}</Dialog.Description>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -80,17 +80,17 @@ export default function OrganizationDialog(p: {
             }}
           >
             <label className="destination-label">
-              {rename ? "Name" : "Existing folder or new path"}
+              {rename ? t("organizationDialog.name") : t("organizationDialog.existingFolderOrNewPath")}
               <input
                 ref={input}
-                aria-label={rename ? "Folder name" : "Destination folder"}
+                aria-label={rename ? t("organizationDialog.folderName") : t("organizationDialog.destinationFolder")}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 list={rename ? undefined : "folder-destinations"}
                 placeholder={
                   p.target?.action === "move-documents"
-                    ? "Empty for Unfiled"
-                    : "Empty for library root"
+                    ? t("organizationDialog.emptyForUnfiled")
+                    : t("organizationDialog.emptyForLibraryRoot")
                 }
               />
             </label>
@@ -102,7 +102,7 @@ export default function OrganizationDialog(p: {
                 ))}
             </datalist>
             {!rename && (
-              <p className="secondary">Separate folder levels with /.</p>
+              <p className="secondary">{t("organizationDialog.separateFolderLevelsWith")}</p>
             )}
             {error && (
               <p role="alert" className="error">
@@ -111,13 +111,12 @@ export default function OrganizationDialog(p: {
             )}
             <div className="dialog-actions">
               <button type="button" disabled={busy} onClick={p.onClose}>
-                Cancel
-              </button>
+                {t("organizationDialog.cancel")}</button>
               <button
                 className="primary"
                 disabled={busy || (rename && !value.trim())}
               >
-                {busy ? "Saving…" : rename ? "Rename" : "Move"}
+                {busy ? t("organizationDialog.saving") : rename ? t("organizationDialog.rename") : t("organizationDialog.move")}
               </button>
             </div>
           </form>

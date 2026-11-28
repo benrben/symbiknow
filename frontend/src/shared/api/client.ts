@@ -1,5 +1,6 @@
 import type { JobResponse } from "./contracts.generated";
-import { runtime, apiUrl, rebaseServerUrl } from "../runtime";
+import { runtime, apiUrl } from "../runtime";
+import { tNow as t, type T, type WordKey } from "../words";
 import { useSyncExternalStore } from "react";
 import type { Doc, Evidence, Link, Library, CardPreview, LineNote, NotesPage } from "./contracts.generated.ts";
 export type {
@@ -34,23 +35,20 @@ export function linkKey(link: Link) {
 export function uniqueLinks(links: Link[]) {
   return [...new Map(links.map((link) => [linkKey(link), link])).values()];
 }
-export function indexingLabel(status?: string) {
-  return (
-    (
-      {
-        indexed: "Stored · Searchable",
-        pending: "Stored · Indexing queued",
-        queued: "Stored · Indexing queued",
-        indexing: "Stored · Indexing in progress",
-        unregistered: "Stored · Not yet registered for search",
-        empty: "Stored · Empty / no extracted content",
-        unsupported: "Stored · Unsupported format · Download available",
-        failed: "Stored · Indexing failed",
-        disabled: "Stored · Indexing disabled",
-        needs_description: "Stored · Needs a description to be searchable",
-      } as Record<string, string>
-    )[status || ""] || "Stored · Search status not reported"
-  );
+export function indexingLabel(status?: string, translate: T = t) {
+  const key = ({
+    indexed: "indexing.indexed",
+    pending: "indexing.queued",
+    queued: "indexing.queued",
+    indexing: "indexing.inProgress",
+    unregistered: "indexing.unregistered",
+    empty: "indexing.empty",
+    unsupported: "indexing.unsupported",
+    failed: "indexing.failed",
+    disabled: "indexing.disabled",
+    needs_description: "indexing.needsDescription",
+  } as Record<string, WordKey>)[status || ""] || "indexing.unknown";
+  return translate(key);
 }
 // One bounded data owner for all component reads. Revisions include same-head
 // extraction changes; response text stays in memory and never localStorage.
@@ -154,7 +152,7 @@ export async function waitForJob<T>(job: Job<T>, signal?: AbortSignal, progress?
     }
     if (job.result) progress?.(job.result);
     if (job.status === "completed") return job.result as T;
-    if (job.status === "failed") throw new Error(job.error || "Job failed");
+    if (job.status === "failed") throw new Error(job.error || t("client.jobFailed"));
     await abortable(new Promise(resolve => setTimeout(resolve, delay)), signal);
     delay = Math.min(3000, delay * 2);
     job = await api<Job<T>>("job?id=" + encodeURIComponent(job.job_id), undefined, signal);
@@ -186,7 +184,7 @@ export async function api<T>(
   if (retained && retained.until > Date.now()) return abortable(Promise.resolve(structuredClone(retained.value) as T), signal);
   const existing = read && inFlight.get(key);
   if (existing && !existing.controller.signal.aborted) return consume<T>(existing, signal);
-  if (read && inFlight.size >= 128) throw new Error("Too many pending library reads; retry shortly");
+  if (read && inFlight.size >= 128) throw new Error(t("client.tooManyReads"));
   const revision = readRevision;
   const epoch = readEpoch;
   const controller = new AbortController();
@@ -201,7 +199,7 @@ export async function api<T>(
       } : {}),
     });
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ error: "Request failed" }));
+      const error = await response.json().catch(() => ({ error: t("client.requestFailed") }));
       throw new Error(error.error);
     }
     let value = await response.json();
@@ -266,8 +264,8 @@ export const pdfPageUrl = (d: Pick<Doc, "document_id" | "version">, page: number
 export function location(e: Evidence) {
   const page = e.provenance.page ?? e.provenance.pages?.[0]?.page_no;
   return page
-    ? `Page ${page}`
-    : e.provenance.headings?.join(" › ") || "Passage";
+    ? t("client.pageNumber", { page })
+    : e.provenance.headings?.join(" › ") || t("client.passage");
 }
 export function hashFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -279,7 +277,7 @@ export function hashFile(file: File): Promise<string> {
     };
     worker.onerror = () => {
       worker.terminate();
-      reject(new Error("File hashing failed"));
+      reject(new Error(t("client.hashingFailed")));
     };
     worker.postMessage(file);
   });
@@ -346,9 +344,7 @@ export async function uploadFile(
   limits = { max_file_bytes: 268435456, max_chunk_bytes: 262144 },
 ) {
   if (file.size > limits.max_file_bytes)
-    throw new Error(
-      `File exceeds ${limits.max_file_bytes / 1048576} MiB limit`,
-    );
+    throw new Error(t("client.fileTooLarge", { mib: limits.max_file_bytes / 1048576 }));
   const hash = await hashFile(file);
   const request_id = options.requestId || crypto.randomUUID();
   let result: UploadReceipt | undefined;
@@ -397,7 +393,7 @@ export async function uploadFile(
     );
     if (!file.size) break;
   }
-  if (!result) throw new Error("Upload finished without a stored receipt; retry to check the same upload.");
+  if (!result) throw new Error(t("client.uploadNoReceipt"));
   return result;
 }
 
@@ -422,11 +418,11 @@ export async function readOriginalText(doc: Doc, signal?: AbortSignal) {
     }
     if (!response.ok) {
       const result = await response.json().catch(() => ({}));
-      throw new Error(result.error || "Preview unavailable");
+      throw new Error(result.error || t("client.previewUnavailable"));
     }
     if (Number(response.headers.get("Content-Length")) > limit) {
       await response.body?.cancel();
-      throw new Error("This text file is too large for an inline preview. Download the original to read it.");
+      throw new Error(t("client.textTooLarge"));
     }
     // Enforce the preview bound even when the server streams without a length.
     const reader = response.body?.getReader();
@@ -441,13 +437,13 @@ export async function readOriginalText(doc: Doc, signal?: AbortSignal) {
         bytes += chunk.value.byteLength;
         if (bytes > limit) {
           await reader.cancel();
-          throw new Error("This text file is too large for an inline preview. Download the original to read it.");
+          throw new Error(t("client.textTooLarge"));
         }
         parts.push(decoder.decode(chunk.value, { stream: true }));
       }
     } finally { reader.releaseLock(); }
   }
-  throw new Error("Original preparation did not finish. Retry the preview or download the original.");
+  throw new Error(t("client.originalNotReady"));
 }
 export async function downloadOriginal(doc: Doc) {
   await prepareOriginal(doc);

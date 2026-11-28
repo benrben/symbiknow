@@ -12,6 +12,7 @@ import {
   type TaxonomyPage as Taxonomy,
 } from "../../../shared/api/client";
 import "./audit-clarity.css";
+import { useT, type WordKey } from "../../../shared/words";
 
 const dimensions = ["project", "folder", "topic", "status"] as const;
 const names = {
@@ -33,6 +34,7 @@ export default function OriginalInventory(p: {
   onOpenChange: (open: boolean) => void;
   onOpen: (doc: Doc) => void;
 }) {
+  const t = useT();
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [cursor, setCursor] = useState<string>();
   const [page, setPage] = useState<Page>();
@@ -119,36 +121,31 @@ export default function OriginalInventory(p: {
         <Dialog.Content className="reset-dialog original-inventory">
           <header>
             <div>
-              <Dialog.Title>Browse all originals</Dialog.Title>
+              <Dialog.Title>{t("originalInventory.browseAllOriginals")}</Dialog.Title>
               <Dialog.Description>
-                Every saved current original, including files without searchable
-                text.
-              </Dialog.Description>
+                {t("originalInventory.everySavedCurrentOriginalIncluding")}</Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <button className="icon" aria-label="Close original inventory">
+              <button className="icon" aria-label={t("originalInventory.closeOriginalInventory")}>
                 <X size={18} />
               </button>
             </Dialog.Close>
           </header>
           <p className="field-help">
-            Project is ownership. Folder is placement. Topics describe subjects.
-            Connections record evidence between two versions. These are separate
-            choices.
-          </p>
+            {t("originalInventory.projectIsOwnershipFolderIs")}</p>
           <div className="inventory-filters">
             {dimensions.map((dimension) => (
               <label key={dimension}>
                 {dimension === "status"
-                  ? "Search status"
-                  : dimension[0].toUpperCase() + dimension.slice(1)}
+                  ? t("originalInventory.searchStatus")
+                  : t(("originalInventory.dimension." + dimension) as WordKey)}
                 <select
-                  aria-label={`Inventory ${dimension}`}
+                  aria-label={t("originalInventory.inventoryDimension", { name: t(("originalInventory.dimension." + dimension) as WordKey) })}
                   value={filters[dimension] ?? "*"}
                   onChange={(event) => change(dimension, event.target.value)}
                 >
-                  <option value="*">All {names[dimension]}</option>
-                  {dimension === "folder" && <option value="">Unfiled</option>}
+                  <option value="*">{t("originalInventory.allOfDimension", { name: t(("originalInventory.dimensionPlural." + dimension) as WordKey) })}</option>
+                  {dimension === "folder" && <option value="">{t("originalInventory.unfiled")}</option>}
                   {facets
                     .filter(
                       (f) =>
@@ -157,27 +154,24 @@ export default function OriginalInventory(p: {
                     )
                     .map((f) => (
                       <option key={f.id} value={f.id}>
-                        {f.name || "Unassigned"} ({f.count})
+                        {f.name || t("originalInventory.unassigned")} ({f.count})
                       </option>
                     ))}
                 </select>
               </label>
             ))}
           </div>
-          {facetLoading && <p role="status">Loading filter choices…</p>}
+          {facetLoading && <p role="status">{t("originalInventory.loadingFilterChoices")}</p>}
           <p className="field-help">
-            Filter counts describe the whole library. Selected filters are
-            combined.
-          </p>
+            {t("originalInventory.filterCountsDescribeTheWhole")}</p>
           {nextFacet && (
             <button onClick={() => setFacetCursor(nextFacet)}>
-              Load more filter choices
-            </button>
+              {t("originalInventory.loadMoreFilterChoices")}</button>
           )}
           {taxonomyError && (
             <p role="alert">
-              Filter choices: {taxonomyError}{" "}
-              <button onClick={restart}>Refresh choices</button>
+              {t("originalInventory.filterChoices")}{" "}{taxonomyError}{" "}
+              <button onClick={restart}>{t("originalInventory.refreshChoices")}</button>
             </p>
           )}
           <div className="inventory-controls">
@@ -187,28 +181,26 @@ export default function OriginalInventory(p: {
                 setCursor(undefined);
               }}
             >
-              Clear inventory filters
-            </button>
-            <button onClick={restart}>Refresh inventory</button>
+              {t("originalInventory.clearInventoryFilters")}</button>
+            <button onClick={restart}>{t("originalInventory.refreshInventory")}</button>
           </div>
-          {loading && <p role="status">Loading saved originals…</p>}
+          {loading && <p role="status">{t("originalInventory.loadingSavedOriginals")}</p>}
           {error && (
             <p role="alert">
-              {error} <button onClick={restart}>Restart inventory</button>
+              {error} <button onClick={restart}>{t("originalInventory.restartInventory")}</button>
             </p>
           )}
           {page && (
             <>
               <p role="status">
-                {page.total_originals} originals saved in the library ·{" "}
-                {page.documents.length} on this page
-                {Object.keys(filters).length ? " with these filters" : ""}.
+                {page.total_originals} {t("originalInventory.originalsSavedInTheLibrary")}{" "}
+                {page.documents.length} {t("originalInventory.onThisPage")}{Object.keys(filters).length ? t("originalInventory.withTheseFilters") : ""}.
               </p>
               {!page.documents.length && (
                 <p>
                   {page.has_more
-                    ? "No matches in this part of the inventory. Continue to the next page."
-                    : "No originals match these filters on this page."}
+                    ? t("originalInventory.noMatchesInThisPart")
+                    : t("originalInventory.noOriginalsMatchTheseFilters")}
                 </p>
               )}
               <ul className="inventory-results">
@@ -226,14 +218,14 @@ export default function OriginalInventory(p: {
                       <span>
                         {doc.version},{" "}
                         {doc.indexing_status === "indexed" && !doc.searchable
-                          ? "Stored · Current version not ready for search"
-                          : indexingLabel(doc.indexing_status)}
+                          ? t("originalInventory.storedCurrentVersionNotReady")
+                          : indexingLabel(doc.indexing_status, t)}
                       </span>
                     </button>
                     <p className="inventory-meta">
-                      <span>Project: {doc.project?.name || "Unassigned"}</span>{" "}
-                      <span>Folder: {doc.folder || "Unfiled"}</span>{" "}
-                      <span>Topics: {doc.topics.join(", ") || "None"}</span>
+                      <span>{t("originalInventory.project")}{" "}{doc.project?.name || t("originalInventory.unassigned")}</span>{" "}
+                      <span>{t("originalInventory.folder")}{" "}{doc.folder || t("originalInventory.unfiled")}</span>{" "}
+                      <span>{t("originalInventory.topics")}{" "}{doc.topics.join(", ") || t("originalInventory.none")}</span>
                     </p>
                     {doc.indexing_error && <p>{doc.indexing_error}</p>}
                   </li>
@@ -242,15 +234,13 @@ export default function OriginalInventory(p: {
               <div className="inventory-controls">
                 {cursor && (
                   <button onClick={() => setCursor(undefined)}>
-                    First page
-                  </button>
+                    {t("originalInventory.firstPage")}</button>
                 )}
                 {page.has_more && (
                   <button
                     onClick={() => setCursor(page.next_cursor || undefined)}
                   >
-                    Next originals
-                  </button>
+                    {t("originalInventory.nextOriginals")}</button>
                 )}
               </div>
             </>

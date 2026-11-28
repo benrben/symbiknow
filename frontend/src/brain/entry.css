@@ -1,3 +1,6 @@
 /* The brain's own rules, last: it sits inside a host page, not on its own. */
 .brain-root { position: relative; display: block; height: 100%; min-height: 0; isolation: isolate; text-align: start; }
 .brain-root .app { height: 100%; }
+/* The search hint takes its own line here instead of floating over the screen below it. */
+.brain-root.brain-root .app.connected-app .tool-explanation { position: static; height: auto; z-index: auto; padding: var(--space-xs) var(--space-lg); border-bottom: 1px solid var(--border); background: var(--surface-subtle); }
+.brain-root.brain-root .app.connected-app .tool-explanation > span { position: static; padding: 0; background: none; border: 0; box-shadow: none; }

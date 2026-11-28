@@ -2,7 +2,9 @@ import "./styles";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
 import { setApiBase } from "./runtime";
 import { RootContext } from "../shared/root";
-import { WordsProvider, defaultWords, useT, type BrainWords } from "../shared/words";
+import { WordsProvider, useT, type BrainWords } from "../shared/words";
+import { FeaturesContext } from "../shared/features";
+import { defaultWords, packageWords } from "./words";
 import BrainShell from "./BrainShell";
 import { BRAIN_VIEWS, type BrainView } from "../features/brain/types";
 import type { BrainToken } from "./tokenNames";
@@ -67,6 +69,7 @@ export function BrainApp(props: BrainAppProps) {
       return next;
     });
   }, []);
+  const allWords = useMemo(() => ({ ...packageWords, ...words }), [words]);
   const themeStyle = useMemo(() => {
     const out: Record<string, string> = {};
     for (const [key, value] of Object.entries(theme || {}))
@@ -76,15 +79,18 @@ export function BrainApp(props: BrainAppProps) {
   return (
     <div ref={setRoot} className={"brain-root" + (className ? " " + className : "")} style={themeStyle} lang={locale}>
       <RootContext.Provider value={root}>
-        <WordsProvider words={words} locale={locale} brandLogoSrc={logoSrc}>
+        <FeaturesContext.Provider value={features}>
+        <WordsProvider words={allWords} locale={locale} brandLogoSrc={logoSrc}>
           {root && (
             <Guarded>
               <BrainShell root={root} view={view} onView={setView} />
             </Guarded>
           )}
         </WordsProvider>
+        </FeaturesContext.Provider>
       </RootContext.Provider>
     </div>
   );
 }
 export { defaultWords };
+const features = { connections: false, imagine: true };

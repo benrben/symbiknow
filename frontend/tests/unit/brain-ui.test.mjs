@@ -6,6 +6,7 @@ import scope from "../../scripts/brain/postcss-scope.mjs";
 
 const words = await loadModule("../../../src/shared/words.ts");
 const written = await loadModule("../../../src/features/brain/writtenByView.entry.tsx");
+const packageWords = await loadModule("../../../src/brain/words.ts");
 const runtimeModule = await loadModule("../../../src/shared/runtime.ts");
 
 test("words: slots and plural forms", () => {
@@ -79,4 +80,12 @@ test("scope: a rule that already names the root is left alone, other files are n
   assert.equal(await scoped(".brain-root.brain-root{--a:1}"), ".brain-root.brain-root{--a:1}");
   const out = await postcss([scope({ include: (f) => f.includes("/src/") })]).process("body{margin:0}", { from: "/other/demo.css" });
   assert.equal(out.css, "body{margin:0}");
+});
+
+test("package words never mention connections on a screen it ships", () => {
+  const { defaultWords } = packageWords;
+  const hidden = /^(documentInspector\.(.*onnection.*|whyLinked)|connectedWorkspace\.openTheConnectionsMapAround|shell\.connectionLost)$/;
+  for (const [key, text] of Object.entries(defaultWords))
+    if (/connection/i.test(text) && !hidden.test(key)) assert.fail(`${key}: ${text}`);
+  assert.match(defaultWords["searchBar.findAnIdeaAFile"], /idea or a file/);
 });

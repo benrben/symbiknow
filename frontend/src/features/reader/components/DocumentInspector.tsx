@@ -57,6 +57,7 @@ import { readPreview } from "../preview";
 import { useT, kindWord } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
 import { useCssValues } from "../../../shared/root";
+import { useFeatures } from "../../../shared/features";
 import { WrittenBy } from "../../brain/WrittenBy";
 import ImagineCheck from "../../brain/ImagineCheck";
 
@@ -434,6 +435,7 @@ export default function DocumentInspector(p: {
   onLink: (l: Link) => void;
 }) {
   const t = useT();
+  const features = useFeatures();
   const portalContainer = usePortalContainer();
   const closeRef = useRef<HTMLButtonElement>(null);
   const readingContent = useRef<HTMLDivElement>(null);
@@ -803,7 +805,7 @@ export default function DocumentInspector(p: {
             "preview",
             ...(matched ? ["evidence"] : []),
             "history",
-            "connections",
+            ...(features.connections ? ["connections"] : []),
             "details",
           ].map((tab) => (
             <Tabs.Trigger key={tab} value={tab}>
@@ -843,7 +845,7 @@ export default function DocumentInspector(p: {
                 }}
               />
             )}
-            {!historical && detail && ["Text", "Markdown", "HTML", "CSV", "Word"].includes(kind(doc)) && (
+            {features.imagine && !historical && detail && ["Text", "Markdown", "HTML", "CSV", "Word"].includes(kind(doc)) && (
               <ImagineCheck
                 selection={() => window.getSelection()?.toString() ?? ""}
                 onOpen={(ref) => {
@@ -904,7 +906,7 @@ export default function DocumentInspector(p: {
                   {t("documentInspector.backToCurrentVersion")}</button>
               </p>
             )}
-            {!historical && detail && !!detail.connections.length && (
+            {features.connections && !historical && detail && !!detail.connections.length && (
               <section className="connected-files">
                 <h3>{t("documentInspector.relatedDocuments")}</h3>
                 {detail.connections.slice(0, 5).map((l) => (

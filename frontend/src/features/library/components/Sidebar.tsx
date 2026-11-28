@@ -5,6 +5,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { folderCounts } from "../../../shared/api/client";
 import { preferenceKey, readSaved, save } from "../../../shared/presentation/format";
 import { useT, useBrand } from "../../../shared/words";
+import { usePortalContainer } from "../../../shared/root";
 import { BrandMark } from "../../../shared/components/BrandMark";
 export function Logo() {
   const t = useT();
@@ -35,6 +36,7 @@ export default function Sidebar(p: {
   onEdit: (action: "rename-folder" | "move-folder", folder: string) => void;
 }) {
   const t = useT();
+  const portalContainer = usePortalContainer();
   const [expanded, setExpanded] = useState<string[]>([]),
     [focused, setFocused] = useState("");
   const [folderQuery, setFolderQuery] = useState("");
@@ -275,7 +277,7 @@ export default function Sidebar(p: {
                       <MoreHorizontal size={16} />
                     </button>
                   </Menu.Trigger>
-                  <Menu.Portal>
+                  <Menu.Portal container={portalContainer}>
                     <Menu.Content
                       className="menu"
                       align="end"

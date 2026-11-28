@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { Doc } from "../../../shared/api/client";
 import { useT } from "../../../shared/words";
+import { usePortalContainer } from "../../../shared/root";
 
 export type DeleteTarget =
   | { kind: "document"; doc: Doc }
@@ -16,6 +17,7 @@ export default function DeleteDialog({
   onDelete: (target: DeleteTarget) => Promise<void>;
 }) {
   const t = useT();
+  const portalContainer = usePortalContainer();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const cancel = useRef<HTMLButtonElement>(null);
@@ -29,7 +31,7 @@ export default function DeleteDialog({
         if (!open && !busy) onClose();
       }}
     >
-      <Dialog.Portal>
+      <Dialog.Portal container={portalContainer}>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content
           className="reset-dialog"

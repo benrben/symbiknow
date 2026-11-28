@@ -9,12 +9,14 @@ import {
 } from "../../shared/api/client";
 import "./notes.css";
 import { useT } from "../../shared/words";
+import { usePortalContainer } from "../../shared/root";
 
 const LIMIT = 200;
 
 /** Every open note in the library, grouped by file. Each note opens its file in the reader. */
 export default function LibraryNotes({ onOpen }: { onOpen: (doc: Doc) => void }) {
   const t = useT();
+  const portalContainer = usePortalContainer();
   const revision = useDataRevision();
   const [open, setOpen] = useState(false);
   const [notes, setNotes] = useState<LineNote[]>([]);
@@ -58,7 +60,7 @@ export default function LibraryNotes({ onOpen }: { onOpen: (doc: Doc) => void })
           )}
         </button>
       </Dialog.Trigger>
-      <Dialog.Portal>
+      <Dialog.Portal container={portalContainer}>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content className="reset-dialog notes-dialog">
           <div className="search-options-heading">

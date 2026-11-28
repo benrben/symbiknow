@@ -3,6 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { api, folderCounts, type Doc } from "../../../shared/api/client";
 import "./organization.css";
 import { useT } from "../../../shared/words";
+import { usePortalContainer } from "../../../shared/root";
 export type OrganizationTarget =
   | { action: "rename-folder" | "move-folder"; folder: string }
   | { action: "move-documents"; docs: Doc[] };
@@ -16,6 +17,7 @@ export default function OrganizationDialog(p: {
   }) => Promise<void>;
 }) {
   const t = useT();
+  const portalContainer = usePortalContainer();
   const [value, setValue] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -36,7 +38,7 @@ export default function OrganizationDialog(p: {
         if (!open && !busy) p.onClose();
       }}
     >
-      <Dialog.Portal>
+      <Dialog.Portal container={portalContainer}>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content
           className="reset-dialog organization-dialog"

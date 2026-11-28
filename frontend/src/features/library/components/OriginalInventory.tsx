@@ -13,6 +13,7 @@ import {
 } from "../../../shared/api/client";
 import "./audit-clarity.css";
 import { useT, type WordKey } from "../../../shared/words";
+import { usePortalContainer } from "../../../shared/root";
 
 const dimensions = ["project", "folder", "topic", "status"] as const;
 const names = {
@@ -35,6 +36,7 @@ export default function OriginalInventory(p: {
   onOpen: (doc: Doc) => void;
 }) {
   const t = useT();
+  const portalContainer = usePortalContainer();
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [cursor, setCursor] = useState<string>();
   const [page, setPage] = useState<Page>();
@@ -116,7 +118,7 @@ export default function OriginalInventory(p: {
   }
   return (
     <Dialog.Root open={p.open} onOpenChange={p.onOpenChange}>
-      <Dialog.Portal>
+      <Dialog.Portal container={portalContainer}>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content className="reset-dialog original-inventory">
           <header>
@@ -193,8 +195,7 @@ export default function OriginalInventory(p: {
           {page && (
             <>
               <p role="status">
-                {page.total_originals} {t("originalInventory.originalsSavedInTheLibrary")}{" "}
-                {page.documents.length} {t("originalInventory.onThisPage")}{Object.keys(filters).length ? t("originalInventory.withTheseFilters") : ""}.
+                {t(Object.keys(filters).length ? "originalInventory.summaryFiltered" : "originalInventory.summary", { total: page.total_originals, shown: page.documents.length })}
               </p>
               {!page.documents.length && (
                 <p>

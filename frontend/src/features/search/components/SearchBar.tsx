@@ -9,6 +9,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState, type RefObject, type ReactNode } from "react";
 import { folderCounts } from "../../../shared/api/client";
 import { useT } from "../../../shared/words";
+import { usePortalContainer } from "../../../shared/root";
 export type Mode = "semantic" | "grep";
 type SearchStyle = Mode | "exact";
 export default function SearchBar(p: {
@@ -32,6 +33,7 @@ export default function SearchBar(p: {
   actions: ReactNode;
 }) {
   const t = useT();
+  const portalContainer = usePortalContainer();
   const [folderQuery, setFolderQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchStyle, setSearchStyle] = useState<SearchStyle>(p.mode);
@@ -111,7 +113,7 @@ export default function SearchBar(p: {
               )}
             </button>
           </Dialog.Trigger>
-          <Dialog.Portal>
+          <Dialog.Portal container={portalContainer}>
             <Dialog.Overlay className="overlay" />
             <Dialog.Content className="reset-dialog search-options-dialog">
               <div className="search-options-heading">

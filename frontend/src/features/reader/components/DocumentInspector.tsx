@@ -55,6 +55,7 @@ import FactChanges from "./FactChanges";
 import ImageDescription from "./ImageDescription";
 import { readPreview } from "../preview";
 import { useT, kindWord } from "../../../shared/words";
+import { usePortalContainer } from "../../../shared/root";
 import { useCssValues } from "../../../shared/root";
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -369,7 +370,14 @@ export function EvidencePassage({
   const t = useT();
   return (
     <div className="passage" id={"evidence-" + e.evidence_id}>
-      <a href={"#evidence-" + e.evidence_id}>{location(e)}</a>
+      <a
+        href={"#evidence-" + e.evidence_id}
+        onClick={(event) => {
+          // Stay inside the host page: no hash change, just bring the passage into view.
+          event.preventDefault();
+          event.currentTarget.closest(".passage")?.scrollIntoView({ block: "nearest" });
+        }}
+      >{location(e)}</a>
       <small>
         {e.basis === "description" ? t("documentInspector.imageDescription") : t("documentInspector.textEvidence")}
       </small>
@@ -424,6 +432,7 @@ export default function DocumentInspector(p: {
   onLink: (l: Link) => void;
 }) {
   const t = useT();
+  const portalContainer = usePortalContainer();
   const closeRef = useRef<HTMLButtonElement>(null);
   const readingContent = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -748,7 +757,7 @@ export default function DocumentInspector(p: {
               <MoreHorizontal />
             </button>
           </Menu.Trigger>
-          <Menu.Portal>
+          <Menu.Portal container={portalContainer}>
             <Menu.Content className="menu" align="end">
               <Menu.Item
                 onSelect={() =>
@@ -1397,7 +1406,7 @@ export default function DocumentInspector(p: {
         </div>
       </footer>
       <Dialog.Root open={p.open} onOpenChange={p.onOpen}>
-        <Dialog.Portal>
+        <Dialog.Portal container={portalContainer}>
           <Dialog.Overlay className="overlay" />
           <Dialog.Content
             className="preview-dialog"

@@ -15,6 +15,7 @@ import ContentCard from "./ContentCard";
 import { AnswerMark } from "../../search/components/AnswerMark";
 import "./file-list.css";
 import { useT, kindWord } from "../../../shared/words";
+import { usePortalContainer } from "../../../shared/root";
 export type SelectionEvent = Pick<
   MouseEvent,
   "metaKey" | "ctrlKey" | "shiftKey"
@@ -40,6 +41,7 @@ export default function FileList(p: {
   onDelete: (d: Doc) => void;
 }) {
   const t = useT();
+  const portalContainer = usePortalContainer();
   const [context, setContext] = useState("");
   const hoverRead = useRef<{ timer: ReturnType<typeof setTimeout>; controller: AbortController } | undefined>(undefined);
   const cancelHover = () => {
@@ -63,7 +65,7 @@ export default function FileList(p: {
           <MoreHorizontal size={16} />
         </button>
       </Menu.Trigger>
-      <Menu.Portal>
+      <Menu.Portal container={portalContainer}>
         <Menu.Content className="menu" align="end">
           <Menu.Item onSelect={() => p.onOpen(d)}>
             <ExternalLink size={14} aria-hidden="true" /> {t("fileList.open")}</Menu.Item>

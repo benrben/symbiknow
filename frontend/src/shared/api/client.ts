@@ -1,8 +1,9 @@
 import type { JobResponse } from "./contracts.generated";
 import { runtime, apiUrl } from "../runtime";
+export { rebaseServerUrl as rebaseUrl } from "../runtime";
 import { tNow as t, type T, type WordKey } from "../words";
 import { useSyncExternalStore } from "react";
-import type { Doc, Evidence, Link, Library, CardPreview, LineNote, NotesPage } from "./contracts.generated.ts";
+import type { Doc, Evidence, Link, Library, CardPreview, LineNote, NotesPage, FactChangeCounts } from "./contracts.generated.ts";
 export type {
   DocumentReference, EvidenceReference, ProcessingDescriptor, RevisionToken,
   Evidence, SearchAnswer, AnswerCheck, LineNote, NotesPage, Link, Doc, Library, Detail, CardPreview,
@@ -449,3 +450,49 @@ export async function downloadOriginal(doc: Doc) {
   await prepareOriginal(doc);
   window.location.assign(fileUrl(doc, true));
 }
+
+/** Who wrote a version, a note or a search match, when the server says. Every part may be missing. */
+export type WrittenBy = {
+  key?: string | null;
+  actor?: string | null;
+  factory?: string | null;
+  job?: string | null;
+  agent?: string | null;
+  person?: string | boolean | null;
+};
+/** The written_by of any server record, or undefined when it has none (older servers, local use). */
+export function writtenByOf(record: unknown): WrittenBy | undefined {
+  const value = (record as { written_by?: unknown } | null | undefined)?.written_by;
+  if (!value || typeof value !== "object") return undefined;
+  const w = value as WrittenBy;
+  return w.key || w.actor || w.factory || w.job || w.agent || w.person ? w : undefined;
+}
+
+export type FocusPassage = { evidence_id: string; text: string };
+export type FocusNote = { id: string; line: string; line_number: number; kind: string; message: string; author: string; written_by?: WrittenBy };
+export type FocusDocument = {
+  document_id: string; version: string; filename: string;
+  passages: FocusPassage[]; open_notes: FocusNote[]; written_by?: WrittenBy;
+};
+export type FocusResult = { task: string; documents: FocusDocument[] };
+/** The most related files and passages for a task sentence, with the open notes on them. */
+export const fetchFocus = (task: string, limit = 5, signal?: AbortSignal) =>
+  api<FocusResult>("focus?" + new URLSearchParams({ task, limit: String(limit) }), undefined, signal);
+
+export type AffectedLine = {
+  document_id: string; version: string; filename: string; line: string; line_number: number;
+  details: string[]; similarity?: number;
+};
+/** Every current line that still states what `old` said and `new` would not. Saves nothing. */
+export const fetchImagine = (oldLine: string, newLine: string, signal?: AbortSignal) =>
+  api<{ lines: AffectedLine[] }>("imagine?" + new URLSearchParams({ old: oldLine, new: newLine }), undefined, signal);
+
+export type ChangedVersion = {
+  document_id: string; version: string; previous?: string; filename: string;
+  counts: Partial<FactChangeCounts>; changed: { old: string; new: string }[]; notes_created: number;
+  written_by?: WrittenBy;
+};
+export type ChangedSince = { since: string; versions: ChangedVersion[]; count: number };
+/** Saved versions since a time, each with the facts that changed (old to new). */
+export const fetchChangedSince = (since: string, limit = 50, signal?: AbortSignal) =>
+  api<ChangedSince>("changed-since?" + new URLSearchParams({ since, limit: String(limit) }), undefined, signal);

@@ -8,6 +8,7 @@ import {
 } from "../../shared/api/client";
 import "./notes.css";
 import { useT, tNow, type WordKey } from "../../shared/words";
+import { WrittenBy } from "../brain/WrittenBy";
 
 /** The file a note's proof points to, as a Doc the reader can open at that saved version. */
 export function proofDoc(note: LineNote): Doc | undefined {
@@ -36,7 +37,7 @@ function NoteLine({ note }: { note: LineNote }) {
   );
 }
 
-function OpenNote({
+export function OpenNote({
   note,
   onChecked,
   onOpenFile,
@@ -89,6 +90,7 @@ function OpenNote({
         </p>
       )}
       {note.kind === "agent" && <small className="note-author">{t("documentNotes.leftBy")}{" "}{note.author}</small>}
+      <WrittenBy record={note} />
       {outcome ? (
         <form
           className="note-check"
@@ -191,7 +193,7 @@ export default function DocumentNotes(p: { doc: Doc; onOpenFile: (doc: Doc) => v
             aria-expanded={showClosed}
             onClick={() => setShowClosed((v) => !v)}
           >
-            {showClosed ? t("documentNotes.hide") : t("documentNotes.show")} {closed.length} {t("documentNotes.closedNote")}{closed.length === 1 ? "" : t("documentNotes.s")}
+            {showClosed ? t("documentNotes.hideClosed", { count: closed.length }) : t("documentNotes.showClosed", { count: closed.length })}
           </button>
           {showClosed && (
             <ul className="note-list note-closed">
@@ -202,6 +204,7 @@ export default function DocumentNotes(p: { doc: Doc; onOpenFile: (doc: Doc) => v
                     {n.resolved_by ? " " + t("documentNotes.by", { name: n.resolved_by }) : ""}
                     {n.reason ? `: ${n.reason}` : ""}
                   </p>
+                  <WrittenBy record={n} />
                   <NoteLine note={n} />
                 </li>
               ))}

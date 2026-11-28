@@ -66,6 +66,7 @@
 }
 .heading-spaces { flex: 1 1 200px; min-width: 0; }
 .heading-spaces:empty { display: none; }
+@media (max-width: 760px) { .heading-spaces { flex: 0 0 auto; } }
 .heading-spaces .space-shelves { padding-block: var(--space-4xs); }
 .heading-spaces .space-tile { min-height: 30px; padding-block: 0; }
 
@@ -75,6 +76,7 @@
 .working-files > .section-caption .focus-document { flex: 1 1 320px; min-width: 0; padding: 0; border: 0; }
 .working-files > .section-caption .focus-copy { flex-wrap: nowrap; justify-content: flex-end; }
 .working-files > .section-caption .focus-copy > p.focus-meta { flex: 0 1 auto; }
+@media (max-width: 760px) { .working-files > .section-caption .focus-copy { flex-wrap: wrap; justify-content: flex-start; } }
 .working-files > .content-card { height: 150px; margin-bottom: var(--space-sm); box-shadow: none; }
 
 /* The expanded reader keeps its title, tabs, tools and actions on one bar above the text. */

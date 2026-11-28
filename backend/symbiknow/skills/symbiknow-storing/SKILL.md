@@ -11,7 +11,7 @@ description: Gives the steps for uploading new files and updating existing files
 2. Search first with `search`, using `mode="keyword"` and a distinctive phrase from the content. Filenames are not searchable text.
 3. If the document exists, update it. Do not upload a copy.
 4. Save it, then check every item's result:
-   - A new file that belongs in a folder (most brain files, see `symbiknow-start`): `upload_folder` with the exact `folder` and one file. A plain `upload` leaves a new file Unfiled.
+   - A new file that belongs in a folder (most files do): `upload_folder` with the exact `folder` and one file. A plain `upload` leaves a new file Unfiled.
    - A change to a text file (Markdown, TXT, CSV, code): `read_text`, then `edit_text` with `document_id`, `expected_version` and exact `old` -> `new` replacements. You never resend the whole file. The file keeps its folder.
    - Any other update: `upload` with `document_id` and `expected_version`. The file keeps its folder.
 5. Record `document_id` and `version` from the result.

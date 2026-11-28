@@ -13,6 +13,8 @@ import re
 
 import yaml
 
+from symbiknow.brain.config import brain_mode
+
 ROOT = Path(__file__).parent
 ENTRY = "SKILL.md"
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -24,6 +26,15 @@ CHARS_PER_TOKEN = 4
 # Per-skill limits every SEP-2640 host must support.
 MAX_FILES = 512
 MAX_TOTAL_BYTES = 16 * 1024**2
+
+
+# Brain mode serves worker agents, not a person's own library. Their skills are these; the personal ones are hidden,
+# and the worker skill is hidden from the personal library. Names not listed here are served in both modes.
+BRAIN_ONLY = frozenset({"factory-brain"})
+PERSONAL_ONLY = frozenset({
+    "symbiknow-start", "symbiknow-projects", "symbiknow-thoughts", "symbiknow-memory",
+    "symbiknow-organizing", "symbiknow-transferring", "symbiknow-removing",
+})
 
 
 @dataclass(frozen=True)
@@ -121,15 +132,21 @@ def load_catalog(root=ROOT):
     return {folder.name: _load(folder) for folder in folders}
 
 
-def list_skills(root=ROOT):
+def available(root=ROOT, brain=None):
+    """The skills this server shows: the worker set in brain mode, the personal set otherwise."""
+    hidden = PERSONAL_ONLY if (brain_mode() if brain is None else brain) else BRAIN_ONLY
+    return {name: skill for name, skill in load_catalog(root).items() if name not in hidden}
+
+
+def list_skills(root=ROOT, brain=None):
     return [{"name": skill.name, "description": skill.description, "uri": skill.uri,
              "files": [item.path for item in skill.files]}
-            for skill in load_catalog(root).values()]
+            for skill in available(root, brain).values()]
 
 
-def read_skill(name, path=ENTRY, root=ROOT):
+def read_skill(name, path=ENTRY, root=ROOT, brain=None):
     """One file of one skill, with the digest and size a client can verify."""
-    skill = load_catalog(root).get(name)
+    skill = available(root, brain).get(name)
     if skill is None:
         raise ValueError(f"Unknown skill {name!r}; call list_skills for valid names")
     item = next((file for file in skill.files if file.path == path), None)

@@ -53,3 +53,6 @@ frontend/mobile-test-results/
 
 # Embeddable package build output
 frontend/brain-dist/
+
+# brain-ui package tarballs from npm pack
+frontend/*.tgz

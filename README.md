@@ -91,22 +91,138 @@ settings. Versions older than the verified minimum remain unavailable; each star
 
 ## Brain mode (another program's shared memory)
 
-Brain mode is a headless Symbiknow server that another Python program installs as a normal dependency. It needs no
-Node, no shell setup and no Rust: the wheel carries prebuilt `rocfl` and `symbiknow-ocfl-reader` for macOS arm64 and
-Linux x86_64/aarch64 (built by `scripts/brain/build_native.sh`), and the three senses models (about 750 MB) download
-by themselves on first start into `<data-dir>/models`, each checked against its SHA-256.
+Brain mode is a headless Symbiknow server that another program (Factory Anything, "FA") installs as a normal
+dependency and runs on its own data folder and port. Every Factory's agents share it as long-term memory, and FA shows
+its screens in FA's own "Brain" tab. Ben's own app (`sh scripts/dev.sh`, port 8765) does not change.
+
+It needs no Node, no shell setup and no Rust. The wheel carries prebuilt `rocfl` and `symbiknow-ocfl-reader` for
+macOS arm64 and Linux x86_64/aarch64 (built by `scripts/brain/build_native.sh`). The three local models (about
+750 MB) download by themselves on first start into `<data-dir>/models`, each checked against its SHA-256. There is no
+in-app agent chat, no Jev and no other hosted call.
+
+### CONTRACT for Factory Anything
+
+**1. Install**
 
 ```sh
-uv add /path/to/symbiknow          # or: uv add /path/to/symbiknow-0.1.0-py3-none-any.whl
-uv run symbiknow-brain serve --data-dir ~/brain --port 8790 --admin-token-file ~/brain/token
-curl http://127.0.0.1:8790/health   # {"status": "ready", ...} once the models are loaded
+uv add /path/to/symbiknow          # or a built wheel: uv add /path/to/symbiknow-0.1.0-py3-none-any.whl
+npm install /path/to/brain-ui-0.1.0.tgz     # the screens; build it with `npm --prefix frontend run brain:pack`
 ```
 
-From Python: `from symbiknow.brain import launcher; brain = launcher.start(data_dir, port, admin_token_file, timeout=900)`;
-then `brain.mcp_url`, `brain.admin_token`, `brain.health()`, `brain.stop()`.
-`SYMBIKNOW_BRAIN_MODELS_SOURCE` (https base URL or a folder laid out like `models/senses`) replaces the download source
-for offline installs. Do not install from a `git+https` URL without `GIT_LFS_SKIP_SMUDGE=1`: the repository stores the
-models in Git LFS.
+Python 3.12 or 3.13. Do not install from a `git+https` URL without `GIT_LFS_SKIP_SMUDGE=1`: the repository keeps the
+models in Git LFS. `SYMBIKNOW_BRAIN_MODELS_SOURCE` (an https base URL, or a folder laid out like `models/senses`)
+replaces the download source, for offline installs.
+
+**2. Start and stop**
+
+```sh
+symbiknow-brain serve --data-dir <dir> --port <port> --admin-token-file <file>   # default port 8790
+symbiknow-brain fetch-models --data-dir <dir>                                     # optional: download models only
+```
+
+```python
+from symbiknow.brain import launcher
+brain = launcher.start(data_dir, port=8790, admin_token_file=None, timeout=600.0, env=None, on_progress=None)
+brain.url, brain.mcp_url, brain.admin_token, brain.health(), brain.wait_ready(), brain.stop()
+```
+
+- It binds 127.0.0.1 only. One server per data folder: a second start on the same folder, or on a busy port, fails at
+  once (`BrainStartError` from the launcher, exit code 2 from the CLI).
+- The admin token file is created with a random token (mode 0600) if it is missing. Default: `<data-dir>/admin-token`.
+- The server log is `<data-dir>/brain.log`. `start()` raises `BrainStartError` with the log tail if the server exits,
+  reports an error, or does not become ready in time.
+- Measured on Ben's Mac: first start with the model download 113 s; later starts about 5 s to ready.
+
+**3. Health** — `GET /health`, no key needed:
+
+| status | meaning | extra fields |
+|---|---|---|
+| `loading_models` | downloading or warming the models | `phase` (`downloading_models` or `warming_up`), `progress` {`done_bytes`, `total_bytes`, `file`, `files_done`, `files_total`} |
+| `ready` | models present and warm; the first search will not stall | |
+| `error` | start failed; a restart resumes a partial download | `error` |
+
+Every answer also has `version`.
+
+**4. Keys (admin API)** — admin token only, from 127.0.0.1 only. Errors are `{"error": "..."}`.
+
+| Call | Body / result |
+|---|---|
+| `POST /brain/keys` | `{name, read_folders, write_folders, can_delete}` → 201 `{name, key, read_folders, write_folders, can_delete, created_at}`. The `key` is shown once; only its hash is stored. 409 if the name exists (revoked names stay taken). |
+| `GET /brain/keys` | `{keys: [{name, read_folders, write_folders, can_delete, created_at, revoked_at}]}`, never a secret |
+| `DELETE /brain/keys/{name}` | revokes at once, also for open sessions; 404 for an unknown name |
+
+- Suggested layout: each Factory gets `Factories / <Factory>`; `Shared` holds lessons every Factory can use. A
+  folder in a scope covers itself and every folder under it (`Factories / A` covers `Factories / A / x`, not
+  `Factories / AB`). Write access includes read. `can_delete` defaults to false. Unfiled files are admin-only.
+- The server enforces scopes on every tool: search results, counts, notes, changes, job results and errors never show
+  another folder. A forbidden file gives the same "not found" error as a missing one. A job's result is visible only
+  to the key that started it.
+- A key creates new files with `upload_folder` into a folder it can write. Plain `upload` of a new file is refused.
+
+**5. Headers**
+
+| Header | Who sends it | Value |
+|---|---|---|
+| `Authorization` | FA's server on every `/mcp`, `/api/*` and `/brain/*` call | `Bearer <Factory key>` for agents (MCP only), `Bearer <admin token>` for the Brain tab and admin calls |
+| `X-Brain-Actor` | FA's server | `factory=<id>; job=<id>; agent=<name>` for agents, `person` for the Brain tab |
+
+No key or a wrong or revoked key → 401. A Factory key on `/api/*` or `/brain/*` → 403. Every saved version and note
+stores `written_by = {key, actor, factory, job, agent, person}`. It is returned in history, download, search and ask
+matches, focus, changed_since, notes and the UI API. Requests still must come from 127.0.0.1; the browser
+same-origin rule stays for Ben's app.
+
+**6. MCP tools** — `http://127.0.0.1:<port>/mcp`, streamable HTTP. FA's `access: read` gives agents only the
+read-only ones.
+
+| Read-only (`readOnlyHint: true`) | Write |
+|---|---|
+| search, ask, focus, get_job, list_jobs, list_documents, read_text, download, download_folder, notes, imagine, changed_since, get_taxonomy, get_organization_history, list_skills, read_skill | upload, upload_folder, edit_text, describe, conclude, check_note, remove_file (`destructiveHint: true`; needs `can_delete`) |
+
+- `wait_seconds` (0–25) on search, ask, focus, upload and upload_folder returns the finished result in the same call
+  (the same payload `get_job` gives). If the job is not done in time you get `{job_id, status}`; poll `get_job`.
+- A new file is stored at once but is searchable only after indexing, a few seconds later.
+- Version conflicts on `edit_text` (`Expected vN, found vM`) are clean errors: re-read and retry. Tested with 20
+  agents writing at once: no save was lost.
+- In brain mode the server's instructions point agents at the `factory-brain` skill. `list_skills` shows
+  factory-brain, symbiknow-searching, symbiknow-storing and symbiknow-writing.
+
+**7. Screens: `BrainApp`**
+
+```tsx
+import { BrainApp, defaultWords, type BrainWords, type BrainView, type BrainTheme } from "brain-ui";
+import "brain-ui/style.css";       // every rule sits under .brain-root
+import "brain-ui/fa-tokens.css";   // after style.css: maps the screens' variables onto FA's --c-* tokens
+
+<BrainApp
+  apiBase="/brain-api"             // required. FA's server forwards `${apiBase}/<action>` to the brain's /api/<action>
+  words={{ "nav.library": "Library" }}   // optional; any part of defaultWords, the rest stays English
+  theme={{ "--accent": "#c2410c" }}      // optional; any CSS variable, set on the root element
+  initialView="library"            // library | search | focus | changes | freshness | organization | transfers
+  onNavigate={(view) => {}}        // optional; FA can mirror the screen in its own router
+/>
+```
+
+- Optional props also include `locale`, `logoSrc`, `className` and `style`.
+- The package changes nothing outside its root element: no global styles, no address, title or history changes, no
+  page-wide shortcuts. Dialogs and menus render inside the root. Dark mode follows the `dark` class on `<html>`.
+- The CSS is not in a cascade layer, so FA's Tailwind base styles cannot override it, and nothing leaks out.
+- The browser never holds a key: FA's server adds `Authorization: Bearer <admin token>` and `X-Brain-Actor: person`.
+
+**8. Token mapping** — `brain-ui/fa-tokens.css` (source `frontend/brain-package/fa-tokens.css`) points 52 tokens at
+FA's. Examples: `--accent` → `--c-accent`, `--border` → `--c-line`, `--text-secondary` → `--c-muted`, surfaces →
+`--c-canvas` / `--c-raised` / `--c-sunken` / `--c-surface`, status colours → `--c-ok` / `--c-warn` / `--c-bad`, shadows
+→ `--shadow-card` / `--shadow-pop`, fonts → FA's `--font-sans`. Spacing and text-size tokens keep their own values.
+Override any of them with the `theme` prop.
+
+**9. Words** — 670 keys, defaults in `frontend/src/shared/wordsDefaults.ts` and `frontend/src/brain/words.ts`,
+exported as `defaultWords`. Keys are grouped by screen (`nav.*`, `brainShell.*`, `searchBar.*`, `fileList.*`,
+`documentInspector.*`, `focus.*`, `changes.*`, `freshness.*`, `imagine.*`, `transfers.*` …). `{slot}` placeholders and
+plural forms are supported. No default word says "Symbiknow", "Jev", "Pointer" or "Eyes"; the whole thing is called
+"Brain". `npm --prefix frontend run brain:build` fails if the built bundle carries one of those words.
+
+**10. Demo** — `BRAIN_URL=http://127.0.0.1:<port> BRAIN_ADMIN_TOKEN_FILE=<file> npm --prefix frontend run brain:demo`
+mounts the package with a copy of FA's tokens, a light/dark switch and example words. `scripts/brain/smoke.py` checks
+two Factory keys end to end against a running brain; `scripts/brain/bench.py` measures memory and search time.
 
 ## Background work and performance
 

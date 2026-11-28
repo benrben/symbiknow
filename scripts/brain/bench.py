@@ -305,6 +305,9 @@ def main():
     parser.add_argument("--gpu-lock-wrapper", default=GPU_LOCK)
     parser.add_argument("--no-gpu-lock", action="store_true")
     parser.add_argument("--settle", type=float, default=5.0, help="idle seconds before reading idle memory")
+    parser.add_argument("--cold-pause", type=float, default=0.0,
+                        help="seconds to wait after the first start before saving files (today's app: files saved while "
+                             "its models are still importing can fail indexing; the brain waits for ready instead)")
     parser.add_argument("server_cmd", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     args.server_cmd = [c for c in args.server_cmd if c != "--"] if args.server_cmd[:1] == ["--"] else args.server_cmd
@@ -323,6 +326,7 @@ def main():
             result["cold_ready_s"] = round(server.wait_ready(), 2)
         token = Path(args.admin_token_file).read_text().strip() if args.admin_token_file else None
         mcp = Mcp(f"http://127.0.0.1:{args.port}", token)
+        time.sleep(args.cold_pause)
         began = time.monotonic()
         asyncio.run(load_library(mcp, files, args.brain))
         result["load_and_index_s"] = round(time.monotonic() - began, 1)

@@ -38,8 +38,22 @@ def _words(text):
     return [w.lower() for w in WORD.findall(text)]
 
 
-def _detail(word):
-    return len(word) >= 2 and word not in STOPWORDS and (any(c.isdigit() for c in word) or len(word) >= 5)
+# A plain word ("scene", "again", "login", "factory") is shared by many unrelated lines: on Factory Anything's real
+# Brain (2026-11-30) 106 of 147 open notes rested only on such words, and 18 of 20 checked by hand were wrong. A detail
+# is a value or a name: it has a digit (8765, v2.1, python3), joins parts (promo.mp4, fa-product-facts, fa_dev) or carries
+# capitals inside or throughout (LUFS, FastAPI, iPhone). A capital first letter alone is not enough: sentences start
+# with one.
+def _specific(raw):
+    if any(c.isdigit() for c in raw) or any(c in "._-" for c in raw):
+        return True
+    letters = [c for c in raw if c.isalpha()]
+    return len(letters) >= 2 and (all(c.isupper() for c in letters) or any(c.isupper() for c in raw[1:]))
+
+
+def _detail(word, raw=None):
+    """Whether a removed word (lower case; ``raw`` as written) is specific enough to look for in other lines."""
+    raw = word if raw is None else raw
+    return len(word) >= 2 and word not in STOPWORDS and _specific(raw)
 
 
 # Dates and small bare numbers are shared by many unrelated lines. Stress test on 35 real fact edits in Ben's library
@@ -70,8 +84,9 @@ def _removed(old, new):
     after = set(_words(new))
     seen, out = set(), []
     for match in WORD.finditer(old):
-        word = match.group().lower()
-        if word in after or word in seen or not _detail(word):
+        raw = match.group()
+        word = raw.lower()
+        if word in after or word in seen or not _detail(word, raw):
             continue
         unit = _small_number(word, old, match.start(), match.end())
         if unit == "":
@@ -171,6 +186,38 @@ def ripple(data_dir, payload):
                 "details": hit["details"], "similarity": hit.get("similarity"), "proof": proof,
             })
     return created
+
+
+RECHECK_REASON = ("Closed by the Brain itself: under the stricter rules of 2026-11-30 this change no longer makes a note "
+                  "(the two lines were too unlike to be one edit, or the line shares only a common word with it).")
+
+
+def still_noted(note):
+    """Whether an open "may be outdated" note would still be made today (same pairing and detail rules as ripple)."""
+    import difflib
+
+    from symbiknow.senses.changes import PAIR_MIN
+
+    proof = note.get("proof") or {}
+    old, new, line = proof.get("old"), proof.get("new"), note.get("line")
+    if not (isinstance(old, str) and isinstance(new, str) and isinstance(line, str)):
+        return True  # nothing to judge it by: leave it to a person
+    if difflib.SequenceMatcher(None, old, new, autojunk=False).ratio() < PAIR_MIN:
+        return False
+    return bool(_states(line, set(_words(line)), _removed(old, new)))
+
+
+def recheck_open(data_dir):
+    """Close (rejected, with the reason) the Brain's own open notes that today's rules would not make. Agents' notes and
+    notes people already checked are never touched. Returns how many were closed; safe to run at every start."""
+    closed = 0
+    for note in store.notes(data_dir, status="open", limit=100_000):
+        if note.get("kind") != "may_be_outdated" or note.get("author") != "brain" or still_noted(note):
+            continue
+        if store.update_note(data_dir, note["id"], status="rejected", resolved_by="brain-recheck",
+                             reason=RECHECK_REASON):
+            closed += 1
+    return closed
 
 
 def follow(data_dir, document_id, version, old_lines, new_lines, edits):

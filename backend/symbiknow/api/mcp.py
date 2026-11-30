@@ -315,6 +315,13 @@ def _wake_senses():
             log.warning("Sense %s unavailable: %s", name, senses.stats()[name]["reason"])
     if senses.available("change") and not stop.is_set():
         log.info("Change lists: baseline stored for %d documents", seed_from_index(DATA_DIR))
+    if not stop.is_set():
+        from symbiknow.senses.notes import recheck_open
+
+        try:
+            log.info("Notes: closed %d open notes today's rules would not make", recheck_open(DATA_DIR))
+        except Exception:  # noqa: BLE001 - derived data; a failed tidy never stops the server
+            log.exception("Notes: the re-check of open notes failed")
 
 
 @asynccontextmanager

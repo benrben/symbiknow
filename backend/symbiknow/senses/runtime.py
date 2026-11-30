@@ -1,9 +1,11 @@
 """Loading, checking and calling the three senses. See symbiknow.senses for the settings."""
 
+import gc
 import hashlib
 import json
 import os
 import re
+import sys
 import threading
 import time
 from functools import lru_cache
@@ -24,6 +26,18 @@ _GPU_THREAD = "symbiknow-gpu"
 _GPU = None
 _GPU_START = threading.Lock()
 _CALLS = {name: {"calls": 0, "items": 0, "seconds": 0.0} for name in NAMES}
+# Loaded models, by (name, folder, device). SYMBIKNOW_SENSES_RESIDENT=all keeps every sense once loaded (the original
+# behaviour); =one keeps a single sense: asking for another one first drops the current model, so the process holds
+# one model's memory (about 0.4-0.8 GB on CPU) instead of three (about 1.4-2.4 GB). Same models, same precision, same
+# scores: only when a model lives in memory changes. SYMBIKNOW_SENSES_IDLE_SECONDS drops every loaded model after that
+# long without a call. Both read at call time; see symbiknow.senses.
+_MODELS = {}
+_MEMORY = {"loads": 0, "swaps": 0, "unloads": 0, "load_seconds": 0.0, "last_used": 0.0}
+_MEMORY_LOCK = threading.Lock()
+RESIDENT_MODES = ("all", "one")
+# With RESIDENT=one, a model that has work waiting keeps the slot, so indexing's stream of calls does not swap per call;
+# after this many calls in a row while another sense waits, the oldest waiter gets its turn.
+MAX_STREAK = 16
 # Measured on the M5 Pro (2026-11-26): float16 halves GPU memory (models 1.41 -> 0.71 GB) and doubles Pointer speed
 # (70 passages: 1.56 -> 0.73 s) with the same best passage on 12/12 questions, the same Eyes top passage on 152/152
 # questions against the float32 index, and the same change decision on 400/400 pairs. Batches of 8 keep the GPU cache
@@ -87,8 +101,7 @@ def _device():
     return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
-@lru_cache(maxsize=6)
-def _model(name, folder, device):
+def _build(name, folder, device):
     import torch
 
     path = str(Path(folder) / name)
@@ -105,11 +118,78 @@ def _model(name, folder, device):
     return CrossEncoder(path, device=device, max_length=MAX_TOKENS[name], model_kwargs=kwargs)
 
 
+def resident():
+    """"all" (every loaded sense stays in memory, the default) or "one" (only the sense in use stays)."""
+    mode = os.getenv("SYMBIKNOW_SENSES_RESIDENT", "all").strip().lower() or "all"
+    if mode not in RESIDENT_MODES:
+        raise ValueError(f"SYMBIKNOW_SENSES_RESIDENT must be all or one, got {mode!r}")
+    return mode
+
+
+def idle_seconds():
+    raw = os.getenv("SYMBIKNOW_SENSES_IDLE_SECONDS", "").strip()
+    if not raw:
+        return 0.0
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"SYMBIKNOW_SENSES_IDLE_SECONDS must be a number, got {raw!r}") from None
+    if value < 0:
+        raise ValueError(f"SYMBIKNOW_SENSES_IDLE_SECONDS must be at least 0, got {value}")
+    return value
+
+
+def _trim_heap():
+    """Hand freed heap pages back to the system (glibc keeps them otherwise; macOS returns them itself)."""
+    if sys.platform.startswith("linux"):
+        try:
+            import ctypes
+
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (OSError, AttributeError):
+            pass
+
+
+def _free_memory():
+    """After model references are gone: collect them and give their memory back (caller is on the GPU thread on MPS)."""
+    gc.collect()
+    torch = sys.modules.get("torch")
+    if torch is not None:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        if _device() == "mps":
+            _release_cache(force=True)
+    _trim_heap()
+
+
+def _drop(names=None, reason="unload"):
+    """Forget the loaded models (all, or the named senses) and free their memory. Returns the senses dropped."""
+    dropped = [key for key in list(_MODELS) if names is None or key[0] in names]
+    for key in dropped:
+        del _MODELS[key]
+    if dropped:
+        _free_memory()
+        with _MEMORY_LOCK:
+            _MEMORY["swaps" if reason == "swap" else "unloads"] += 1
+    return [key[0] for key in dropped]
+
+
 def _get(name):
     reason = unavailable_reason(name)
     if reason:
         raise RuntimeError(f"sense {name} is unavailable: {reason}")
-    return _model(name, str(root()), _device())
+    key = (name, str(root()), _device())
+    model = _MODELS.get(key)
+    if model is not None:
+        return model
+    if resident() == "one" and _MODELS:
+        _drop(reason="swap")  # one model at a time: the old one is gone before the new one is read
+    began = time.perf_counter()
+    model = _MODELS[key] = _build(*key)
+    with _MEMORY_LOCK:
+        _MEMORY["loads"] += 1
+        _MEMORY["load_seconds"] += time.perf_counter() - began
+    return model
 
 
 def _dtype(device):
@@ -145,23 +225,149 @@ def release_gpu_cache():
         on_gpu(lambda: _release_cache(force=True))
 
 
-def _timed(name, count, call):
-    start = time.perf_counter()
+class _Turns:
+    """One sense runs at a time (RESIDENT=one). The sense that holds the slot keeps it while its own calls are waiting
+    (up to MAX_STREAK in a row); otherwise the call that has waited longest goes next."""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.busy = False
+        self.current = None
+        self.streak = 0
+        self.waiting = []  # [ticket, name] in arrival order
+        self.tickets = 0
+
+    def _may_go(self, ticket, name):
+        if self.busy:
+            return False
+        if self.current is not None and self.streak < MAX_STREAK and any(w[1] == self.current for w in self.waiting):
+            return name == self.current
+        return self.waiting[0][0] == ticket
+
+    def take(self, name, runs=True):
+        """Wait for the turn. runs=False (an unload) takes the turn without making `name` the current sense."""
+        with self.cond:
+            self.tickets += 1
+            entry = [self.tickets, name]
+            self.waiting.append(entry)
+            try:
+                while not self._may_go(entry[0], name):
+                    self.cond.wait()
+            finally:
+                self.waiting.remove(entry)
+                self.cond.notify_all()
+            if runs:
+                self.streak = self.streak + 1 if name == self.current else 1
+                self.current = name
+            self.busy = True
+
+    def give(self):
+        with self.cond:
+            self.busy = False
+            self.cond.notify_all()
+
+    def idle(self):
+        """True when nothing runs and nothing waits (checked under the caller holding the turn)."""
+        with self.cond:
+            return not self.waiting
+
+
+_TURNS = _Turns()
+_IDLE = {"timer": None}
+
+
+def _run_one_sense(name, call):
+    """Run call(model) with the one-model rule: one turn at a time, on the GPU thread on MPS."""
+    _TURNS.take(name)
+    try:
+        return _run(name, call)
+    finally:
+        _TURNS.give()
+
+
+def _run(name, call):
     if _device() == "mps":
         def work():
             result = call(_get(name))  # loading a model onto MPS is GPU work too
             _release_cache()
             return result
 
-        result = on_gpu(work)
+        return on_gpu(work)
+    return call(_get(name))
+
+
+def _timed(name, count, call):
+    start = time.perf_counter()
+    if resident() == "one":
+        result = _run_one_sense(name, call)
+    elif _device() == "mps":
+        result = _run(name, call)
     else:
         with _LOCKS[name]:
-            result = call(_get(name))
+            result = _run(name, call)
     record = _CALLS[name]
     record["calls"] += 1
     record["items"] += count
     record["seconds"] += time.perf_counter() - start
+    _MEMORY["last_used"] = time.monotonic()
+    _arm_idle()
     return result
+
+
+def _arm_idle(wait=None):
+    """Start the idle clock if it is not running: SYMBIKNOW_SENSES_IDLE_SECONDS after the last call, every loaded model
+    is dropped. One timer at a time; when it fires early (a call came in since) it runs again for the rest."""
+    wait = idle_seconds() if wait is None else wait
+    with _MEMORY_LOCK:
+        if wait <= 0 or _IDLE["timer"] is not None:
+            return
+        timer = _IDLE["timer"] = threading.Timer(wait, _idle_tick)
+        timer.daemon = True
+        timer.start()
+
+
+def _idle_tick():
+    with _MEMORY_LOCK:
+        _IDLE["timer"] = None
+    wait = idle_seconds()
+    if wait <= 0:
+        return
+    remaining = wait - (time.monotonic() - _MEMORY["last_used"])
+    try:
+        if remaining > 0:
+            _arm_idle(remaining)
+        else:
+            unload(only_if_idle=wait)
+    except Exception:  # noqa: BLE001 - a timer thread must not die loudly; the next call starts the clock again
+        pass
+
+
+def unload(names=None, only_if_idle=None):
+    """Drop loaded models and give their memory back: all senses, or those named. Returns the senses dropped.
+
+    Waits for a call that is running. With only_if_idle=seconds it does nothing unless the last call ended at least that
+    long ago and no call is waiting."""
+    def work():
+        if only_if_idle is not None and (time.monotonic() - _MEMORY["last_used"] < only_if_idle or not _TURNS.idle()):
+            return []
+        return _drop(names)
+
+    if not _MODELS:
+        return []
+    if resident() == "one":
+        _TURNS.take("unload", runs=False)
+        try:
+            return on_gpu(work) if _device() == "mps" else work()
+        finally:
+            _TURNS.give()
+    held = [_LOCKS[n] for n in NAMES if names is None or n in names]
+    for lock in held:
+        lock.acquire()
+    try:
+        return on_gpu(work) if _device() == "mps" else work()
+    finally:
+        for lock in reversed(held):
+            lock.release()
 
 
 # A batch is sized by tokens, not by count: BATCH full-length inputs' worth. Ask's ~200 short lines (about 20 tokens
@@ -290,5 +496,10 @@ def embed_passages(passages):
 
 
 def stats():
+    with _MEMORY_LOCK:
+        memory = {"resident": resident(), "idle_seconds": idle_seconds(), "loaded": [key[0] for key in _MODELS],
+                  "loads": _MEMORY["loads"], "swaps": _MEMORY["swaps"], "unloads": _MEMORY["unloads"],
+                  "load_seconds": round(_MEMORY["load_seconds"], 3)}
     return {name: {"available": available(name), "reason": unavailable_reason(name), **_CALLS[name]}
-            for name in NAMES} | {"folder": str(root()), "device": os.getenv("SYMBIKNOW_SENSES_DEVICE", "auto")}
+            for name in NAMES} | {"folder": str(root()), "device": os.getenv("SYMBIKNOW_SENSES_DEVICE", "auto"),
+                                  "memory": memory}

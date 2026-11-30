@@ -301,16 +301,19 @@ def _reembed_stale():
 
 
 def _wake_senses():
-    """Load the shipped senses once and give existing documents a baseline for their next change list."""
+    """Load the shipped senses once (with SYMBIKNOW_SENSES_RESIDENT=one: only Eyes, which the warm-up loaded) and give
+    existing documents a baseline for their next change list."""
     from symbiknow import senses
     from symbiknow.senses.changes import seed_from_index
 
+    one_at_a_time = senses.resident() == "one"  # Eyes is already loaded by the warm-up; the others load when asked
     for name, call in (("pointer", lambda: senses.pointer_scores("ready", [("ready.md", "Search ready")])),
                        ("change", lambda: senses.change_scores([("Search ready", "Search ready")]))):
         if stop.is_set():
             return
         if senses.available(name):
-            call()
+            if not one_at_a_time:
+                call()
         else:
             log.warning("Sense %s unavailable: %s", name, senses.stats()[name]["reason"])
     if senses.available("change") and not stop.is_set():

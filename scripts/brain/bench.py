@@ -142,6 +142,33 @@ def footprint_mb(pid: int) -> float | None:
     return float(match.group(1)) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[match.group(2)]
 
 
+class PeakSampler:
+    """Samples the server's resident size (process tree) every 100 ms, and its macOS physical footprint (which counts
+    compressed and GPU memory; resident size shrinks when idle pages are compressed) about every second.
+    .peak and .peak_footprint are the largest values seen (MB)."""
+
+    def __init__(self, pid):
+        self.pid, self.peak, self.peak_footprint, self._stop = pid, 0.0, 0.0, threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self):
+        tick = 0
+        while not self._stop.is_set():
+            self.peak = max(self.peak, tree_rss_mb(self.pid))
+            if tick % 10 == 0:
+                self.peak_footprint = max(self.peak_footprint, footprint_mb(self.pid) or 0.0)
+            tick += 1
+            time.sleep(0.1)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join()
+
+
 class Server:
     def __init__(self, args):
         self.args, self.process, self.pid = args, None, None
@@ -259,33 +286,42 @@ async def measure(mcp: Mcp, files, server: Server, brain: bool, settle: float):
         out["idle_rss_mb"] = round(tree_rss_mb(server.pid), 0)
         out["idle_footprint_mb"] = footprint_mb(server.pid)
 
-        peak = {"rss": 0.0, "footprint": 0.0}
-        stop = threading.Event()
-
-        def sample():
-            while not stop.is_set():
-                peak["rss"] = max(peak["rss"], tree_rss_mb(server.pid))
-                time.sleep(0.1)
-
-        sampler = threading.Thread(target=sample, daemon=True)
-        sampler.start()
         queries = files[:20]
         latencies, hits = [], 0
-        for name, _, query in queries:
-            took, hit, _ = await timed_search(mcp, client, query, name, wait=False)
-            latencies.append(took)
-            hits += hit
-        peak["footprint"] = footprint_mb(server.pid) or 0.0
-        stop.set()
-        sampler.join()
+        with PeakSampler(server.pid) as search_peak:
+            for name, _, query in queries:
+                took, hit, _ = await timed_search(mcp, client, query, name, wait=False)
+                latencies.append(took)
+                hits += hit
         out["searches"] = len(latencies)
         out["poll_median_ms"] = round(statistics.median(latencies) * 1000, 0)
         out["poll_p95_ms"] = round(pct(latencies, 0.95) * 1000, 0)
         out["poll_min_ms"] = round(min(latencies) * 1000, 0)
         out["poll_max_ms"] = round(max(latencies) * 1000, 0)
         out["target_in_top3"] = f"{hits}/{len(latencies)}"
-        out["peak_rss_mb"] = round(peak["rss"], 0)
-        out["footprint_after_searches_mb"] = round(peak["footprint"], 0) or None
+        out["peak_rss_mb"] = round(search_peak.peak, 0)
+        out["peak_search_footprint_mb"] = round(search_peak.peak_footprint, 0) or None
+        out["footprint_after_searches_mb"] = round(footprint_mb(server.pid) or 0.0, 0) or None
+        # Ask: Pointer scores every retrieved passage (and the line scorer runs), so all senses are used
+        latencies = []
+        with PeakSampler(server.pid) as ask_peak:
+            for name, _, query in files[20:30]:
+                began = time.perf_counter()
+                result = await mcp.finish(client, await mcp.call(client, "ask", query=query, limit=10))
+                latencies.append(time.perf_counter() - began)
+                assert "answer" in result, result
+        out["asks"] = len(latencies)
+        out["ask_median_ms"] = round(statistics.median(latencies) * 1000, 0)
+        out["ask_p95_ms"] = round(pct(latencies, 0.95) * 1000, 0)
+        out["peak_ask_rss_mb"] = round(ask_peak.peak, 0)
+        out["peak_ask_footprint_mb"] = round(ask_peak.peak_footprint, 0) or None
+        out["after_use_rss_mb"] = round(tree_rss_mb(server.pid), 0)
+        out["after_use_footprint_mb"] = footprint_mb(server.pid)
+        if getattr(server.args, "idle_wait", 0):
+            await asyncio.sleep(server.args.idle_wait)
+            out["idle_wait_s"] = server.args.idle_wait
+            out["after_idle_rss_mb"] = round(tree_rss_mb(server.pid), 0)
+            out["after_idle_footprint_mb"] = footprint_mb(server.pid)
         if brain:
             latencies, hits = [], 0
             for name, _, query in files[20:40]:
@@ -310,6 +346,8 @@ def main():
     parser.add_argument("--gpu-lock-wrapper", default=GPU_LOCK)
     parser.add_argument("--no-gpu-lock", action="store_true")
     parser.add_argument("--settle", type=float, default=5.0, help="idle seconds before reading idle memory")
+    parser.add_argument("--idle-wait", type=float, default=0.0,
+                        help="after the searches and asks, wait this many seconds with no calls and read memory again")
     parser.add_argument("--cold-pause", type=float, default=0.0,
                         help="seconds to wait after the first start before saving files (today's app: files saved while "
                              "its models are still importing can fail indexing; the brain waits for ready instead)")
@@ -333,8 +371,11 @@ def main():
         mcp = Mcp(f"http://127.0.0.1:{args.port}", token)
         time.sleep(args.cold_pause)
         began = time.monotonic()
-        asyncio.run(load_library(mcp, files, args.brain))
+        with PeakSampler(server.pid) as index_peak:
+            asyncio.run(load_library(mcp, files, args.brain))
         result["load_and_index_s"] = round(time.monotonic() - began, 1)
+        result["peak_index_rss_mb"] = round(index_peak.peak, 0)
+        result["peak_index_footprint_mb"] = round(index_peak.peak_footprint, 0) or None
         server.stop()
 
         # 2. warm start on the populated folder

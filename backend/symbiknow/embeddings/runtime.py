@@ -126,6 +126,12 @@ class EyesRuntime:
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
+    def release(self):
+        """Also drop the Eyes model itself from memory (clear() only returns cached GPU buffers)."""
+        from symbiknow.senses.runtime import unload
+
+        unload(("eyes",))
+
 
 class ModelManager:
     """Serializes embedding work (interactive queries first) and caches recent vectors."""
@@ -164,6 +170,9 @@ class ModelManager:
     def _unload(self):
         if self.runtime is not None:
             self.runtime.clear()
+            release = getattr(self.runtime, "release", None)
+            if release is not None:
+                release()  # the model the senses module holds for Eyes, which clear() leaves loaded
             self.runtime = None
             self._runtime_identity = None
 

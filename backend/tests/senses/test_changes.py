@@ -87,8 +87,10 @@ def test_unrelated_bullets_of_a_notes_file_are_not_paired_as_an_edit():
     old = ["- 2026-11-29: re-narrating one scene: rerunning make_narration.py shifts other lines by a few hundredths"]
     new = ["- 2026-12: make_narration.py read the wrong table column (window as text); fixed to read the VO column"]
     assert changes.edits(old, new) == [(old[0], None), (None, new[0])]
-    kept = ["- 2026-12: hook change: regenerating all lines with make_narration.py is fine; unchanged lines come out "
-            "the same."]
+    # The exact lines of a real correction on Factory Anything's Brain (2026-11-30), difflib ratio 0.59.
+    kept = ["- 2026-12: hook change: regenerating all lines with make_narration.py is fine; unchanged lines come out the "
+            "same. Compare with work/narration-prev.wav if needed."]
     fixed = ["- 2026-12: hook change: regenerating all lines with make_narration.py is fine. (2026-11-30 correction: "
-             "Piper is NOT deterministic)"]
+             "Piper is NOT deterministic - unchanged lines vary ~10% per run, so re-measure every rebuild; the fitter "
+             "adapts.)"]
     assert changes.edits(kept, fixed) == [(kept[0], fixed[0])]  # a real correction stays one edited line

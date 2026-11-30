@@ -133,3 +133,38 @@ def test_a_small_number_with_a_unit_matches_only_the_same_unit():
     gb = notes._removed("on the 48 GB Mac", "on the 55 GB Mac")
     assert notes._states("Apple M5 Pro, 48 GiB RAM", {"48"}, gb) == ["48"]
     assert notes._states("wrote 48 tok/s", {"48"}, gb) == []
+
+
+def test_plain_words_are_not_details_but_values_and_names_are():
+    # Factory Anything's Brain (2026-11-30): "scene", "again", "login", "factory" put notes on unrelated lines.
+    assert notes.removed_details("narrating one scene again after login", "the narration is fine") == []
+    assert notes.removed_details("Read anything in the Factory", "Read it") == []
+    assert notes.removed_details("loudnorm to -16 LUFS for promo.mp4 with FastAPI and python3",
+                                 "loudnorm to -14 for the cut") == ["lufs", "promo.mp4", "fastapi", "python3"]
+
+
+def _old_rule_note(root, docs, line, old, new, nid):
+    setup = docs["setup.md"]
+    notes.store.save_note(root, {
+        "id": nid, "document_id": setup["document_id"], "version": "v1", "line": line, "line_number": 1,
+        "kind": "may_be_outdated", "status": "open", "author": "brain", "message": "May be outdated", "details": [],
+        "proof": {"document_id": "other", "version": "v2", "previous": "v1", "filename": "notes.md", "old": old,
+                  "new": new}})
+
+
+def test_recheck_closes_only_the_notes_todays_rules_would_not_make(library):
+    root, docs = library
+    line = "Open http://127.0.0.1:8765 in your browser to reach the backend."
+    _old_rule_note(root, docs, line, "- 2026-11-29: re-narrating one scene shifts other lines (backend)",
+                   "- 2026-12: make_narration.py read the wrong table column", "unpaired")
+    _old_rule_note(root, docs, "Keep the data folder in backups.", "Keep the backups folder safe.",
+                   "Keep the archive safe.", "plain-word")
+    _old_rule_note(root, docs, line, "The backend listens on port 8765.", "The backend listens on port 9000.", "real")
+    agent = notes.conclude(root, docs["setup.md"]["document_id"], "v1", "Keep the data folder in backups.",
+                           "Check temp/ too.", author="agent-a")
+    assert notes.recheck_open(root) == 2
+    assert notes.store.note(root, "unpaired")["status"] == "rejected"
+    assert notes.store.note(root, "plain-word")["resolved_by"] == "brain-recheck"
+    assert notes.store.note(root, "real")["status"] == "open"
+    assert notes.store.note(root, agent["id"])["status"] == "open"
+    assert notes.recheck_open(root) == 0  # safe to run at every start

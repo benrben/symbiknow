@@ -16,6 +16,12 @@ from symbiknow import senses
 from symbiknow.senses import store
 
 LOG = logging.getLogger(__name__)
+# The least likeness (difflib ratio) for an old and a new line to count as one edited line. At 0.3, two unrelated bullets
+# of an agent's notes file ("- 2026-11-29: re-narrating one scene ..." and "- 2026-12: make_narration.py read the wrong
+# column ...", 0.40) were paired, the change judge called them "changed" and every line that shared a word got a note.
+# A real edit keeps most of its line: the port and uv sync edits the tests use are 0.88 and 0.87, and a real correction
+# appended to a promo note (".. is fine. (2026-11-30 correction: Piper is NOT deterministic ..)") is 0.63.
+PAIR_MIN = 0.6
 MAX_PAIRS = 2000  # judged line pairs per saved version; the rest are listed as unjudged
 MIN_WORDS = 3
 
@@ -42,7 +48,7 @@ def edits(old, new):
         left, right = old[i1:i2], new[j1:j2]
         used = set()
         for line in left:
-            best, score = None, 0.3
+            best, score = None, PAIR_MIN
             for j, candidate in enumerate(right):
                 if j not in used:
                     ratio = difflib.SequenceMatcher(None, line, candidate, autojunk=False).ratio()

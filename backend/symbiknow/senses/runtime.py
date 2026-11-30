@@ -298,13 +298,22 @@ def _run(name, call):
 
 def _timed(name, count, call):
     start = time.perf_counter()
-    if resident() == "one":
-        result = _run_one_sense(name, call)
-    elif _device() == "mps":
-        result = _run(name, call)
-    else:
-        with _LOCKS[name]:
+    try:
+        if resident() == "one":
+            result = _run_one_sense(name, call)
+        elif _device() == "mps":
             result = _run(name, call)
+        else:
+            with _LOCKS[name]:
+                result = _run(name, call)
+    except BaseException:
+        if _MODELS:  # a failed call may still have loaded a model: the idle clock must run for it too
+            _MEMORY["last_used"] = time.monotonic()
+            try:
+                _arm_idle()
+            except ValueError:
+                pass  # a bad idle setting must not hide the real error
+        raise
     record = _CALLS[name]
     record["calls"] += 1
     record["items"] += count

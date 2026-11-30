@@ -178,6 +178,20 @@ def test_idle_unload_frees_the_loaded_models(fakes, monkeypatch, mode):
     assert use("eyes") == "eyes" and fakes["alive"]() == 1  # asked again: it simply loads again
 
 
+@pytest.mark.parametrize("mode", ["all", "one"])
+def test_a_call_that_fails_after_loading_still_starts_the_idle_clock(fakes, monkeypatch, mode):
+    monkeypatch.setenv("SYMBIKNOW_SENSES_RESIDENT", mode)
+    monkeypatch.setenv("SYMBIKNOW_SENSES_IDLE_SECONDS", "0.15")
+
+    def broken(model):
+        raise RuntimeError("the call itself failed")
+
+    with pytest.raises(RuntimeError, match="the call itself failed"):
+        runtime._timed("eyes", 1, broken)
+    assert runtime._MODELS  # the model was loaded before the call failed
+    _wait_for(lambda: not runtime._MODELS)
+
+
 def test_idle_clock_restarts_with_each_call(fakes, monkeypatch):
     monkeypatch.setenv("SYMBIKNOW_SENSES_IDLE_SECONDS", "0.3")
     use("eyes")

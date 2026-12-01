@@ -118,9 +118,13 @@ class EyesRuntime:
         return encode_eyes(items)
 
     def clear(self):
-        import torch
+        from symbiknow.senses.runtime import release_gpu_cache, worker_mode
 
-        from symbiknow.senses.runtime import release_gpu_cache
+        # Process-worker mode keeps torch in the child. Importing it here would pin hundreds of MB in the parent
+        # on every job_boundary, which undoes Linux idle reclaim.
+        if worker_mode() == "process":
+            return
+        import torch
 
         release_gpu_cache()  # on the GPU thread: MPS calls from other threads crashed the server
         if torch.cuda.is_available():

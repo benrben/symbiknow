@@ -28,6 +28,7 @@ def fakes(monkeypatch):
     log = {"built": [], "alive_at_build": [], "build_threads": [], "free_threads": [], "trims": 0, "refs": []}
     monkeypatch.delenv("SYMBIKNOW_SENSES_RESIDENT", raising=False)
     monkeypatch.delenv("SYMBIKNOW_SENSES_IDLE_SECONDS", raising=False)
+    monkeypatch.setenv("SYMBIKNOW_SENSES_WORKER", "inline")  # these tests fake in-process builds
     monkeypatch.setattr(runtime, "unavailable_reason", lambda name: None)
     monkeypatch.setattr(runtime, "_device", lambda: "cpu")
     monkeypatch.setattr(runtime, "root", lambda: "/fake")

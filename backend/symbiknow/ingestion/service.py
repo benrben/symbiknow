@@ -138,11 +138,15 @@ def extract_units(metadata, content, embedder, *, isolated=False, artifact_store
             return doc, warnings
         if isolated:
             from symbiknow.ingestion.conversion.manager import get_conversion_manager
+            from symbiknow.senses.runtime import unload, worker_mode
 
             if heavy:
                 boundary = getattr(embedder, "conversion_boundary", None)
                 if boundary is not None:
                     boundary()
+            # Process-worker mode: drop the sense child before Docling's child starts (both are ~1.5 GB).
+            if worker_mode() == "process":
+                unload()
             with tempfile.TemporaryDirectory(prefix="symbiknow-convert-") as directory:
                 root = Path(directory)
                 # User filenames can never alias worker outputs or overwrite a lease.
@@ -155,6 +159,8 @@ def extract_units(metadata, content, embedder, *, isolated=False, artifact_store
                 doc = DoclingDocument.load_from_json(root / "document.json")
                 if result["partial"]:
                     warnings.append("Docling reported partial conversion")
+                if worker_mode() == "process":
+                    get_conversion_manager().drop()
         else:
             conversion = _converter().convert(
                 content if isinstance(content, Path)

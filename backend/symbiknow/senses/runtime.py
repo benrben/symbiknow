@@ -35,6 +35,7 @@ _MODELS = {}
 _MEMORY = {"loads": 0, "swaps": 0, "unloads": 0, "load_seconds": 0.0, "last_used": 0.0}
 _MEMORY_LOCK = threading.Lock()
 RESIDENT_MODES = ("all", "one")
+WORKER_MODES = ("auto", "inline", "process")
 # With RESIDENT=one, a model that has work waiting keeps the slot, so indexing's stream of calls does not swap per call;
 # after this many calls in a row while another sense waits, the oldest waiter gets its turn.
 MAX_STREAK = 16
@@ -42,8 +43,22 @@ MAX_STREAK = 16
 # (70 passages: 1.56 -> 0.73 s) with the same best passage on 12/12 questions, the same Eyes top passage on 152/152
 # questions against the float32 index, and the same change decision on 400/400 pairs. Batches of 8 keep the GPU cache
 # small (batch 32 grew it by 1 GB). SYMBIKNOW_SENSES_DTYPE=float32 restores full precision.
-BATCH = 8
+BATCH = 8  # default; batch_size() may return 2 for the CPU process worker (same speed, lower peak)
 CACHE_SLACK = 512 * 1024 ** 2  # MPS keeps freed buffers; return them when they pass this
+
+
+def batch_size():
+    """How many Eyes passages (or the cross-encoder token budget multiplier) to run together."""
+    raw = os.getenv("SYMBIKNOW_SENSES_BATCH", "").strip()
+    if raw:
+        value = int(raw)
+        if value < 1:
+            raise ValueError(f"SYMBIKNOW_SENSES_BATCH must be at least 1, got {value}")
+        return value
+    # Measured: batch 2 cuts peak hundreds of MB with no slowdown on CPU; keep 8 on GPU / in-process.
+    if worker_mode() == "process":
+        return 2
+    return BATCH
 
 
 def root():
@@ -137,6 +152,18 @@ def idle_seconds():
     if value < 0:
         raise ValueError(f"SYMBIKNOW_SENSES_IDLE_SECONDS must be at least 0, got {value}")
     return value
+
+
+def worker_mode():
+    """Where the models run: inline (this process, the original path), process (a child that can exit and free Linux
+    RAM), or auto (process when an idle timer is set, else inline). Defaults to auto so RESIDENT/IDLE alone match the
+    lean Linux target without changing scores or the idle=0 default path."""
+    mode = os.getenv("SYMBIKNOW_SENSES_WORKER", "auto").strip().lower() or "auto"
+    if mode not in WORKER_MODES:
+        raise ValueError(f"SYMBIKNOW_SENSES_WORKER must be auto, inline or process, got {mode!r}")
+    if mode == "auto":
+        return "process" if idle_seconds() > 0 else "inline"
+    return mode
 
 
 def _trim_heap():
@@ -351,11 +378,46 @@ def _idle_tick():
         pass
 
 
+def _unload_process(names=None, only_if_idle=None):
+    """Stop or ask the sense worker. Stopping the process is what returns Linux anonymous RAM to the OS."""
+    from symbiknow.senses import process as sense_process
+
+    with sense_process._LOCK:
+        if only_if_idle is not None:
+            if time.monotonic() - _MEMORY["last_used"] < only_if_idle:
+                return []
+            if not sense_process.alive():
+                return []
+        if names is None:
+            if not sense_process.alive():
+                return []
+            sense_process.stop()
+            with _MEMORY_LOCK:
+                _MEMORY["unloads"] += 1
+            return list(NAMES)
+        if not sense_process.alive():
+            return []
+        dropped = sense_process.call("unload", names=list(names))
+        # If the worker is empty after a partial unload, exit it so torch base RAM goes too.
+        try:
+            remote = sense_process.call("stats")
+            if not remote.get("memory", {}).get("loaded"):
+                sense_process.stop()
+        except Exception:  # noqa: BLE001
+            sense_process.stop()
+        with _MEMORY_LOCK:
+            _MEMORY["unloads"] += 1
+        return dropped
+
+
 def unload(names=None, only_if_idle=None):
     """Drop loaded models and give their memory back: all senses, or those named. Returns the senses dropped.
 
     Waits for a call that is running. With only_if_idle=seconds it does nothing unless the last call ended at least that
-    long ago and no call is waiting."""
+    long ago and no call is waiting. In process-worker mode a full unload exits the child so Linux gets the RAM."""
+    if worker_mode() == "process":
+        return _unload_process(names, only_if_idle=only_if_idle)
+
     def work():
         if only_if_idle is not None and (time.monotonic() - _MEMORY["last_used"] < only_if_idle or not _TURNS.idle()):
             return []
@@ -379,6 +441,15 @@ def unload(names=None, only_if_idle=None):
             lock.release()
 
 
+def _after_process_call(name, count, started):
+    record = _CALLS[name]
+    record["calls"] += 1
+    record["items"] += count
+    record["seconds"] += time.perf_counter() - started
+    _MEMORY["last_used"] = time.monotonic()
+    _arm_idle()
+
+
 # A batch is sized by tokens, not by count: BATCH full-length inputs' worth. Ask's ~200 short lines (about 20 tokens
 # each) then go in one or two passes instead of 25 batches of 8, at the same peak memory as 8 long passages
 # (2026-11-27: line scoring 0.5-0.6 s of a 1.35 s Ask). Inputs are grouped shortest first, so padding stays small.
@@ -387,9 +458,9 @@ MAX_GROUP = 256
 
 
 def _token_groups(name, pairs):
-    """Index groups of pairs, shortest first, each within BATCH * MAX_TOKENS[name] (estimated) tokens."""
+    """Index groups of pairs, shortest first, each within batch_size() * MAX_TOKENS[name] (estimated) tokens."""
     limit = MAX_TOKENS[name]
-    budget = BATCH * limit
+    budget = batch_size() * limit
 
     def tokens(i):
         return min(limit, sum(len(part) for part in pairs[i]) // CHARS_PER_TOKEN + 8)
@@ -471,6 +542,23 @@ def best_window(query, text, words):
 
 def pointer_scores(query, passages):
     """Higher = the passage better answers the query. passages: (filename, text) pairs."""
+    if worker_mode() == "process":
+        from symbiknow.senses import process as sense_process
+
+        started = time.perf_counter()
+        try:
+            result = sense_process.call(
+                "pointer_scores", query=query, passages=[[f, t] for f, t in passages]
+            )
+        except BaseException:
+            _MEMORY["last_used"] = time.monotonic()
+            try:
+                _arm_idle()
+            except ValueError:
+                pass
+            raise
+        _after_process_call("pointer", len(passages), started)
+        return result
     words = _window_words()
     return _cross("pointer", [(query, passage_text(f, best_window(query, t, words))) for f, t in passages])
 
@@ -479,11 +567,46 @@ def change_scores(pairs, filename=None):
     """Logit per (old, new) text pair of one document: > 0 means a detail changed (the old text is out of date).
 
     Both sides are shaped like training ("title: <file> | text: <headings + line>")."""
+    if worker_mode() == "process":
+        from symbiknow.senses import process as sense_process
+
+        started = time.perf_counter()
+        try:
+            result = sense_process.call(
+                "change_scores", pairs=[list(pair) for pair in pairs], filename=filename
+            )
+        except BaseException:
+            _MEMORY["last_used"] = time.monotonic()
+            try:
+                _arm_idle()
+            except ValueError:
+                pass
+            raise
+        _after_process_call("change", len(pairs), started)
+        return result
     return _cross("change", [(passage_text(filename, old), passage_text(filename, new)) for old, new in pairs])
 
 
 def change_scores_between(pairs):
     """Like change_scores for passages of two documents: pairs of ((filename_a, text_a), (filename_b, text_b))."""
+    if worker_mode() == "process":
+        from symbiknow.senses import process as sense_process
+
+        started = time.perf_counter()
+        try:
+            result = sense_process.call(
+                "change_scores_between",
+                pairs=[[[a[0], a[1]], [b[0], b[1]]] for a, b in pairs],
+            )
+        except BaseException:
+            _MEMORY["last_used"] = time.monotonic()
+            try:
+                _arm_idle()
+            except ValueError:
+                pass
+            raise
+        _after_process_call("change", len(pairs), started)
+        return result
     return _cross("change", [(passage_text(*a), passage_text(*b)) for a, b in pairs])
 
 
@@ -491,8 +614,24 @@ def encode_eyes(inputs):
     """Unit vectors for inputs already shaped "title: <file> | text: <text>" (a query uses title "none")."""
     if not inputs:
         return []
+    if worker_mode() == "process":
+        from symbiknow.senses import process as sense_process
+
+        started = time.perf_counter()
+        try:
+            result = sense_process.call("encode_eyes", inputs=list(inputs))
+        except BaseException:
+            _MEMORY["last_used"] = time.monotonic()
+            try:
+                _arm_idle()
+            except ValueError:
+                pass
+            raise
+        _after_process_call("eyes", len(inputs), started)
+        return result
     return _timed("eyes", len(inputs), lambda model: model.encode(
-        list(inputs), batch_size=BATCH, normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=False))
+        list(inputs), batch_size=batch_size(), normalize_embeddings=True, convert_to_numpy=True,
+        show_progress_bar=False))
 
 
 def embed_query(query):
@@ -505,10 +644,36 @@ def embed_passages(passages):
 
 
 def stats():
+    mode = worker_mode()
     with _MEMORY_LOCK:
-        memory = {"resident": resident(), "idle_seconds": idle_seconds(), "loaded": [key[0] for key in _MODELS],
+        memory = {"resident": resident(), "idle_seconds": idle_seconds(), "worker": mode,
+                  "loaded": [key[0] for key in _MODELS],
                   "loads": _MEMORY["loads"], "swaps": _MEMORY["swaps"], "unloads": _MEMORY["unloads"],
                   "load_seconds": round(_MEMORY["load_seconds"], 3)}
+    if mode == "process":
+        from symbiknow.senses import process as sense_process
+
+        memory["worker_process"] = sense_process.worker_stats()
+        if sense_process.alive():
+            try:
+                remote = sense_process.call("stats")
+                memory["loaded"] = remote.get("memory", {}).get("loaded", [])
+                memory["loads"] = remote.get("memory", {}).get("loads", memory["loads"])
+                memory["swaps"] = remote.get("memory", {}).get("swaps", memory["swaps"])
+                memory["load_seconds"] = remote.get("memory", {}).get("load_seconds", memory["load_seconds"])
+                # Prefer the child's per-sense call counters when the worker is up.
+                child_calls = {name: remote.get(name, {}) for name in NAMES}
+                return {name: {"available": available(name), "reason": unavailable_reason(name),
+                               "calls": child_calls[name].get("calls", 0),
+                               "items": child_calls[name].get("items", 0),
+                               "seconds": child_calls[name].get("seconds", 0.0)}
+                        for name in NAMES} | {"folder": str(root()),
+                                              "device": os.getenv("SYMBIKNOW_SENSES_DEVICE", "auto"),
+                                              "memory": memory}
+            except Exception:  # noqa: BLE001 - stats must not fail the API if the worker just exited
+                memory["loaded"] = []
+        else:
+            memory["loaded"] = []
     return {name: {"available": available(name), "reason": unavailable_reason(name), **_CALLS[name]}
             for name in NAMES} | {"folder": str(root()), "device": os.getenv("SYMBIKNOW_SENSES_DEVICE", "auto"),
                                   "memory": memory}

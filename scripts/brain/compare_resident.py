@@ -184,53 +184,95 @@ def compare(a, b, path, problems, numbers):
         problems.append(f"{path}: {a!r} vs {b!r}")
 
 
+def _sense_sequence(files):
+    """One pass in a fixed order that touches the three senses alternately."""
+    import numpy as np
+
+    from symbiknow import senses
+
+    passages = [(name, text[i:i + 1500]) for name, text, _ in files for i in range(0, min(len(text), 6000), 1500)]
+    questions = [q for _, _, q in files]
+    pairs = [(a[1][:300], b[1][:300]) for a, b in zip(passages, passages[1:])][:80]
+    out = {"eyes": [], "pointer": [], "change": []}
+    for n, query in enumerate(questions):
+        out["eyes"].append(senses.embed_query(query))
+        chunk = passages[(n * 7) % len(passages):][:12]
+        out["eyes"].extend(senses.embed_passages(chunk))
+        out["pointer"].append(senses.pointer_scores(query, chunk))
+        if n % 3 == 0:
+            out["change"].append(senses.change_scores(pairs[n:n + 10]))
+    return {k: [np.asarray(v, dtype=np.float64) for v in rows] for k, rows in out.items()}
+
+
+def _report_gap(left_name, right_name, left, right, allowed):
+    import numpy as np
+
+    worst, same = 0.0, True
+    for kind in left:
+        a, b = left[kind], right[kind]
+        equal = len(a) == len(b) and all(np.array_equal(x, y) for x, y in zip(a, b))
+        gap = max((float(np.max(np.abs(x - y))) for x, y in zip(a, b)), default=0.0)
+        print(f"{kind}: {len(a)} results, identical: {equal}, largest difference {gap:.3g}")
+        worst, same = max(worst, gap), same and equal
+    print(f"{left_name} vs {right_name}: "
+          + ("IDENTICAL" if same else f"DIFFERENT (largest {worst:.3g}, allowed {allowed})"))
+    return same or worst <= allowed
+
+
 def components(args):
     """The same sense calls under all and one, in one process, with the calls interleaved so that every model is swapped
     out and back many times: eyes vectors, Pointer scores and change scores must be identical, bit for bit."""
     import os
 
-    import numpy as np
-
     os.environ["SYMBIKNOW_SENSES_DEVICE"] = args.device
+    os.environ["SYMBIKNOW_SENSES_WORKER"] = "inline"
     from symbiknow import senses
     from symbiknow.senses import runtime
 
     files = repo_library(Path(args.cwd).resolve())
-    passages = [(name, text[i:i + 1500]) for name, text, _ in files for i in range(0, min(len(text), 6000), 1500)]
-    questions = [q for _, _, q in files]
-    pairs = [(a[1][:300], b[1][:300]) for a, b in zip(passages, passages[1:])][:80]
-
-    def sequence():
-        """One pass in a fixed order that touches the three senses alternately."""
-        out = {"eyes": [], "pointer": [], "change": []}
-        for n, query in enumerate(questions):
-            out["eyes"].append(senses.embed_query(query))
-            chunk = passages[(n * 7) % len(passages):][:12]
-            out["eyes"].extend(senses.embed_passages(chunk))
-            out["pointer"].append(senses.pointer_scores(query, chunk))
-            if n % 3 == 0:
-                out["change"].append(senses.change_scores(pairs[n:n + 10]))
-        return {k: [np.asarray(v, dtype=np.float64) for v in rows] for k, rows in out.items()}
-
     results = {}
     for mode in ("all", "one"):
         os.environ["SYMBIKNOW_SENSES_RESIDENT"] = mode
         senses.unload()
         started = time.monotonic()
-        results[mode] = sequence()
+        results[mode] = _sense_sequence(files)
         info = senses.stats()["memory"]
         print(f"{mode}: {time.monotonic() - started:.1f} s, loads {info['loads']}, swaps {info['swaps']}, "
               f"loaded now {info['loaded']}, load seconds {info['load_seconds']}")
         runtime._MEMORY.update(loads=0, swaps=0, unloads=0, load_seconds=0.0)
-    worst, same = 0.0, True
-    for kind in results["all"]:
-        a, b = results["all"][kind], results["one"][kind]
-        equal = len(a) == len(b) and all(np.array_equal(x, y) for x, y in zip(a, b))
-        gap = max((float(np.max(np.abs(x - y))) for x, y in zip(a, b)), default=0.0)
-        print(f"{kind}: {len(a)} results, identical: {equal}, largest difference {gap:.3g}")
-        worst, same = max(worst, gap), same and equal
-    print("IDENTICAL" if same else f"DIFFERENT (largest {worst:.3g}, allowed {TOLERANCE})")
-    raise SystemExit(0 if same or worst <= TOLERANCE else 1)
+    ok = _report_gap("all", "one", results["all"], results["one"], TOLERANCE)
+    raise SystemExit(0 if ok else 1)
+
+
+def workers(args):
+    """Inline (in-process torch) vs process (child worker, same torch code): scores must match within 1e-6."""
+    import os
+
+    os.environ["SYMBIKNOW_SENSES_DEVICE"] = args.device
+    os.environ["SYMBIKNOW_SENSES_RESIDENT"] = "one"
+    os.environ["SYMBIKNOW_SENSES_IDLE_SECONDS"] = "0"
+    from symbiknow import senses
+    from symbiknow.senses import process as sense_process
+    from symbiknow.senses import runtime
+
+    files = repo_library(Path(args.cwd).resolve())[: args.limit]
+    results = {}
+    # Process first: an inline run leaves torch anonymous RAM in this process; starting a worker after that
+    # often OOMs the child on a slim Linux box. Process mode exits the child between modes.
+    for mode in ("process", "inline"):
+        os.environ["SYMBIKNOW_SENSES_WORKER"] = mode
+        senses.unload()
+        sense_process.stop()
+        started = time.monotonic()
+        results[mode] = _sense_sequence(files)
+        info = senses.stats()["memory"]
+        print(f"{mode}: {time.monotonic() - started:.1f} s, worker={info.get('worker')}, "
+              f"loaded now {info['loaded']}, starts {info.get('worker_process', {}).get('starts')}")
+        senses.unload()
+        sense_process.stop()
+        runtime._MEMORY.update(loads=0, swaps=0, unloads=0, load_seconds=0.0)
+    ok = _report_gap("inline", "process", results["inline"], results["process"], TOLERANCE)
+    raise SystemExit(0 if ok else 1)
 
 
 def top_files(rows):
@@ -286,12 +328,16 @@ def main():
     three = sub.add_parser("components")
     three.add_argument("--cwd", required=True)
     three.add_argument("--device", default="cpu")
+    four = sub.add_parser("workers", help="compare inline vs process worker scores (same torch code)")
+    four.add_argument("--cwd", required=True)
+    four.add_argument("--device", default="cpu")
+    four.add_argument("--limit", type=int, default=12, help="how many repo files to use (smaller = faster)")
     two = sub.add_parser("diff")
     two.add_argument("first")
     two.add_argument("second")
     two.add_argument("--noise", help="a second run of the FIRST file's setting: differences it shows too are not blamed")
     args = parser.parse_args()
-    {"run": run, "diff": diff, "components": components}[args.command](args)
+    {"run": run, "diff": diff, "components": components, "workers": workers}[args.command](args)
 
 
 if __name__ == "__main__":

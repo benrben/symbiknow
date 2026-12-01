@@ -136,6 +136,11 @@ class ConversionManager:
         finally:
             self.slots.release()
 
+    def drop(self):
+        """Exit the Docling child if it is up (so a sense worker can run without both holding RAM)."""
+        with self.lock:
+            self._stop()
+
     def close(self):
         with self.lock:
             self._stop()

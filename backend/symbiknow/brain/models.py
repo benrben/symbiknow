@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-PIN_COMMIT = "3f831c36b363f05b698eac32d94646b728f4a8e1"
+PIN_COMMIT = "ceee16bc2c05a53d0a6fff9cb03ec8104e453350"
 DEFAULT_SOURCE = f"https://github.com/benrben/symbiknow/raw/{PIN_COMMIT}/models/senses"
 ENV_SOURCE = "SYMBIKNOW_BRAIN_MODELS_SOURCE"
 CHUNK = 1024 * 1024

@@ -11,6 +11,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
+from symbiknow.core import native
 from symbiknow.core.paths import REPO_ROOT
 
 NAMES = ("eyes", "pointer", "change")
@@ -26,7 +27,7 @@ _GPU_THREAD = "symbiknow-gpu"
 _GPU = None
 _GPU_START = threading.Lock()
 _CALLS = {name: {"calls": 0, "items": 0, "seconds": 0.0} for name in NAMES}
-# Loaded models, by (name, folder, device). SYMBIKNOW_SENSES_RESIDENT=all keeps every sense once loaded (the original
+# Loaded models, by (name, folder, device). SYMBIKNOW_SENSES_RESIDENT=pair keeps eyes+pointer (Ask-friendly default);
 # behaviour); =one keeps a single sense: asking for another one first drops the current model, so the process holds
 # one model's memory (about 0.4-0.8 GB on CPU) instead of three (about 1.4-2.4 GB). Same models, same precision, same
 # scores: only when a model lives in memory changes. SYMBIKNOW_SENSES_IDLE_SECONDS drops every loaded model after that
@@ -34,8 +35,8 @@ _CALLS = {name: {"calls": 0, "items": 0, "seconds": 0.0} for name in NAMES}
 _MODELS = {}
 _MEMORY = {"loads": 0, "swaps": 0, "unloads": 0, "load_seconds": 0.0, "last_used": 0.0}
 _MEMORY_LOCK = threading.Lock()
-RESIDENT_MODES = ("all", "one")
-WORKER_MODES = ("auto", "inline", "process")
+RESIDENT_MODES = ("all", "one", "pair")  # pair = eyes+pointer together (fast Ask); change alone
+WORKER_MODES = ("auto", "inline", "process", "rust")
 # With RESIDENT=one, a model that has work waiting keeps the slot, so indexing's stream of calls does not swap per call;
 # after this many calls in a row while another sense waits, the oldest waiter gets its turn.
 MAX_STREAK = 16
@@ -43,7 +44,7 @@ MAX_STREAK = 16
 # (70 passages: 1.56 -> 0.73 s) with the same best passage on 12/12 questions, the same Eyes top passage on 152/152
 # questions against the float32 index, and the same change decision on 400/400 pairs. Batches of 8 keep the GPU cache
 # small (batch 32 grew it by 1 GB). SYMBIKNOW_SENSES_DTYPE=float32 restores full precision.
-BATCH = 8  # default; batch_size() may return 2 for the CPU process worker (same speed, lower peak)
+BATCH = 16  # child ORT Ask scores many short lines; 16 was faster than 8 with little peak cost on Linux
 CACHE_SLACK = 512 * 1024 ** 2  # MPS keeps freed buffers; return them when they pass this
 
 
@@ -55,9 +56,6 @@ def batch_size():
         if value < 1:
             raise ValueError(f"SYMBIKNOW_SENSES_BATCH must be at least 1, got {value}")
         return value
-    # Measured: batch 2 cuts peak hundreds of MB with no slowdown on CPU; keep 8 on GPU / in-process.
-    if worker_mode() == "process":
-        return 2
     return BATCH
 
 
@@ -134,10 +132,10 @@ def _build(name, folder, device):
 
 
 def resident():
-    """"all" (every loaded sense stays in memory, the default) or "one" (only the sense in use stays)."""
-    mode = os.getenv("SYMBIKNOW_SENSES_RESIDENT", "all").strip().lower() or "all"
+    """"all" (every loaded sense stays), "one" (only the sense in use), or "pair" (eyes+pointer together; change alone)."""
+    mode = os.getenv("SYMBIKNOW_SENSES_RESIDENT", "pair").strip().lower() or "pair"
     if mode not in RESIDENT_MODES:
-        raise ValueError(f"SYMBIKNOW_SENSES_RESIDENT must be all or one, got {mode!r}")
+        raise ValueError(f"SYMBIKNOW_SENSES_RESIDENT must be all, one or pair, got {mode!r}")
     return mode
 
 
@@ -155,15 +153,30 @@ def idle_seconds():
 
 
 def worker_mode():
-    """Where the models run: inline (this process, the original path), process (a child that can exit and free Linux
-    RAM), or auto (process when an idle timer is set, else inline). Defaults to auto so RESIDENT/IDLE alone match the
-    lean Linux target without changing scores or the idle=0 default path."""
+    """Where the models run: "inline" (this process: torch, the path for GPU/MPS) or "rust" (a child process running the
+    native ONNX worker, symbiknow-sense-worker, that exits to free Linux RAM). SYMBIKNOW_SENSES_WORKER accepts
+    auto | inline | process | rust; process and rust are the same child (the Python torch child is gone). auto is a
+    child when an idle timer is set, else inline. There is no silent fallback: a child that cannot start (binary or
+    onnx/ files missing) raises an error that says what to export and build."""
     mode = os.getenv("SYMBIKNOW_SENSES_WORKER", "auto").strip().lower() or "auto"
     if mode not in WORKER_MODES:
-        raise ValueError(f"SYMBIKNOW_SENSES_WORKER must be auto, inline or process, got {mode!r}")
+        raise ValueError(f"SYMBIKNOW_SENSES_WORKER must be auto, inline, process or rust, got {mode!r}")
     if mode == "auto":
-        return "process" if idle_seconds() > 0 else "inline"
-    return mode
+        return "rust" if idle_seconds() > 0 else "inline"
+    return "inline" if mode == "inline" else "rust"
+
+
+def uses_child_worker():
+    return worker_mode() == "rust"
+
+
+def rust_worker_binary():
+    return native.find("symbiknow-sense-worker", env_var="SYMBIKNOW_SENSE_WORKER")
+
+
+def rust_worker_available():
+    """The native worker binary is found and the three exported ONNX models are in place."""
+    return rust_worker_binary() is not None and all((root() / "onnx" / f"{name}.onnx").is_file() for name in NAMES)
 
 
 def _trim_heap():
@@ -209,8 +222,15 @@ def _get(name):
     model = _MODELS.get(key)
     if model is not None:
         return model
-    if resident() == "one" and _MODELS:
+    mode = resident()
+    if mode == "one" and _MODELS:
         _drop(reason="swap")  # one model at a time: the old one is gone before the new one is read
+    elif mode == "pair" and _MODELS:
+        # Ask needs eyes then pointer without reload; change replaces them.
+        if name == "change":
+            _drop(reason="swap")
+        else:
+            _drop(names=("change",), reason="swap")
     began = time.perf_counter()
     model = _MODELS[key] = _build(*key)
     with _MEMORY_LOCK:
@@ -398,7 +418,7 @@ def _unload_process(names=None, only_if_idle=None):
         if not sense_process.alive():
             return []
         dropped = sense_process.call("unload", names=list(names))
-        # If the worker is empty after a partial unload, exit it so torch base RAM goes too.
+        # If the worker is empty after a partial unload, exit it so the base RAM goes too.
         try:
             remote = sense_process.call("stats")
             if not remote.get("memory", {}).get("loaded"):
@@ -414,8 +434,8 @@ def unload(names=None, only_if_idle=None):
     """Drop loaded models and give their memory back: all senses, or those named. Returns the senses dropped.
 
     Waits for a call that is running. With only_if_idle=seconds it does nothing unless the last call ended at least that
-    long ago and no call is waiting. In process-worker mode a full unload exits the child so Linux gets the RAM."""
-    if worker_mode() == "process":
+    long ago and no call is waiting. With a child worker a full unload exits the child so Linux gets the RAM."""
+    if uses_child_worker():
         return _unload_process(names, only_if_idle=only_if_idle)
 
     def work():
@@ -540,9 +560,28 @@ def best_window(query, text, words):
     return " ".join(tokens[best:best + words])
 
 
+def pointer_score_shift():
+    """Added to raw Pointer scores so the answer cutoff can stay at 3.
+
+    Ettin's scores sit near 10. The file is written beside that model and is absent for the old one.
+    """
+    path = root() / "pointer" / "score_shift.json"
+    try:
+        return float(json.loads(path.read_text())["shift"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0
+
+
+def _apply_pointer_shift(scores):
+    shift = pointer_score_shift()
+    if shift == 0.0:
+        return scores
+    return [float(score) + shift for score in scores]
+
+
 def pointer_scores(query, passages):
     """Higher = the passage better answers the query. passages: (filename, text) pairs."""
-    if worker_mode() == "process":
+    if uses_child_worker():
         from symbiknow.senses import process as sense_process
 
         started = time.perf_counter()
@@ -558,16 +597,17 @@ def pointer_scores(query, passages):
                 pass
             raise
         _after_process_call("pointer", len(passages), started)
-        return result
+        return _apply_pointer_shift(result)
     words = _window_words()
-    return _cross("pointer", [(query, passage_text(f, best_window(query, t, words))) for f, t in passages])
+    return _apply_pointer_shift(_cross(
+        "pointer", [(query, passage_text(f, best_window(query, t, words))) for f, t in passages]))
 
 
 def change_scores(pairs, filename=None):
     """Logit per (old, new) text pair of one document: > 0 means a detail changed (the old text is out of date).
 
     Both sides are shaped like training ("title: <file> | text: <headings + line>")."""
-    if worker_mode() == "process":
+    if uses_child_worker():
         from symbiknow.senses import process as sense_process
 
         started = time.perf_counter()
@@ -589,7 +629,7 @@ def change_scores(pairs, filename=None):
 
 def change_scores_between(pairs):
     """Like change_scores for passages of two documents: pairs of ((filename_a, text_a), (filename_b, text_b))."""
-    if worker_mode() == "process":
+    if uses_child_worker():
         from symbiknow.senses import process as sense_process
 
         started = time.perf_counter()
@@ -614,7 +654,7 @@ def encode_eyes(inputs):
     """Unit vectors for inputs already shaped "title: <file> | text: <text>" (a query uses title "none")."""
     if not inputs:
         return []
-    if worker_mode() == "process":
+    if uses_child_worker():
         from symbiknow.senses import process as sense_process
 
         started = time.perf_counter()
@@ -650,7 +690,7 @@ def stats():
                   "loaded": [key[0] for key in _MODELS],
                   "loads": _MEMORY["loads"], "swaps": _MEMORY["swaps"], "unloads": _MEMORY["unloads"],
                   "load_seconds": round(_MEMORY["load_seconds"], 3)}
-    if mode == "process":
+    if uses_child_worker():
         from symbiknow.senses import process as sense_process
 
         memory["worker_process"] = sense_process.worker_stats()

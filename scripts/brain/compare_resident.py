@@ -33,6 +33,7 @@ import bench  # noqa: E402
 SKIP = {"job_id", "request_id", "created_at", "updated_at", "cursor", "next_cursor", "took_ms", "elapsed_ms", "seconds",
         "timing", "timings", "metrics", "duration_ms", "version", "previous", "saved_at", "since", "time", "now"}
 TOLERANCE = 1e-6
+BACKEND_TOLERANCE = 2e-5
 
 
 def clean(value, key=""):
@@ -244,8 +245,8 @@ def components(args):
     raise SystemExit(0 if ok else 1)
 
 
-def workers(args):
-    """Inline (in-process torch) vs process (child worker, same torch code): scores must match within 1e-6."""
+def _compare_workers(args, first, second, tolerance):
+    """Run the same sense sequence under two worker modes, `first` before `second`, and report the largest gap."""
     import os
 
     os.environ["SYMBIKNOW_SENSES_DEVICE"] = args.device
@@ -255,11 +256,12 @@ def workers(args):
     from symbiknow.senses import process as sense_process
     from symbiknow.senses import runtime
 
+    if "rust" in (first, second) and not runtime.rust_worker_available():
+        raise SystemExit("rust worker unavailable: build symbiknow-sense-worker (or set SYMBIKNOW_SENSE_WORKER) "
+                         f"and export {runtime.root() / 'onnx'}/{{eyes,pointer,change}}.onnx")
     files = repo_library(Path(args.cwd).resolve())[: args.limit]
     results = {}
-    # Process first: an inline run leaves torch anonymous RAM in this process; starting a worker after that
-    # often OOMs the child on a slim Linux box. Process mode exits the child between modes.
-    for mode in ("process", "inline"):
+    for mode in (first, second):
         os.environ["SYMBIKNOW_SENSES_WORKER"] = mode
         senses.unload()
         sense_process.stop()
@@ -271,8 +273,21 @@ def workers(args):
         senses.unload()
         sense_process.stop()
         runtime._MEMORY.update(loads=0, swaps=0, unloads=0, load_seconds=0.0)
-    ok = _report_gap("inline", "process", results["inline"], results["process"], TOLERANCE)
+    ok = _report_gap("inline", first, results["inline"], results[first], tolerance)
     raise SystemExit(0 if ok else 1)
+
+
+def backends(args):
+    """Inline (torch) vs rust (native ONNX worker): same _sense_sequence, rust first (avoids OOM), unloaded in between.
+    ORT fp32 usually matches torch at ~1e-5 with rare pointer float noise up to ~2e-5 (default --tolerance).
+
+    Both sides must batch identically: padding length changes fp32 results (torch alone moves one pointer pair by
+    ~3e-5 between batch sizes 1 and 12), and the child worker defaults to batch 2 while inline torch defaults to 8.
+    Pin SYMBIKNOW_SENSES_BATCH (default 8 here; export it to override) so the gap measures the backends, not padding."""
+    import os
+
+    os.environ.setdefault("SYMBIKNOW_SENSES_BATCH", "8")
+    _compare_workers(args, "rust", "inline", args.tolerance)
 
 
 def top_files(rows):
@@ -328,16 +343,23 @@ def main():
     three = sub.add_parser("components")
     three.add_argument("--cwd", required=True)
     three.add_argument("--device", default="cpu")
-    four = sub.add_parser("workers", help="compare inline vs process worker scores (same torch code)")
-    four.add_argument("--cwd", required=True)
-    four.add_argument("--device", default="cpu")
-    four.add_argument("--limit", type=int, default=12, help="how many repo files to use (smaller = faster)")
+    five = sub.add_parser("backends", help="compare inline torch vs the native rust ONNX worker")
+    five.add_argument("--cwd", required=True)
+    five.add_argument("--device", default="cpu")
+    five.add_argument("--limit", type=int, default=12, help="how many repo files to use (smaller = faster)")
+    five.add_argument(
+        "--tolerance",
+        type=float,
+        default=BACKEND_TOLERANCE,
+        help="largest allowed score gap vs inline torch (default 2e-5; identical torch workers use 1e-6)",
+    )
     two = sub.add_parser("diff")
     two.add_argument("first")
     two.add_argument("second")
     two.add_argument("--noise", help="a second run of the FIRST file's setting: differences it shows too are not blamed")
     args = parser.parse_args()
-    {"run": run, "diff": diff, "components": components, "workers": workers}[args.command](args)
+    {"run": run, "diff": diff, "components": components,
+     "backends": backends}[args.command](args)
 
 
 if __name__ == "__main__":

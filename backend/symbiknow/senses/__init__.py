@@ -12,14 +12,20 @@ pinned). Settings, read at call time:
   SYMBIKNOW_SENSES_DEVICE         auto (cuda, then mps, then cpu) or a torch device name
   SYMBIKNOW_SENSES_DTYPE          float16 on a GPU, float32 on CPU by default
   SYMBIKNOW_POINTER_WINDOW_WORDS  words of each passage Pointer reads; default 128, 0 = whole passages
-  SYMBIKNOW_SENSES_RESIDENT       all (default: every sense stays loaded once used) or one (only the sense in use stays
-                                  in memory; asking for another drops the current one first, so the process holds one
-                                  model, about 0.4-0.8 GB on CPU, instead of three). Same models, same scores.
+  SYMBIKNOW_SENSES_RESIDENT       pair (default: eyes+pointer stay together for Ask), one (only the sense in use), or
+                                  all (every sense stays). Same models, same scores.
   SYMBIKNOW_SENSES_IDLE_SECONDS   drop every loaded sense after this long without a call; default 0 = never
-  SYMBIKNOW_SENSES_WORKER         auto (default: a child process when idle_seconds > 0, else in-process), process
-                                  (always a child that exits on unload so Linux gets the RAM back), or inline
-                                  (models in this process, the original path). Same models, same scores.
-  SYMBIKNOW_SENSES_BATCH          Eyes/cross-encoder batch size; default 8 in-process, 2 for the process worker.
+  SYMBIKNOW_SENSES_WORKER         auto (default: a child process when idle_seconds > 0, else in-process), rust or
+                                  process (the same thing: the lean child, the native ONNX Rust worker
+                                  symbiknow-sense-worker, which exits on unload so Linux gets the RAM back), or inline
+                                  (torch in this process: the path for GPU/MPS). The lean child needs
+                                  models/senses/onnx/{eyes,pointer,change}.onnx (scripts/brain/export_senses_onnx.py)
+                                  and the binary (scripts/brain/build_native.sh sense-worker). There is no Python torch
+                                  child and no silent fallback: without those files the child fails with an error that
+                                  names what to export and build.
+  SYMBIKNOW_SENSE_WORKER          path of the symbiknow-sense-worker binary (else the packaged copy, then PATH)
+  SYMBIKNOW_SENSES_THREADS        ONNX intra-op threads of the rust worker; default = CPU count
+  SYMBIKNOW_SENSES_BATCH          Eyes/cross-encoder batch size; default 16
 Weights are stored as float16 (half size) and computed in float32 on CPU. Every file is checked against
 manifest.json (sha256) once per process before first use; a mismatch or an un-pulled Git LFS pointer makes the
 sense unavailable with a clear reason in stats() instead of loading something else.

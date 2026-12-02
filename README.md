@@ -95,12 +95,13 @@ Brain mode is a headless Symbiknow server that another program (Factory Anything
 dependency and runs on its own data folder and port. Every Factory's agents share it as long-term memory, and FA shows
 its screens in FA's own "Brain" tab. Ben's own app (`sh scripts/dev.sh`, port 8765) does not change.
 
-It needs no Node, no shell setup and no Rust. The wheel carries prebuilt `rocfl` and `symbiknow-ocfl-reader` for
-macOS arm64 and Linux x86_64/aarch64 (built by `scripts/brain/build_native.sh`).
+It needs no Node, no shell setup and no Rust. The wheel carries prebuilt `rocfl`, `symbiknow-ocfl-reader`, and
+`symbiknow-sense-worker` with `libonnxruntime`, for macOS arm64 and Linux x86_64/aarch64 (built by
+`scripts/brain/build_native.sh`).
 Supported platforms: macOS on Apple Silicon (arm64), and Linux x86_64 and aarch64. Intel Macs are not supported:
 PyTorch 2.14.1, which this project pins, has no macOS x86_64 wheel (PyPI's last one is 2.2.2), so brain mode cannot be
 installed there whatever the native helpers do. The three local models (about
-750 MB) download by themselves on first start into `<data-dir>/models`, each checked against its SHA-256. There is no
+517 MB) download by themselves on first start into `<data-dir>/models`, each checked against its SHA-256. There is no
 in-app agent chat, no Jev and no other hosted call.
 
 ### CONTRACT for Factory Anything
@@ -153,6 +154,14 @@ brain.url, brain.mcp_url, brain.admin_token, brain.health(), brain.wait_ready(),
 - The server log is `<data-dir>/brain.log`. `start()` raises `BrainStartError` with the log tail if the server exits,
   reports an error, or does not become ready in time.
 - Measured on Ben's Mac: first start with the model download 113 s; later starts about 5 s to ready.
+- **Pointer, Ask lines, and PDF reading changed in 0.1.2.** Pointer is Ettin 17M. A fixed score shift keeps the answer
+  cutoff at 3.0. Ask scores lines from the best 5 passages, and at most 48 lines (`SYMBIKNOW_POINTER_LINES`,
+  `SYMBIKNOW_POINTER_LINE_CAP`). PDF layout is the same Heron model on ONNX Runtime, and a PDF that already has a text
+  layer skips OCR.
+- **Lean senses (opt-in).** With `SYMBIKNOW_SENSES_IDLE_SECONDS` unset or `0`, senses still run in-process with torch.
+  Setting it above 0 moves them into `symbiknow-sense-worker`, which exits after that many idle seconds. That path
+  needs `eyes.onnx`, `pointer.onnx` and `change.onnx` in `<data-dir>/models/senses/onnx/` (about 900 MB, on the
+  brain-v0.1.2 release, not in the wheel or Git). A missing file or binary fails the first sense call and names the file.
 
 **3. Health** — `GET /health`, no key needed:
 

@@ -1,10 +1,11 @@
 {
   "architectures": [
-    "ModernBertForSequenceClassification"
+    "ModernBertModel"
   ],
   "attention_bias": false,
   "attention_dropout": 0.0,
-  "bos_token_id": 50281,
+  "bos_token_id": null,
+  "causal_mask": false,
   "classifier_activation": "gelu",
   "classifier_bias": false,
   "classifier_dropout": 0.0,
@@ -14,17 +15,18 @@
   "deterministic_flash_attn": false,
   "dtype": "float32",
   "embedding_dropout": 0.0,
-  "eos_token_id": 50282,
+  "eos_token_id": null,
   "global_attn_every_n_layers": 3,
   "gradient_checkpointing": false,
   "hidden_activation": "gelu",
-  "hidden_size": 768,
+  "hidden_size": 256,
   "id2label": {
     "0": "LABEL_0"
   },
   "initializer_cutoff_factor": 2.0,
   "initializer_range": 0.02,
-  "intermediate_size": 1152,
+  "intermediate_size": 384,
+  "is_causal": false,
   "label2id": {
     "LABEL_0": 0
   },
@@ -36,41 +38,26 @@
     "full_attention",
     "sliding_attention",
     "sliding_attention",
-    "full_attention",
-    "sliding_attention",
-    "sliding_attention",
-    "full_attention",
-    "sliding_attention",
-    "sliding_attention",
-    "full_attention",
-    "sliding_attention",
-    "sliding_attention",
-    "full_attention",
-    "sliding_attention",
-    "sliding_attention",
-    "full_attention",
-    "sliding_attention",
-    "sliding_attention",
     "full_attention"
   ],
   "local_attention": 128,
-  "max_position_embeddings": 8192,
+  "max_position_embeddings": 7999,
   "mlp_bias": false,
   "mlp_dropout": 0.0,
   "model_type": "modernbert",
   "norm_bias": false,
   "norm_eps": 1e-05,
-  "num_attention_heads": 12,
-  "num_hidden_layers": 22,
+  "num_attention_heads": 4,
+  "num_hidden_layers": 7,
   "pad_token_id": 50283,
-  "position_embedding_type": "absolute",
+  "position_embedding_type": "sans_pos",
   "rope_parameters": {
     "full_attention": {
       "rope_theta": 160000.0,
       "rope_type": "default"
     },
     "sliding_attention": {
-      "rope_theta": 10000.0,
+      "rope_theta": 160000.0,
       "rope_type": "default"
     }
   },

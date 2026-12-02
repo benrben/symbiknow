@@ -118,11 +118,11 @@ class EyesRuntime:
         return encode_eyes(items)
 
     def clear(self):
-        from symbiknow.senses.runtime import release_gpu_cache, worker_mode
+        from symbiknow.senses.runtime import release_gpu_cache, uses_child_worker
 
-        # Process-worker mode keeps torch in the child. Importing it here would pin hundreds of MB in the parent
+        # A child worker (process or rust) keeps the models in the child. Importing it here would pin hundreds of MB in the parent
         # on every job_boundary, which undoes Linux idle reclaim.
-        if worker_mode() == "process":
+        if uses_child_worker():
             return
         import torch
 

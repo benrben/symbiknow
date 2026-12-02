@@ -177,6 +177,31 @@ def _fetch_one(root: Path, relative: str, digest: str, size: int, source: str, p
     raise ModelFetchError(f"could not fetch {relative}: {failure}")
 
 
+def _copy_onnx_sidecar(root: Path, source: str | None = None) -> None:
+    """If the local models source has onnx/*.onnx (Rust worker), copy them beside the safetensors.
+
+    Not in the torch manifest (and not downloaded from GitHub): optional lean-path artifacts.
+    """
+    import shutil
+
+    source = source or _source()
+    if source.startswith(("http://", "https://")):
+        return
+    src = Path(source).expanduser().resolve() / "onnx"
+    if not src.is_dir():
+        return
+    dest = root / "onnx"
+    dest.mkdir(parents=True, exist_ok=True)
+    for path in src.glob("*.onnx"):
+        target = dest / path.name
+        try:
+            if target.is_file() and target.stat().st_size == path.stat().st_size:
+                continue
+        except OSError:
+            pass
+        shutil.copy2(path, target)
+
+
 def ensure_models(root: Path, source: str | None = None, progress: Progress | None = None,
                   attempts: int = 5, wait: Callable[[float], None] = time.sleep) -> Progress:
     """Make root hold every verified model file; fetch only what is missing or wrong. Raises ModelFetchError."""
@@ -198,4 +223,5 @@ def ensure_models(root: Path, source: str | None = None, progress: Progress | No
         _fetch_one(root, relative, digest, size, source, progress, attempts, wait)
         progress.files_done += 1
     progress.file = ""
+    _copy_onnx_sidecar(root, source)
     return progress

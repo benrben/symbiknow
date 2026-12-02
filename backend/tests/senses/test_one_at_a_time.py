@@ -53,10 +53,12 @@ def fakes(monkeypatch):
     monkeypatch.setattr(runtime, "_release_cache", release)
     runtime._MODELS.clear()
     runtime._TURNS.__init__()
-    for key in runtime._MEMORY:
-        runtime._MEMORY[key] = 0.0
+    runtime._MEMORY.update(loads=0, swaps=0, unloads=0, load_seconds=0.0, last_used=time.monotonic())
     log["alive"] = lambda: (gc.collect(), sum(ref() is not None for ref in log["refs"]))[1]
     yield log
+    from symbiknow.senses import process as sense_process
+
+    sense_process.stop()
     if runtime._IDLE["timer"] is not None:
         runtime._IDLE["timer"].cancel()
         runtime._IDLE["timer"] = None
@@ -67,14 +69,18 @@ def use(name):
     return runtime._timed(name, 1, lambda model: model.name)
 
 
-def test_defaults_are_what_they_were_every_sense_stays_loaded(fakes):
-    assert runtime.resident() == "all" and runtime.idle_seconds() == 0.0
-    for name in ("eyes", "pointer", "change", "eyes", "pointer"):
+def test_default_keeps_eyes_with_pointer_and_change_replaces_them(fakes):
+    assert runtime.resident() == "pair" and runtime.idle_seconds() == 0.0
+    for name in ("eyes", "pointer"):
         use(name)
-    assert fakes["built"] == ["eyes", "pointer", "change"] and fakes["alive"]() == 3
-    assert runtime._TURNS.current is None  # the one-at-a-time machinery was not touched
+    assert fakes["alive"]() == 2 and sorted(senses.stats()["memory"]["loaded"]) == ["eyes", "pointer"]
+    use("change")
+    assert fakes["alive"]() == 1 and senses.stats()["memory"]["loaded"] == ["change"]
+    use("eyes")
+    use("pointer")
+    assert fakes["built"] == ["eyes", "pointer", "change", "eyes", "pointer"] and fakes["alive"]() == 2
     memory = senses.stats()["memory"]
-    assert memory["resident"] == "all" and memory["swaps"] == 0 and sorted(memory["loaded"]) == ["change", "eyes", "pointer"]
+    assert memory["resident"] == "pair" and memory["swaps"] == 2 and sorted(memory["loaded"]) == ["eyes", "pointer"]
     assert runtime._IDLE["timer"] is None  # idle 0 = never: no timer at all
 
 

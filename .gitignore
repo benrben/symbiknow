@@ -17,6 +17,8 @@ downloads/
 .mcp-venv/
 .uv-cache/
 native/ocfl-reader/target/
+native/sense-worker/target/
+models/senses/onnx/
 
 # Python caches and coverage
 __pycache__/

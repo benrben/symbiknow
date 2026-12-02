@@ -169,7 +169,7 @@ def test_real_eyes(monkeypatch):
 def test_batches_are_sized_by_tokens(monkeypatch):
     short = [("q?", "title: a | text: " + "word " * 12)] * 200
     long = [("q?", "title: a | text: " + "word " * 400)] * 20
-    assert [len(g) for g in runtime._token_groups("pointer", short)] == [150, 50]
+    assert [len(g) for g in runtime._token_groups("pointer", short)] == [200]
     assert all(len(g) <= runtime.BATCH for g in runtime._token_groups("pointer", long))
     mixed = runtime._token_groups("pointer", long[:3] + short[:5])
     assert sorted(i for g in mixed for i in g) == list(range(8)) and mixed[0][0] >= 3  # every pair once, short first

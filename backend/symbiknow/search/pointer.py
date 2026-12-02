@@ -262,7 +262,11 @@ def part_answers(questions, matches, per_part):
 # passages, and a passage counts with its best line. 156 checked agent questions (2026-11-27): confirmed right
 # 75 -> 82 of 128 (agent-task 9 -> 13 of 27, two-part 9 -> 11 of 18), traps refused 22 -> 21 of 28. The lines of the
 # best 10 passages are as good as the best 20 (84 and 84 of 128 with 128-word windows) at 1.37 s against 1.78 s.
-LINE_PASSAGES = 10
+# Lean ORT Ask default 5 (was 10): half the line-scoring work; SYMBIKNOW_POINTER_LINES restores 10 when needed.
+LINE_PASSAGES = 5
+# Hard ceiling on (passage, line) pairs scored per question part (0 = no ceiling). Stops a long handbook from
+# turning one Ask into hundreds of cross-encoder calls.
+LINE_CAP = 48
 _LINE_BREAK = re.compile(r"(?<=[.;])\s+(?=[A-Z0-9*`(-])")
 
 
@@ -274,6 +278,17 @@ def _line_passages():
         raise ValueError(f"SYMBIKNOW_POINTER_LINES must be a whole number, got {raw!r}") from None
     if value < 0:
         raise ValueError(f"SYMBIKNOW_POINTER_LINES must be at least 0, got {value}")
+    return value
+
+
+def _line_cap():
+    raw = os.getenv("SYMBIKNOW_POINTER_LINE_CAP", str(LINE_CAP))
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"SYMBIKNOW_POINTER_LINE_CAP must be a whole number, got {raw!r}") from None
+    if value < 0:
+        raise ValueError(f"SYMBIKNOW_POINTER_LINE_CAP must be at least 0, got {value}")
     return value
 
 
@@ -299,9 +314,18 @@ def score_lines(questions, matches, per_part):
     best_of = combine(per_part)
     passages = {id(e): (m, e) for m in matches for e in m["evidence"] if id(e) in best_of}
     chosen = sorted(passages, key=lambda key: -best_of[key])[:top]
-    # A passage that is one line already has its score.
-    jobs = [(key, line) for key in chosen for line in lines_of(passages[key][1]["text"])
-            if line != passages[key][1]["text"].strip()]
+    # A passage that is one line already has its score. Cap keeps Ask latency bounded on long docs.
+    cap = _line_cap()
+    jobs = []
+    for key in chosen:
+        for line in lines_of(passages[key][1]["text"]):
+            if line == passages[key][1]["text"].strip():
+                continue
+            jobs.append((key, line))
+            if cap and len(jobs) >= cap:
+                break
+        if cap and len(jobs) >= cap:
+            break
     best = {}
     for question, part in zip(questions, per_part):
         # Each part reads the lines of the chosen passages it scored itself.

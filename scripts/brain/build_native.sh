@@ -6,6 +6,13 @@
 # install of the package needs no Rust. Run again only when rocfl or native/ocfl-reader changes.
 #
 #   scripts/brain/build_native.sh [darwin-arm64] [linux-x86_64] [linux-aarch64]   (default: all three)
+#
+# Optional targets (not in the default set): symbiknow-sense-worker (native/sense-worker), built with
+# `load-dynamic` (no cdn.pyke.io download) plus libonnxruntime next to the binary. Committed like rocfl (shipped in the wheel).
+#   scripts/brain/build_native.sh sense-worker                  # host: darwin-arm64 only
+#   scripts/brain/build_native.sh sense-worker-linux-aarch64    # docker: linux/arm64 + pip onnxruntime
+#   scripts/brain/build_native.sh sense-worker-linux-x86_64     # docker: linux/amd64 + pip onnxruntime
+# On Linux, ORT_DYLIB_SOURCE is unused; the wheel inside the container supplies libonnxruntime*.so*.
 set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 out_root="$project_dir/backend/symbiknow/_native"
@@ -26,6 +33,43 @@ build_darwin_arm64() {
     install -m 755 "$CARGO_TARGET_DIR/release/symbiknow-ocfl-reader" "$dest/symbiknow-ocfl-reader"
     strip "$dest/rocfl" "$dest/symbiknow-ocfl-reader" 2>/dev/null || true
     rm -rf "$stage"
+}
+
+build_sense_worker_darwin() {
+    [ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ] || { echo "sense-worker needs an Apple Silicon Mac (use sense-worker-linux-aarch64 in docker)" >&2; return 1; }
+    lib="${ORT_DYLIB_SOURCE:-}"
+    [ -n "$lib" ] || lib=$(ls "$project_dir"/.venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime*.dylib 2>/dev/null | head -n 1)
+    [ -f "$lib" ] || { echo "no libonnxruntime*.dylib found; set ORT_DYLIB_SOURCE" >&2; return 1; }
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$build_dir/sense-worker-target}" MACOSX_DEPLOYMENT_TARGET=12.0
+    cargo build --release --locked --no-default-features --features load-dynamic \
+        --manifest-path "$project_dir/native/sense-worker/Cargo.toml"
+    dest="$out_root/darwin-arm64"; mkdir -p "$dest"
+    install -m 755 "$CARGO_TARGET_DIR/release/symbiknow-sense-worker" "$dest/symbiknow-sense-worker"
+    install -m 755 "$lib" "$dest/$(basename "$lib")"
+}
+
+build_sense_worker_linux() { # $1 = x86_64 | aarch64
+    case "$1" in
+        x86_64) docker_platform=linux/amd64; dest_name=linux-x86_64 ;;
+        aarch64) docker_platform=linux/arm64; dest_name=linux-aarch64 ;;
+        *) echo "build_sense_worker_linux: unknown arch $1" >&2; return 1 ;;
+    esac
+    dest="$out_root/$dest_name"; mkdir -p "$dest"
+    docker run --rm --platform "$docker_platform" \
+        -v "$project_dir/native/sense-worker:/src:ro" -v "$dest:/out" \
+        -v "symbiknow-sense-worker-cargo-$1:/usr/local/cargo/registry" \
+        -v "symbiknow-sense-worker-target-$1:/target" \
+        -e CARGO_TARGET_DIR=/target \
+        rust:1-bookworm sh -ec '
+            apt-get update -qq && apt-get install -y -qq python3 python3-venv >/dev/null
+            python3 -m venv /ort-venv
+            # ort crate api-31 needs ONNX Runtime >= 1.31; pin so rebuilds stay reproducible.
+            /ort-venv/bin/pip install -q 'onnxruntime==1.32.0'
+            lib=$(ls /ort-venv/lib/python3.*/site-packages/onnxruntime/capi/libonnxruntime*.so* 2>/dev/null | head -n 1)
+            [ -n "$lib" ] || { echo "no libonnxruntime*.so in onnxruntime wheel" >&2; exit 1; }
+            cargo build --release --locked --no-default-features --features load-dynamic --manifest-path /src/Cargo.toml
+            install -m 755 /target/release/symbiknow-sense-worker /out/symbiknow-sense-worker
+            install -m 755 "$lib" "/out/$(basename "$lib")"'
 }
 
 build_linux() { # $1 = x86_64 | aarch64
@@ -50,6 +94,9 @@ for platform in "$@"; do
         darwin-arm64) build_darwin_arm64 ;;
         linux-x86_64) build_linux x86_64 ;;
         linux-aarch64) build_linux aarch64 ;;
+        sense-worker) build_sense_worker_darwin ;;
+        sense-worker-linux-x86_64) build_sense_worker_linux x86_64 ;;
+        sense-worker-linux-aarch64) build_sense_worker_linux aarch64 ;;
         *) echo "unknown platform $platform" >&2; exit 2 ;;
     esac
 done

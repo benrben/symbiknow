@@ -69,10 +69,19 @@ def _converter():
     )
     from symbiknow.ingestion.office import TextExcelBackend, TextWordBackend
 
+    from docling.datamodel.object_detection_engine_options import OnnxRuntimeObjectDetectionEngineOptions
+    from docling.datamodel.pipeline_options import LayoutObjectDetectionOptions, OcrMode
+
     options = PdfPipelineOptions()
     options.generate_page_images = False
     options.images_scale = 1.0
-    # Pinned Docling 2.137 exposes these controls. Keep OCR and tables enabled.
+    # Text-layer PDF regions are not sent to OCR. Scans still are. Layout is the same Heron
+    # model, on ONNX Runtime, so upload does not keep a second PyTorch copy of it.
+    options.ocr_options.mode = OcrMode.PDF_AWARE_LAYOUT_REGIONS
+    options.layout_options = LayoutObjectDetectionOptions.from_preset(
+        "layout_heron_default",
+        engine_options=OnnxRuntimeObjectDetectionEngineOptions(),
+    )
     options.ocr_batch_size = options.layout_batch_size = options.table_batch_size = 1
     options.queue_max_size = 4
     # On MPS each conversion claims a 1 GiB allocator heap; CPU costs about a second per file.
@@ -138,14 +147,14 @@ def extract_units(metadata, content, embedder, *, isolated=False, artifact_store
             return doc, warnings
         if isolated:
             from symbiknow.ingestion.conversion.manager import get_conversion_manager
-            from symbiknow.senses.runtime import unload, worker_mode
+            from symbiknow.senses.runtime import unload, uses_child_worker
 
             if heavy:
                 boundary = getattr(embedder, "conversion_boundary", None)
                 if boundary is not None:
                     boundary()
             # Process-worker mode: drop the sense child before Docling's child starts (both are ~1.5 GB).
-            if worker_mode() == "process":
+            if uses_child_worker():
                 unload()
             with tempfile.TemporaryDirectory(prefix="symbiknow-convert-") as directory:
                 root = Path(directory)
@@ -159,7 +168,7 @@ def extract_units(metadata, content, embedder, *, isolated=False, artifact_store
                 doc = DoclingDocument.load_from_json(root / "document.json")
                 if result["partial"]:
                     warnings.append("Docling reported partial conversion")
-                if worker_mode() == "process":
+                if uses_child_worker():
                     get_conversion_manager().drop()
         else:
             conversion = _converter().convert(

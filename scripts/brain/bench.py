@@ -81,7 +81,7 @@ class Mcp:
     @contextlib.asynccontextmanager
     async def open(self):
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-        http = httpx2.AsyncClient(headers=headers, timeout=180)
+        http = httpx2.AsyncClient(headers=headers, timeout=600)
         async with Client(streamable_http_client(self.url + "/mcp", http_client=http)) as client:
             yield client
 
@@ -92,8 +92,11 @@ class Mcp:
             raise RuntimeError(f"{tool}: {result.content[0].text}")
         return result.structured_content
 
-    async def finish(self, client, out, poll=0.025, timeout=180):
-        """The finished job result; polls get_job unless the call already carried it."""
+    async def finish(self, client, out, poll=0.025, timeout=600):
+        """The finished job result; polls get_job unless the call already carried it.
+
+        Default 600s: indexing ~40 docs with one-at-a-time senses on CPU often needs >3 minutes.
+        """
         if not out.get("job_id") or out.get("status") == "completed" and "result" in out:
             return out.get("result", out)
         deadline = time.monotonic() + timeout
@@ -277,6 +280,7 @@ async def timed_search(mcp: Mcp, client, query, expected, wait: bool):
 
 async def measure(mcp: Mcp, files, server: Server, brain: bool, settle: float):
     out = {}
+    idle_wait = float(getattr(server.args, "idle_wait", 0) or 0.0)
     async with mcp.open() as client:
         first = await timed_search(mcp, client, files[0][2], files[0][0], wait=False)
         out["first_search_done_s"] = round(time.monotonic() - server.started, 2)
@@ -317,12 +321,9 @@ async def measure(mcp: Mcp, files, server: Server, brain: bool, settle: float):
         out["peak_ask_footprint_mb"] = round(ask_peak.peak_footprint, 0) or None
         out["after_use_rss_mb"] = round(tree_rss_mb(server.pid), 0)
         out["after_use_footprint_mb"] = footprint_mb(server.pid)
-        if getattr(server.args, "idle_wait", 0):
-            await asyncio.sleep(server.args.idle_wait)
-            out["idle_wait_s"] = server.args.idle_wait
-            out["after_idle_rss_mb"] = round(tree_rss_mb(server.pid), 0)
-            out["after_idle_footprint_mb"] = footprint_mb(server.pid)
-        if brain:
+        # Close the MCP stream before a long idle: keeping it open for minutes often ends in
+        # httpx ReadError when the next call runs (streamable HTTP / proxy idle cutoffs).
+        if idle_wait <= 0 and brain:
             latencies, hits = [], 0
             for name, _, query in files[20:40]:
                 took, hit, _ = await timed_search(mcp, client, query, name, wait=True)
@@ -331,6 +332,21 @@ async def measure(mcp: Mcp, files, server: Server, brain: bool, settle: float):
             out["wait_median_ms"] = round(statistics.median(latencies) * 1000, 0)
             out["wait_p95_ms"] = round(pct(latencies, 0.95) * 1000, 0)
             out["wait_target_in_top3"] = f"{hits}/{len(latencies)}"
+    if idle_wait > 0:
+        await asyncio.sleep(idle_wait)
+        out["idle_wait_s"] = idle_wait
+        out["after_idle_rss_mb"] = round(tree_rss_mb(server.pid), 0)
+        out["after_idle_footprint_mb"] = footprint_mb(server.pid)
+        if brain:
+            async with mcp.open() as client:
+                latencies, hits = [], 0
+                for name, _, query in files[20:40]:
+                    took, hit, _ = await timed_search(mcp, client, query, name, wait=True)
+                    latencies.append(took)
+                    hits += hit
+                out["wait_median_ms"] = round(statistics.median(latencies) * 1000, 0)
+                out["wait_p95_ms"] = round(pct(latencies, 0.95) * 1000, 0)
+                out["wait_target_in_top3"] = f"{hits}/{len(latencies)}"
     return out
 
 

@@ -1,6 +1,6 @@
 [project]
 name = "symbiknow"
-version = "0.1.1"
+version = "0.1.2"
 description = "Local OCFL file memory and MCP tools for AI agents"
 requires-python = ">=3.12,<3.14"
 dependencies = [
@@ -54,6 +54,9 @@ include = [
   "/native/ocfl-reader/src",
   "/native/ocfl-reader/Cargo.toml",
   "/native/ocfl-reader/Cargo.lock",
+  "/native/sense-worker/src",
+  "/native/sense-worker/Cargo.toml",
+  "/native/sense-worker/Cargo.lock",
   "/scripts",
   "/benchmarks",
   "/.github",

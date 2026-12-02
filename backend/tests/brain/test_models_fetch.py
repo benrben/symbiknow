@@ -187,7 +187,7 @@ def test_shipped_manifest_matches_the_repository_and_sizes_cover_it():
         assert shipped == json.loads(repo.read_text())
     expected = {f"{name}/{path}" for name, files in shipped.items() for path in files}
     assert set(models.sizes()) == expected
-    assert models.total_bytes() == sum(models.sizes().values()) > 700_000_000
+    assert models.total_bytes() == sum(models.sizes().values()) > 400_000_000
 
 
 class DroppingHandler(RangeHandler):

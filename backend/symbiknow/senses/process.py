@@ -1,10 +1,10 @@
-"""Parent-side sense worker: a child process that owns torch models and can exit to free Linux RAM."""
+"""Parent-side sense worker: a child process (the native ONNX Rust binary, symbiknow-sense-worker) that owns the models
+and can exit to free Linux RAM. Speaks the length-prefixed protocol in worker_io. There is no Python torch child."""
 
 from __future__ import annotations
 
 import os
 import subprocess
-import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -20,18 +20,44 @@ _STATE: dict[str, Any] = {
     "loads": 0,  # times the worker was started
     "restarts": 0,
     "last_used": 0.0,
+    "mode": None,  # always "rust" once started
 }
 
-
-def _python() -> str:
-    return sys.executable
+MODE = "rust"
 
 
-def _child_env() -> dict[str, str]:
+class WorkerUnavailable(RuntimeError):
+    """The native worker binary or the exported ONNX models are missing: retrying cannot help."""
+
+
+def _mode() -> str:
+    return MODE
+
+
+def _command(mode: str = MODE) -> list[str]:
+    """The child's argv: the native worker binary. Raises a clear error when the binary or ONNX files are missing."""
+    from symbiknow.senses import runtime
+
+    binary = runtime.rust_worker_binary()
+    onnx = runtime.root() / "onnx"
+    missing = [f"{name}.onnx" for name in runtime.NAMES if not (onnx / f"{name}.onnx").is_file()]
+    problems = []
+    if binary is None:
+        problems.append("the symbiknow-sense-worker binary was not found "
+                        "(build it: scripts/brain/build_native.sh sense-worker; or set SYMBIKNOW_SENSE_WORKER to its path)")
+    if missing:
+        problems.append(f"missing ONNX models in {onnx}: {', '.join(missing)} "
+                        "(export them: uv run python scripts/brain/export_senses_onnx.py)")
+    if problems:
+        raise WorkerUnavailable("The sense worker child needs the native ONNX worker, but " + "; and ".join(problems)
+                                + ". Or set SYMBIKNOW_SENSES_WORKER=inline to run the models in this process.")
+    return [binary]
+
+
+def _child_env(mode: str = MODE) -> dict[str, str]:
     env = os.environ.copy()
-    env["SYMBIKNOW_SENSES_WORKER"] = "inline"
-    # The parent owns the idle clock and exits this process to free RAM. An in-child idle unload would drop
-    # model refs but leave torch's anonymous pages in the still-living worker (the Linux bug).
+    # The native worker reads only these; the parent still owns the idle clock and exits the child to free RAM.
+    env["SYMBIKNOW_SENSES_WORKER"] = MODE
     env["SYMBIKNOW_SENSES_IDLE_SECONDS"] = "0"
     return env
 
@@ -48,6 +74,7 @@ def stop() -> None:
         log = _STATE["log"]
         _STATE["proc"] = None
         _STATE["log"] = None
+        _STATE["mode"] = None
         if proc is None:
             if log is not None:
                 try:
@@ -96,13 +123,15 @@ def _start_locked() -> None:
     log_path = os.environ.get("SYMBIKNOW_SENSES_WORKER_LOG") or os.path.join(
         os.environ.get("TMPDIR") or os.environ.get("TMP") or "/tmp", f"symbiknow-sense-worker-{os.getpid()}.log"
     )
+    mode = _mode()
+    command = _command(mode)
     log = open(log_path, "ab")  # noqa: SIM115 - kept open for the child's lifetime
     proc = subprocess.Popen(
-        [_python(), "-m", "symbiknow.senses.worker"],
+        command,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=log,
-        env=_child_env(),
+        env=_child_env(mode),
         bufsize=0,
     )
     ready = read_message(proc.stdout)
@@ -116,6 +145,7 @@ def _start_locked() -> None:
     _STATE["proc"] = proc
     _STATE["log"] = log
     _STATE["log_path"] = log_path
+    _STATE["mode"] = mode
     _STATE["loads"] += 1
 
 
@@ -150,6 +180,8 @@ def call(op: str, **payload) -> Any:
             message = {"id": request_id, "op": op, **payload}
             write_message(proc.stdin, message)
             reply = read_message(proc.stdout)
+        except WorkerUnavailable:
+            raise
         except Exception:
             # Broken pipe / crash: drop the child and try once more.
             detail = _log_tail()
@@ -183,7 +215,7 @@ def call(op: str, **payload) -> Any:
 def worker_stats() -> dict[str, Any]:
     with _LOCK:
         return {
-            "mode": "process",
+            "mode": _STATE["mode"] if alive() and _STATE["mode"] else _mode(),
             "alive": alive(),
             "pid": None if not alive() else _STATE["proc"].pid,
             "starts": _STATE["loads"],

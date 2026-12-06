@@ -174,7 +174,8 @@ def test_a_waiting_sense_is_not_starved_by_a_long_stream(fakes, monkeypatch):
 @pytest.mark.parametrize("mode", ["all", "one"])
 def test_idle_unload_frees_the_loaded_models(fakes, monkeypatch, mode):
     monkeypatch.setenv("SYMBIKNOW_SENSES_RESIDENT", mode)
-    monkeypatch.setenv("SYMBIKNOW_SENSES_IDLE_SECONDS", "0.15")
+    # 1 s, not 0.15 s: on a busy CI runner the shorter timer fired before the "loaded" check below (2026-12-02, -06).
+    monkeypatch.setenv("SYMBIKNOW_SENSES_IDLE_SECONDS", "1")
     use("eyes")
     if mode == "all":
         use("pointer")

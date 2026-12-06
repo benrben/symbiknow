@@ -38,6 +38,7 @@ for count in (1000, 100000):
                 "embedding_model": ["audit"] * size,
                 "active": [True] * size,
                 "scope_keys": [["fixture"]] * size,
+                "line_vectors": [None] * size,  # not made yet: search falls back to the passage score
             }
             table.add(pa.Table.from_pydict(data, schema=index.chunk_schema(128)))
         index.maintain_online(root)

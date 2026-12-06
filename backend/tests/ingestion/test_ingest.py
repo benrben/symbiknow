@@ -113,3 +113,17 @@ def test_diagram_headers_and_picture_text_reach_evidence(monkeypatch, filename, 
         assert any(expected in unit["text"] and unit["provenance"]["pages"] for unit in units)
     assert text.count("Original bytes survive reset") == 1
     assert all(unit["basis"] == "text" for unit in units)
+
+
+def test_pdf_layout_engine_runtime_is_installed():
+    """PDF layout (Heron) runs on ONNX Runtime. Without the package every PDF upload failed with
+    "Docling conversion failed (ModuleNotFoundError)", while the other tests (which stub the converter) passed."""
+    import importlib.util
+
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.object_detection_engine_options import OnnxRuntimeObjectDetectionEngineOptions
+    from symbiknow.ingestion import service
+
+    assert importlib.util.find_spec("onnxruntime") is not None
+    pdf = service._converter().format_to_options[InputFormat.PDF].pipeline_options
+    assert isinstance(pdf.layout_options.engine_options, OnnxRuntimeObjectDetectionEngineOptions)

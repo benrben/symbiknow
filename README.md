@@ -109,8 +109,8 @@ in-app agent chat, no Jev and no other hosted call.
 **1. Install**
 
 ```sh
-uv add /path/to/symbiknow          # or a built wheel: uv add /path/to/symbiknow-0.1.0-py3-none-any.whl
-npm install /path/to/brain-ui-0.1.0.tgz     # the screens; build it with `npm --prefix frontend run brain:pack`
+uv add /path/to/symbiknow          # or a built wheel: uv add /path/to/symbiknow-0.1.3-py3-none-any.whl
+npm install /path/to/brain-ui-0.1.1.tgz     # the screens; build it with `npm --prefix frontend run brain:pack`
 ```
 
 Python 3.12 or 3.13. Do not install from a `git+https` URL without `GIT_LFS_SKIP_SMUDGE=1`: the repository keeps the
@@ -158,6 +158,12 @@ brain.url, brain.mcp_url, brain.admin_token, brain.health(), brain.wait_ready(),
   cutoff at 3.0. Ask scores lines from the best 5 passages, and at most 48 lines (`SYMBIKNOW_POINTER_LINES`,
   `SYMBIKNOW_POINTER_LINE_CAP`). PDF layout is the same Heron model on ONNX Runtime, and a PDF that already has a text
   layer skips OCR.
+- **Search and PDFs changed in 0.1.3.** PDFs index again: 0.1.2 failed every PDF ("Docling conversion failed
+  (ModuleNotFoundError)") because `onnxruntime` was not a dependency. Search now ranks a passage by its own match plus
+  the match of its best line, from one small vector per line stored with the passage. A library indexed before 0.1.3
+  gets these line vectors once, in the background after the first start (1,770 passages took 38 s on Ben's Mac); until
+  then search keeps the old order. Indexing a long text file takes about twice as long. In the reader, "Show on page N"
+  opens a PDF result on its page with the passage marked (brain-ui 0.1.1).
 - **Lean senses (opt-in).** With `SYMBIKNOW_SENSES_IDLE_SECONDS` unset or `0`, senses still run in-process with torch.
   Setting it above 0 moves them into `symbiknow-sense-worker`, which exits after that many idle seconds. That path
   needs `eyes.onnx`, `pointer.onnx` and `change.onnx` in `<data-dir>/models/senses/onnx/` (about 900 MB, on the

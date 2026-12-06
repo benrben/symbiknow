@@ -8,7 +8,7 @@ logo or colours of its own: it wears the host's.
 ## Install
 
 ```sh
-npm install ../path/to/brain-ui-0.1.0.tgz     # from `npm run brain:pack` in the repo's frontend/
+npm install ../path/to/brain-ui-0.1.1.tgz     # from `npm run brain:pack` in the repo's frontend/
 ```
 
 Peer dependencies: `react` and `react-dom` 19.

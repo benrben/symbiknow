@@ -39,3 +39,20 @@ def test_startup_queues_and_worker_reindexes_documents_from_another_model(tmp_pa
     assert server.application().reembed_ids == set()
     assert search.get_document_status(tmp_path, metadata["document_id"])["status"] == "indexed"
     assert storage.list_versions(tmp_path, metadata["document_id"]) == before  # no new version, only new vectors
+
+
+def test_startup_fills_line_vectors_of_a_library_indexed_before_them(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(server, "STORAGE_ONLY", False)
+    server.stop.clear()
+    content = b"# Ports\nThe backend listens on port 8765."
+    metadata = storage.save_file(tmp_path, content, "ports.md")
+    assert ingest.index_document(tmp_path, metadata, content, FixtureEmbedder())["status"] == "indexed"
+    revision = search.get_document_status(tmp_path, metadata["document_id"])["evidence_revision"]
+    search._table(tmp_path, "chunks").drop_columns(["line_vectors"])  # as written by 0.1.2
+
+    monkeypatch.setattr(runtime, "get_embedder", lambda: FixtureEmbedder())
+    server._fill_line_vectors()
+    rows = search._table(tmp_path, "chunks").search().select(["line_vectors"]).limit(10).to_list()
+    assert [len(row["line_vectors"]) for row in rows] == [1]  # "The backend listens on port 8765."
+    assert search.get_document_status(tmp_path, metadata["document_id"])["evidence_revision"] == revision

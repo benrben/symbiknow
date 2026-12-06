@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import pyarrow as pa
 import pytest
 
 from symbiknow.search import pointer
@@ -95,7 +96,8 @@ def pinned_corpus(tmp_path, monkeypatch):
 
     class Builder:
         def select(self, columns):
-            assert "vector" not in columns
+            # Passage vectors are read only for the line re-ranking, which drops them before results (search/lines.py).
+            assert "vector" not in columns or "line_vectors" in columns
             return self
 
         def where(self, *args, **kwargs):
@@ -127,6 +129,9 @@ def pinned_corpus(tmp_path, monkeypatch):
 
         def to_list(self):
             return candidates
+
+        def to_arrow(self):
+            return pa.Table.from_pylist(candidates)
 
     class Table:
         def __init__(self, table):

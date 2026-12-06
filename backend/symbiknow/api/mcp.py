@@ -278,6 +278,26 @@ def _warmup_worker():
         BACKGROUND_WORK.reset(token)
     if brain_mode() and not stop.is_set():
         brain_runtime.warm_finished(brain_failure)
+    if brain_failure is None and not stop.is_set():
+        token = BACKGROUND_WORK.set(True)
+        try:
+            _fill_line_vectors()
+        except Exception:  # noqa: BLE001 - derived data; search keeps the passage order until the next start
+            log.exception("Line vectors: filling in older passages failed; it is tried again at the next start")
+        finally:
+            BACKGROUND_WORK.reset(token)
+
+
+def _fill_line_vectors():
+    """Passages indexed before line vectors get them once, made from their stored text (search/lines.py)."""
+    from symbiknow.embeddings.runtime import get_embedder
+    from symbiknow.search.index import fill_line_vectors
+
+    if application().STORAGE_ONLY:
+        return
+    filled = fill_line_vectors(DATA_DIR, get_embedder(), stop=stop)
+    if filled:
+        log.info("Line vectors: made for %d passages indexed before them", filled)
 
 
 def _reembed_stale():

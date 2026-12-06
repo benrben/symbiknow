@@ -9,24 +9,28 @@ from functools import lru_cache
 from pathlib import Path
 
 import lancedb
+import numpy as np
 from lancedb.rerankers import LinearCombinationReranker, RRFReranker
 import pyarrow as pa
 
 from symbiknow.embeddings.runtime import get_embedder
+from symbiknow.search import lines
 from symbiknow.core.cache import CoalescingCache, dependency_key
 from symbiknow.organization.status import NOT_EVALUATED
 
 INDEX_LOCK = threading.RLock()
 
 
-def hybrid_reranker(query):
+def hybrid_reranker(query, vector=None):
     # Cross-script queries can match only a Latin project name lexically.
     # Prefer meaning in that case, while keeping a lexical contribution.
     # Latin-script queries retain the established rank-fusion behavior.
     cross_script = any(
         char.isalpha() and "LATIN" not in unicodedata.name(char, "") for char in query
     )
-    return LinearCombinationReranker(weight=0.7) if cross_script else RRFReranker()
+    inner = LinearCombinationReranker(weight=0.7) if cross_script else RRFReranker()
+    # With the query vector, the meaning side is first re-ordered by passage + best line (search/lines.py).
+    return inner if vector is None else lines.LineReranker(inner, vector)
 
 
 class IndexChangedError(ValueError):
@@ -271,6 +275,58 @@ def stale_documents(data_dir, model_id):
     return sorted({row["document_id"] for row in rows})
 
 
+def _line_column(table):
+    """Tables written before line vectors get the column (null: made later by fill_line_vectors)."""
+    if table is not None and "line_vectors" not in table.schema.names:
+        dimension = table.schema.field("vector").type.list_size
+        table.add_columns(pa.field("line_vectors", lines.column_type(dimension)))
+    return table
+
+
+def fill_line_vectors(data_dir, embedder, *, stop=None, batch=256):
+    """Make the line vectors of passages stored without them (libraries indexed before line vectors).
+
+    Reads only the stored passage text: no conversion, no new version, and the evidence revision and organization stay
+    as they are. Eyes runs outside the index lock; a passage that changed meanwhile is skipped (its new row is written
+    with line vectors, or picked up by the next round). Returns the number of passages filled."""
+    filled, seen = 0, set()
+    while stop is None or not stop.is_set():
+        model = _literal(embedder.model_id)
+        with INDEX_LOCK:
+            table = _line_column(_table(data_dir, "chunks"))
+            if table is None:
+                return filled
+            todo = (table.search().where(f"active = true AND line_vectors IS NULL AND embedding_model = {model}")
+                    .select(["chunk_id", "document_id", "text"]).limit(batch).to_list())
+            if not todo:
+                return filled
+            names = {row["document_id"]: row["filename"] for row in document_statuses(
+                data_dir, {row["document_id"] for row in todo}).values()}
+        if all(row["chunk_id"] in seen for row in todo):
+            return filled  # the same passages again: a write did not take; stop instead of looping
+        seen.update(row["chunk_id"] for row in todo)
+        made = {}
+        for document_id in dict.fromkeys(row["document_id"] for row in todo):
+            rows = [row for row in todo if row["document_id"] == document_id]
+            # The same title as index_document gives the passage vectors.
+            vectors = lines.embed(embedder, [row["text"] for row in rows], names.get(document_id) or "none")
+            made.update({row["chunk_id"]: (row["text"], value) for row, value in zip(rows, vectors, strict=True)})
+        with INDEX_LOCK:
+            table = _table(data_dir, "chunks")
+            ids = ", ".join(_literal(chunk_id) for chunk_id in made)
+            current = (table.search().where(f"chunk_id IN ({ids}) AND active = true AND line_vectors IS NULL "
+                                            f"AND embedding_model = {model}")
+                       .select(["chunk_id", "text"]).limit(len(made)).to_list())
+            keep = [row["chunk_id"] for row in current if made[row["chunk_id"]][0] == row["text"]]
+            if not keep:
+                continue  # all of them changed meanwhile; their new rows came with line vectors
+            schema = pa.schema([table.schema.field("chunk_id"), table.schema.field("line_vectors")])
+            table.merge_insert("chunk_id").when_matched_update_all().execute(pa.Table.from_pylist(
+                [{"chunk_id": chunk_id, "line_vectors": made[chunk_id][1]} for chunk_id in keep], schema=schema))
+            filled += len(keep)
+    return filled
+
+
 def mark_pending(data_dir, metadata, *, on_invalidate=None):
     """Invalidate old representations immediately after the OCFL commit."""
     with INDEX_LOCK:
@@ -323,7 +379,7 @@ def put_chunks(data_dir, metadata, rows, model_id, *, on_invalidate=None):
                                      values={"status": "pending", "evidence_revision": "preparing:" + uuid.uuid4().hex})
                     _bump_revision(data_dir, "index")
         digest = EvidenceDigest(data_dir, model_id, dimension)
-        table = _table(data_dir, "chunks", schema)
+        table = _line_column(_table(data_dir, "chunks", schema))
         schema = table.schema
         if table.schema.field("vector").type.list_size != dimension:
             raise ValueError("Index embedding dimensions differ; rebuild the derived index")
@@ -341,7 +397,11 @@ def put_chunks(data_dir, metadata, rows, model_id, *, on_invalidate=None):
                         if isinstance(batch, pa.RecordBatch)
                         else batch
                     )
-                    digest.add(batch)
+                    digest.add(batch)  # line vectors are derived from the text: not part of the evidence revision
+                    if "line_vectors" not in batch.column_names:
+                        batch = batch.append_column(
+                            "line_vectors", pa.nulls(batch.num_rows, type=schema.field("line_vectors").type)
+                        )
                     values = {
                         "document_id": metadata["document_id"],
                         "version": str(metadata["version"]),
@@ -404,6 +464,8 @@ def chunk_schema(dimension):
             ("embedding_model", pa.string()),
             ("active", pa.bool_()),
             ("scope_keys", pa.list_(pa.string())),
+            # int8 unit vectors of the passage's lines (search/lines.py); null = not made yet, [] = no line
+            ("line_vectors", lines.column_type(dimension)),
         ]
     )
 
@@ -957,6 +1019,7 @@ def find_documents(
         if _table(data_dir, "chunks") is None:
             return []
     vector = None
+    lined = False  # meaning search over a table with line vectors: passage + best line (search/lines.py)
     if mode not in {"keyword", "grep"}:
         with stage("embedding_model_load"):
             embedder = embedder or get_embedder()
@@ -982,6 +1045,7 @@ def find_documents(
             builder = table.search(query, query_type="fts", fts_columns="text")
         else:
             conditions.append(f"embedding_model = {_literal(embedder.model_id)}")
+            lined = "line_vectors" in table.schema.names
             if mode == "semantic":
                 builder = table.search(vector).distance_type("cosine").nprobes(32).refine_factor(10)
             else:
@@ -991,7 +1055,7 @@ def find_documents(
                     .text(query)
                     .distance_type("cosine")
                     .nprobes(32).refine_factor(10)
-                    .rerank(reranker=hybrid_reranker(query))
+                    .rerank(reranker=hybrid_reranker(query, vector if lined else None))
                 )
     if mode == "grep":
         from symbiknow.search.grep import matching_rows
@@ -999,19 +1063,29 @@ def find_documents(
                    .limit(max(1, table.count_rows())).to_batches(batch_size=128))
         rows = matching_rows(query, batches, limit)
     else:
-        rows = (
+        found = (
             builder.where(" AND ".join(conditions), prefilter=True)
             .select(
                 EVIDENCE_COLUMNS
                 + (["_score"] if mode == "keyword" else ["_distance"] if mode == "semantic" else [])
+                + (["line_vectors"] if lined and mode == "semantic" else ["vector", "line_vectors"] if lined else [])
             )
             .limit(min(limit * 8, 800))
-            .to_list()
+            .to_arrow()
         )
+        if lined and mode == "semantic" and found.num_rows:
+            # Stored distances stay what the result reports; the order is passage + best line.
+            cosine = 1 - found.column("_distance").to_numpy(zero_copy_only=False).astype(np.float32)
+            score = cosine + lines.best_line(found.column("line_vectors"), vector, cosine)
+            order = np.argsort(-score, kind="stable")
+            found = found.drop_columns(["line_vectors"]).take(pa.array(order))
+            line_order = score[order].tolist()
+        rows = found.to_pylist()
     with timed_lock(INDEX_LOCK, "candidate_validation_lock"):
         matches = {}
+        combined = {}  # document -> passage + best line of its best passage (semantic search with line vectors)
         states = document_statuses(data_dir, (row["document_id"] for row in rows))
-        for row in rows:
+        for position, row in enumerate(rows):
             key = row["document_id"]
             state = states.get(key)
             if (
@@ -1024,6 +1098,8 @@ def find_documents(
             ):
                 continue
             if key not in matches:
+                if lined and mode == "semantic":
+                    combined[key] = line_order[position]
                 score_key = next(
                     (k for k in ("_relevance_score", "_score", "_distance") if k in row), None
                 )
@@ -1063,6 +1139,8 @@ def find_documents(
     # enter the requested window need a head check; group passages first.
     # Ties use document identity, so equal-score retrieval has a stable order.
     def ordering(match):
+        if match["document_id"] in combined:
+            return (-combined[match["document_id"]], match["document_id"])
         r = match["retrieval"]
         score = r["score"] or 0
         return (score if r["score_kind"] == "_distance" else -score, match["document_id"])

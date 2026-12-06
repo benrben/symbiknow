@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from symbiknow.embeddings.runtime import get_embedder
+from symbiknow.search import lines
 from symbiknow.search.index import INDEX_LOCK, mark_pending, put_chunks, set_document_status
 from symbiknow.ingestion.source_text import LITERAL_MIMES, LITERAL_SUFFIXES, OFFICE_MIMES
 from symbiknow.library.storage import clean_description
@@ -268,7 +269,7 @@ class ChunkSpool:
 
         schema = chunk_schema(len(self.pending[0]["vector"]))
         schema = pa.schema(
-            [schema.field(k) for k in ("chunk_id", "text", "basis", "provenance_json", "vector")]
+            [schema.field(k) for k in ("chunk_id", "text", "basis", "provenance_json", "vector", "line_vectors")]
         )
         table = pa.Table.from_pylist(self.pending, schema=schema)
         if self.writer is None:
@@ -288,6 +289,9 @@ class ChunkSpool:
         if self.writer:
             self.writer.close()
         self.file.close()
+
+
+LINE_GROUP = 32  # passages whose lines go to Eyes together (a multiple of the 4-passage batch)
 
 
 def index_document(data_dir, metadata, content: bytes | Path, embedder=None, *, on_invalidate=None):
@@ -337,10 +341,20 @@ def index_document(data_dir, metadata, content: bytes | Path, embedder=None, *, 
         )
         rows = ChunkSpool()
         # Small batches bound model input and memory; vector rows stay derived and replaceable.
+        line_vectors = []
         for start in range(0, len(text_units), 4):
             units = text_units[start : start + 4]
             vectors = embedder.embed_documents([u["text"] for u in units], metadata["filename"])
-            for unit, vector in zip(units, vectors, strict=True):
+            if start % LINE_GROUP == 0:
+                # Lines are short: one Eyes call for the lines of 32 passages (about 300 lines) runs about 3x faster
+                # than one per 4 passages (measured 2026-12-06: 157 against 470 lines a second).
+                line_vectors = lines.embed(
+                    embedder, [u["text"] for u in text_units[start : start + LINE_GROUP]], metadata["filename"]
+                )
+            offset = start % LINE_GROUP
+            for unit, vector, unit_lines in zip(
+                units, vectors, line_vectors[offset : offset + len(units)], strict=True
+            ):
                 rows.append(
                     {
                         "chunk_id": f"{metadata['document_id']}:{metadata['version']}:t{len(rows)}",
@@ -348,6 +362,7 @@ def index_document(data_dir, metadata, content: bytes | Path, embedder=None, *, 
                         "basis": unit["basis"],
                         "provenance_json": json.dumps(unit["provenance"]),
                         "vector": vector,
+                        "line_vectors": unit_lines,
                     }
                 )
         with INDEX_LOCK:

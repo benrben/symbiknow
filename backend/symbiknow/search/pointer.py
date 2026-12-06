@@ -21,6 +21,7 @@ import os
 import re
 
 from symbiknow import senses
+from symbiknow.search.lines import lines_of  # the same lines search stores vectors for; also pointer.lines_of
 
 # Ask: the top Pointer score must reach this to count as an answer; below it the answer is "not found".
 # Measured on Ben's 152 real questions + 90 trick questions (absent thing / near miss / wrong premise), candidates
@@ -267,7 +268,6 @@ LINE_PASSAGES = 5
 # Hard ceiling on (passage, line) pairs scored per question part (0 = no ceiling). Stops a long handbook from
 # turning one Ask into hundreds of cross-encoder calls.
 LINE_CAP = 48
-_LINE_BREAK = re.compile(r"(?<=[.;])\s+(?=[A-Z0-9*`(-])")
 
 
 def _line_passages():
@@ -290,17 +290,6 @@ def _line_cap():
     if value < 0:
         raise ValueError(f"SYMBIKNOW_POINTER_LINE_CAP must be at least 0, got {value}")
     return value
-
-
-def lines_of(text):
-    """The lines and sentences of a passage that are long enough to answer alone (four words or more)."""
-    out = []
-    for raw in text.split("\n"):
-        for piece in _LINE_BREAK.split(raw):
-            piece = piece.strip(" -*")
-            if len(piece.split()) >= 4:
-                out.append(piece)
-    return out
 
 
 def score_lines(questions, matches, per_part):

@@ -717,9 +717,16 @@ def test_pdf_reader_pages_are_bounded_version_pinned_and_cacheable(context):
     response = prepared_preview(client, "/api/pdf-page", params=params)
     assert response.status_code == 200
     assert response.headers["x-pdf-page-count"] == "2"
+    # Page size in PDF points (the units of Docling's passage boxes), for drawing a passage's box on the page.
+    assert response.headers["x-pdf-page-size"] == "800 600"
     with Image.open(BytesIO(response.content)) as image:
         assert image.width > image.height and max(image.size) <= 1400
     assert prepared_preview(client, "/api/pdf-page", params=params).content == response.content
+    # A page cached before sizes were recorded is rendered again, so the size header is never missing.
+    cached_info = next((root / "temp" / "thumbnails").glob(f"{metadata['document_id']}-v1-page-2-*.json"))
+    cached_info.write_text('{"pages": 2}')
+    again = prepared_preview(client, "/api/pdf-page", params=params)
+    assert again.headers["x-pdf-page-size"] == "800 600" and again.content == response.content
     for invalid in ("0", "-1", "3", "10001", "oops"):
         assert prepared_preview(client, "/api/pdf-page", params={**params, "page": invalid}).status_code == 400
     assert prepared_preview(client, "/api/pdf-page", params={**params, "version": ""}).status_code == 400

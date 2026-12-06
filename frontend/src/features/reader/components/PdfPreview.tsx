@@ -1,15 +1,31 @@
 import { downloadOriginal } from "../../../shared/api/client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
-import { fileUrl, pdfPageUrl, type Doc } from "../../../shared/api/client";
+import { fileUrl, pdfPageUrl, type Doc, type Evidence } from "../../../shared/api/client";
 import { readPreview } from "../preview";
+import { evidenceBoxes, evidencePage, pageSize } from "../pageBoxes";
 import { useT } from "../../../shared/words";
 
-export default function PdfPreview({ doc }: { doc: Doc }) {
+// focus: a search passage of this file. The reader opens on its page and marks where it is, from the boxes
+// Docling saved when the PDF was read. `key` changes when another passage is chosen.
+export type PdfFocus = { key: string; evidence: Evidence };
+
+export default function PdfPreview({ doc, focus }: { doc: Doc; focus?: PdfFocus }) {
   const t = useT();
-  const [page, setPage] = useState(1);
+  const focusPages = focus?.evidence.provenance.pages;
+  const [page, setPage] = useState(() => evidencePage(focusPages) ?? 1);
   const [pages, setPages] = useState<number>();
-  const [preview, setPreview] = useState<{ identity: string; url: string }>();
+  const [preview, setPreview] = useState<{
+    identity: string;
+    url: string;
+    size?: { width: number; height: number };
+  }>();
+  const firstBox = useRef<HTMLSpanElement>(null);
+  const scrolledFor = useRef("");
+  useEffect(() => {
+    const target = evidencePage(focusPages);
+    if (target) setPage(target);
+  }, [focus?.key]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const identity = `${doc.document_id}:${doc.version}:${page}`;
@@ -31,10 +47,11 @@ export default function PdfPreview({ doc }: { doc: Doc }) {
               t("pdfPreview.pageUnavailable"),
           );
         const count = Number(response.headers.get("X-PDF-Page-Count"));
+        const size = pageSize(response.headers.get("X-PDF-Page-Size"));
         const blob = await response.blob();
         if (controller.signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
-        setPreview({ identity, url: objectUrl });
+        setPreview({ identity, url: objectUrl, size });
         if (Number.isInteger(count) && count > 0) setPages(count);
       })
       .catch((e) => {
@@ -48,6 +65,7 @@ export default function PdfPreview({ doc }: { doc: Doc }) {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [doc.document_id, doc.version, page, identity]);
+  const boxes = url ? evidenceBoxes(focusPages, page, preview?.size) : [];
   return (
     <div className="pdf-preview-container">
       <div className="pdf-navigation">
@@ -98,13 +116,39 @@ export default function PdfPreview({ doc }: { doc: Doc }) {
             {t("pdfPreview.downloadPdf")}</a>
         </p>
       )}
+      {url && boxes.length > 0 && (
+        <p className="secondary pdf-evidence-note">{t("pdfPreview.passageMarked")}</p>
+      )}
       {url && (
-        <img
-          className="image-preview pdf-page-preview"
-          alt={t("pdfPreview.pageOfFile", { page, name: doc.filename })}
-          src={url}
-          onError={() => setError(t("pdfPreview.pagePreviewUnavailable"))}
-        />
+        <div className="pdf-page-frame">
+          <img
+            className="image-preview pdf-page-preview"
+            alt={t("pdfPreview.pageOfFile", { page, name: doc.filename })}
+            src={url}
+            onError={() => setError(t("pdfPreview.pagePreviewUnavailable"))}
+            onLoad={() => {
+              // Bring the marked passage into view once per chosen passage, not on every page turn.
+              if (focus && boxes.length && scrolledFor.current !== focus.key) {
+                scrolledFor.current = focus.key;
+                firstBox.current?.scrollIntoView({ block: "center", inline: "nearest" });
+              }
+            }}
+          />
+          {boxes.map((b, i) => (
+            <span
+              key={i}
+              ref={i === 0 ? firstBox : undefined}
+              className="pdf-evidence-box"
+              aria-hidden="true"
+              style={{
+                left: b.left + "%",
+                top: b.top + "%",
+                width: b.width + "%",
+                height: b.height + "%",
+              }}
+            />
+          ))}
+        </div>
       )}
     </div>
   );

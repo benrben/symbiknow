@@ -11,8 +11,19 @@ from symbiknow.core.contracts import DocumentReference
 IdentityFields = TypedDict("IdentityFields", get_type_hints(DocumentReference))
 
 
+class BoundingBox(TypedDict):
+    """Docling's box around one item of a PDF passage, in PDF points (the page size comes with each rendered page).
+    coord_origin BOTTOMLEFT: t and b are measured up from the page bottom; TOPLEFT: down from the top."""
+    l: float  # noqa: E741 - Docling's own key name, kept as stored
+    t: float
+    r: float
+    b: float
+    coord_origin: NotRequired[str]
+
+
 class PageLocation(TypedDict, total=False):
     page_no: int
+    bbox: BoundingBox
 
 
 class Provenance(TypedDict, total=False):

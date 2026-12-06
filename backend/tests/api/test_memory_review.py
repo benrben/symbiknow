@@ -85,7 +85,7 @@ def test_preview_cache_read_survives_concurrent_eviction(tmp_path, monkeypatch, 
     root.mkdir(parents=True)
     target = root / ("d-v1-page-1-preview-2.jpg" if page else "d-v1-preview-2.jpg")
     target.write_bytes(b"cached preview")
-    target.with_suffix(".json").write_text('{"pages": 2}')
+    target.with_suffix(".json").write_text('{"pages": 2, "width": 600, "height": 800}')
     checked_path = target.with_suffix(".json") if page else target
     other = root / "other-v1.jpg"
     other.write_bytes(b"other preview")
@@ -114,6 +114,7 @@ def test_preview_cache_read_survives_concurrent_eviction(tmp_path, monkeypatch, 
         assert response.body == b"cached preview"
         if page:
             assert response.headers["X-PDF-Page-Count"] == "2"
+            assert response.headers["X-PDF-Page-Size"] == "600 800"
     finally:
         worker.join(timeout=4)
     assert evicted.is_set() and not worker.is_alive()

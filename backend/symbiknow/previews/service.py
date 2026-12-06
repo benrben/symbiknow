@@ -6,6 +6,7 @@ from io import BytesIO
 from symbiknow.library import storage
 from concurrent.futures import ThreadPoolExecutor
 import os
+import re
 from pathlib import Path
 import threading
 import time
@@ -84,13 +85,18 @@ def cached(context, path, doc_id, version, *, page=False):
         info_path = path.with_suffix(".json")
         if not path.exists() or (page and not info_path.exists()):
             return None
+        info = json.loads(info_path.read_text()) if page else {}
+        if page and "width" not in info:
+            return None  # cached before page sizes were recorded: render again
         storage.read_metadata(context.DATA_DIR, doc_id, version)
         headers = {
             "Cache-Control": "private, max-age=86400",
             "X-Content-Type-Options": "nosniff",
         }
         if page:
-            headers["X-PDF-Page-Count"] = str(json.loads(info_path.read_text())["pages"])
+            headers["X-PDF-Page-Count"] = str(info["pages"])
+            # PDF points, the units of each passage's provenance bbox; the reader draws the box from it.
+            headers["X-PDF-Page-Size"] = f"{info['width']:g} {info['height']:g}"
         content = path.read_bytes()
         return content, headers
 
@@ -151,6 +157,17 @@ def render_thumbnail(context, doc_id, version):
         return cached(context, path, doc_id, version)
 
 
+def page_info(stderr):
+    """pdf.py's last line: "pages:<count> size:<width>,<height>" (page size in PDF points)."""
+    match = re.search(r"pages:(\d+) size:([\d.]+),([\d.]+)\s*$", stderr)
+    if match is None:
+        raise ValueError("PDF renderer gave no page size")
+    width, height = float(match[2]), float(match[3])
+    if width <= 0 or height <= 0:
+        raise ValueError("Invalid page bounds")
+    return int(match[1]), width, height
+
+
 def render_page(context, doc_id, version, page_number):
     """Reader-sized page image; originals and the first-page card cache stay separate."""
     import subprocess
@@ -188,7 +205,7 @@ def render_page(context, doc_id, version, page_number):
                 timeout=20,
                 capture_output=True,
             )
-            page_count = int(result.stderr.decode().rsplit("pages:", 1)[1].strip())
+            page_count, width, height = page_info(result.stderr.decode())
         except (subprocess.SubprocessError, OSError, ValueError, IndexError):
             raise ValueError("PDF page unavailable or out of range; open the original") from None
     with context.write_lock:
@@ -199,7 +216,7 @@ def render_page(context, doc_id, version, page_number):
         staging.write_bytes(result.stdout)
         staging.replace(path)
         info_staging = info_path.with_suffix(".json.tmp")
-        info_staging.write_text(json.dumps({"pages": page_count}))
+        info_staging.write_text(json.dumps({"pages": page_count, "width": width, "height": height}))
         info_staging.replace(info_path)
         return cached(context, path, doc_id, version, page=True)
 

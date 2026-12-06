@@ -26,8 +26,17 @@ export type RevisionToken = {
   snapshot: string;
 };
 
+export type BoundingBox = {
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+  coord_origin?: string;
+};
+
 export type PageLocation = {
   page_no?: number;
+  bbox?: BoundingBox;
 };
 
 export type Provenance = {

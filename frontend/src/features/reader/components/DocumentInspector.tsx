@@ -6,7 +6,8 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import Markdown from "./MarkdownRenderer";
 import ReaderTools from "./ReaderTools";
-import PdfPreview from "./PdfPreview";
+import PdfPreview, { type PdfFocus } from "./PdfPreview";
+import { evidencePage } from "../pageBoxes";
 import { useAppearance } from "../../appearance/preferences";
 import DOMPurify from "dompurify";
 import {
@@ -78,12 +79,15 @@ function namedValue(value: unknown, field = "name"): string | undefined {
 export function Preview({
   doc,
   highlights = [],
+  pdfFocus,
   libraryId,
   active = true,
   toolSlot,
 }: {
   doc: Doc;
   highlights?: string[];
+  // A PDF opens on this passage's page with its place marked.
+  pdfFocus?: PdfFocus;
   libraryId?: string;
   active?: boolean;
   // The inspector bar's place for find and section jump; inline when absent.
@@ -216,7 +220,7 @@ export function Preview({
       />
     );
   if (k === "PDF")
-    return <PdfPreview key={doc.document_id + ":" + doc.version} doc={doc} />;
+    return <PdfPreview key={doc.document_id + ":" + doc.version} doc={doc} focus={pdfFocus} />;
   if (k === "HTML")
     return (
       <iframe
@@ -377,11 +381,15 @@ export function Preview({
 export function EvidencePassage({
   e,
   highlight = false,
+  onShowPage,
 }: {
   e: Evidence;
   highlight?: boolean;
+  // PDF only: open the page and mark where this passage is.
+  onShowPage?: (e: Evidence) => void;
 }) {
   const t = useT();
+  const boxPage = onShowPage ? evidencePage(e.provenance.pages) : undefined;
   return (
     <div className="passage" id={"evidence-" + e.evidence_id}>
       <a
@@ -395,6 +403,11 @@ export function EvidencePassage({
       <small>
         {e.basis === "description" ? t("documentInspector.imageDescription") : t("documentInspector.textEvidence")}
       </small>
+      {boxPage && (
+        <button className="show-on-page" onClick={() => onShowPage?.(e)}>
+          {t("documentInspector.showOnPage", { page: boxPage })}
+        </button>
+      )}
       {e.text && (
         <p>
           {highlight ? (
@@ -679,6 +692,23 @@ export default function DocumentInspector(p: {
       ? p.match
       : undefined;
   const rows = matched ? searchEvidence(matched, p.evaluate) : [];
+  // A PDF opened from a search starts on the best passage's page; "Show on page" picks another passage.
+  const [pageFocus, setPageFocus] = useState<PdfFocus & { identity: string }>();
+  const pdfFocus =
+    kind(doc) !== "PDF"
+      ? undefined
+      : pageFocus?.identity === previewIdentity
+        ? pageFocus
+        : rows[0]
+          ? { key: "search:" + rows[0].evidence.evidence_id, evidence: rows[0].evidence }
+          : undefined;
+  const showOnPage =
+    kind(doc) === "PDF" && !historical
+      ? (e: Evidence) => {
+          setPageFocus({ identity: previewIdentity, key: e.evidence_id + ":" + Date.now(), evidence: e });
+          setTab("preview");
+        }
+      : undefined;
   const evidenceRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (tab === "evidence" && matched && detail) {
@@ -903,6 +933,7 @@ export default function DocumentInspector(p: {
                 active={!p.hidden}
                 toolSlot={toolSlot}
                 doc={doc}
+                pdfFocus={historical ? undefined : pdfFocus}
                 highlights={
                   p.evaluate && !historical && matched?.answer_check?.status === "answers"
                     ? matched.evidence
@@ -998,6 +1029,7 @@ export default function DocumentInspector(p: {
                           <EvidencePassage
                             e={r.evidence}
                             highlight={r.priority === 0}
+                            onShowPage={showOnPage}
                           />
                         </section>
                       ))}
@@ -1011,6 +1043,7 @@ export default function DocumentInspector(p: {
                             <EvidencePassage
                               key={r.evidence.evidence_id}
                               e={r.evidence}
+                              onShowPage={showOnPage}
                             />
                           ))}
                       </details>
@@ -1246,7 +1279,7 @@ export default function DocumentInspector(p: {
                       )
                       .slice(0, 3)
                       .map((e) => (
-                        <EvidencePassage key={e.evidence_id} e={e} />
+                        <EvidencePassage key={e.evidence_id} e={e} onShowPage={showOnPage} />
                       ))}
                   </details>
                 )}

@@ -23,7 +23,8 @@ def main():
             output = BytesIO()
             image.save(output, format="JPEG", quality=85)
             sys.stdout.buffer.write(output.getvalue())
-            print(f"pages:{len(document)}", file=sys.stderr)
+            # Page size in PDF points: the reader places Docling's passage boxes (same units) on this image.
+            print(f"pages:{len(document)} size:{width:.2f},{height:.2f}", file=sys.stderr)
         finally:
             bitmap.close()
             page.close()

@@ -1658,6 +1658,31 @@ summary {
   background: var(--surface-raised);
   border: 1px solid var(--border);
 }
+/* A search passage's place on the PDF page (Docling boxes, drawn as a share of the page). */
+.pdf-page-frame {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+.pdf-page-frame .pdf-page-preview {
+  max-width: 100%;
+}
+.pdf-evidence-box {
+  position: absolute;
+  border: 2px solid var(--accent);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .pdf-evidence-box {
+    border-color: Highlight;
+    background: transparent;
+  }
+}
+.passage .show-on-page {
+  margin-inline-start: var(--space-xs, 8px);
+}
 .canvas-document.overview-card {
   width: 100%;
   height: 100%;

@@ -89,11 +89,41 @@
       ],
       "additionalProperties": false
     },
+    "BoundingBox": {
+      "type": "object",
+      "properties": {
+        "l": {
+          "type": "number"
+        },
+        "t": {
+          "type": "number"
+        },
+        "r": {
+          "type": "number"
+        },
+        "b": {
+          "type": "number"
+        },
+        "coord_origin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "l",
+        "t",
+        "r",
+        "b"
+      ],
+      "additionalProperties": true
+    },
     "PageLocation": {
       "type": "object",
       "properties": {
         "page_no": {
           "type": "integer"
+        },
+        "bbox": {
+          "$ref": "#/$defs/BoundingBox"
         }
       },
       "required": [],

@@ -2,6 +2,7 @@ import { useId } from "react";
 import { FolderTree, FolderInput, Pencil, Trash2, ArrowRight } from "lucide-react";
 import { folderCounts } from "../../shared/api/client";
 import { useT } from "../../shared/words";
+import { usePathLabels } from "../../shared/host";
 import "./brain.css";
 
 /** Organization: every folder with its file count, and the moves, renames and removals a person can make. */
@@ -14,6 +15,7 @@ export default function OrganizationPanel(p: {
 }) {
   const t = useT();
   const id = useId();
+  const paths_ = usePathLabels();
   const counts = folderCounts(p.folders);
   const paths = Object.keys(counts).sort((a, b) => a.localeCompare(b));
   const unfiled = counts[""] || 0;
@@ -41,14 +43,14 @@ export default function OrganizationPanel(p: {
             return (
               <tr key={path}>
                 <th scope="row" style={{ paddingInlineStart: `calc(${depth} * var(--space-md))` }}>
-                  <button type="button" className="link-button" onClick={() => p.onShow(path)} title={path}>{path.split(" / ").at(-1)}</button>
+                  <button type="button" className="link-button" onClick={() => p.onShow(path)} title={paths_.label(path)}>{paths_.name(path)}</button>
                 </th>
                 <td>{counts[path]}</td>
                 <td>
                   <div className="brain-table-actions">
-                  <button type="button" onClick={() => p.onEdit("rename-folder", path)} aria-label={t("organization.renameFolder", { name: path })}><Pencil size={14} aria-hidden="true" /> {t("organization.rename")}</button>
-                  <button type="button" onClick={() => p.onEdit("move-folder", path)} aria-label={t("organization.moveFolder", { name: path })}><FolderInput size={14} aria-hidden="true" /> {t("organization.move")}</button>
-                  <button type="button" className="menu-danger" onClick={() => p.onDelete(path, counts[path])} aria-label={t("organization.removeFolder", { name: path })}><Trash2 size={14} aria-hidden="true" /> {t("organization.remove")}</button>
+                  <button type="button" onClick={() => p.onEdit("rename-folder", path)} aria-label={t("organization.renameFolder", { name: paths_.label(path) })}><Pencil size={14} aria-hidden="true" /> {t("organization.rename")}</button>
+                  <button type="button" onClick={() => p.onEdit("move-folder", path)} aria-label={t("organization.moveFolder", { name: paths_.label(path) })}><FolderInput size={14} aria-hidden="true" /> {t("organization.move")}</button>
+                  <button type="button" className="menu-danger" onClick={() => p.onDelete(path, counts[path])} aria-label={t("organization.removeFolder", { name: paths_.label(path) })}><Trash2 size={14} aria-hidden="true" /> {t("organization.remove")}</button>
                   </div>
                 </td>
               </tr>

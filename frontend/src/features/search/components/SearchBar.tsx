@@ -10,6 +10,7 @@ import { useEffect, useState, type RefObject, type ReactNode } from "react";
 import { folderCounts } from "../../../shared/api/client";
 import { useT } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
+import { usePathLabels } from "../../../shared/host";
 export type Mode = "semantic" | "grep";
 type SearchStyle = Mode | "exact";
 export default function SearchBar(p: {
@@ -33,6 +34,7 @@ export default function SearchBar(p: {
   actions: ReactNode;
 }) {
   const t = useT();
+  const paths_ = usePathLabels();
   const portalContainer = usePortalContainer();
   const [folderQuery, setFolderQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -45,7 +47,7 @@ export default function SearchBar(p: {
       : current === "semantic" ? "grep" : current);
   }, [p.mode]);
   const paths = Object.keys(folderCounts(p.folders))
-    .filter((f) => !!f && f.toLowerCase().includes(folderQuery.toLowerCase()))
+    .filter((f) => !!f && (f + " " + paths_.label(f)).toLowerCase().includes(folderQuery.toLowerCase()))
     .sort();
   const filterCount = Number(p.folder !== undefined) + Number(!!p.group);
   return (
@@ -71,7 +73,7 @@ export default function SearchBar(p: {
           <input
             ref={p.inputRef}
             aria-label={t("searchBar.searchYourKnowledge")}
-            placeholder={p.evaluate ? t("searchBar.askAQuestionAboutYour") : searchStyle === "exact" ? t("searchBar.searchExactText") : p.mode === "grep" ? t("searchBar.grepInYourPattern") : p.folder ? t("searchBar.searchIn", { folder: p.folder.split(" / ").at(-1) ?? "" }) : t("searchBar.findAnIdeaAFile")}
+            placeholder={p.evaluate ? t("searchBar.askAQuestionAboutYour") : searchStyle === "exact" ? t("searchBar.searchExactText") : p.mode === "grep" ? t("searchBar.grepInYourPattern") : p.folder ? t("searchBar.searchIn", { folder: paths_.name(p.folder) }) : t("searchBar.findAnIdeaAFile")}
             value={p.query}
             onChange={(e) => p.onQuery(e.target.value)}
           />
@@ -155,15 +157,15 @@ export default function SearchBar(p: {
                 {paths.map((f) => (
                   <button
                     key={f}
-                    title={f}
-                    aria-label={f}
+                    title={paths_.label(f)}
+                    aria-label={paths_.label(f)}
                     aria-pressed={p.folder === f}
                     onClick={() => p.onFolder(f)}
                     style={{
                       paddingLeft: 12 + (f.split(" / ").length - 1) * 14,
                     }}
                   >
-                    {f.split(" / ").at(-1)}
+                    {paths_.name(f)}
                   </button>
                 ))}
                 {folderQuery && !paths.length && (
@@ -215,11 +217,11 @@ export default function SearchBar(p: {
         <div className="scope-chips" aria-label={t("searchBar.currentSearchScope")}>
           {p.folder !== undefined && (
             <button
-              title={p.folder || t("searchBar.unfiled")}
+              title={p.folder ? paths_.label(p.folder) : t("searchBar.unfiled")}
               onClick={() => p.onFolder(undefined)}
-              aria-label={t("searchBar.clearFolderScope", { folder: p.folder || t("searchBar.unfiled") })}
+              aria-label={t("searchBar.clearFolderScope", { folder: p.folder ? paths_.label(p.folder) : t("searchBar.unfiled") })}
             >
-              <span>{p.folder || t("searchBar.unfiled")}</span>
+              <span>{p.folder ? paths_.label(p.folder) : t("searchBar.unfiled")}</span>
               <X size={13} />
             </button>
           )}

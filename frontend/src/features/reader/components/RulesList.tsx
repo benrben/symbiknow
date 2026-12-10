@@ -52,8 +52,8 @@ export function RuleRows(p: { doc: Doc; lines: RuleLine[]; actions: readonly Rul
               </Menu.Trigger>
               <Menu.Portal container={portal}>
                 <Menu.Content className="menu" align="end">
-                  {p.actions.map((action) => (
-                    <Menu.Item key={action.label} onSelect={() => action.onSelect(rule(line))}>
+                  {p.actions.map((action, n) => (
+                    <Menu.Item key={n + ":" + action.label} onSelect={() => action.onSelect(rule(line))}>
                       {action.label}
                     </Menu.Item>
                   ))}

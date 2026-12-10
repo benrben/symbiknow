@@ -420,6 +420,7 @@ export const defaultWords = {
   "organization.unfiledHint": "Files not placed in a folder",
   "organizationDialog.cancel": "Cancel",
   "organizationDialog.destinationFolder": "Destination folder",
+  "organizationDialog.editing": "Folder: {name}",
   "organizationDialog.emptyForLibraryRoot": "Empty for library root",
   "organizationDialog.emptyForUnfiled": "Empty for Unfiled",
   "organizationDialog.existingFolderOrNewPath": "Existing folder or new path",

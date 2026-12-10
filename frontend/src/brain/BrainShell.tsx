@@ -62,7 +62,7 @@ import OrganizationDialog, {
   type OrganizationTarget,
 } from "../features/organization/components/OrganizationDialog";
 import { useT } from "../shared/words";
-import { useHost, usePathLabels } from "../shared/host";
+import { breadcrumbsFor, useHost, usePathLabels } from "../shared/host";
 import RecentNotes from "../features/library/components/RecentNotes";
 const empty: Library = {
   documents: [],
@@ -85,7 +85,8 @@ export type ShellProps = {
 export default function BrainShell(props: ShellProps) {
   const t = useT();
   const paths = usePathLabels();
-  const simple = !!useHost().simpleView;
+  const host = useHost();
+  const simple = !!host.simpleView;
   const { root, view, onView, hideSidebar } = props;
   const [library, setLibrary] = useState<Library>(empty),
     [loading, setLoading] = useState(true),
@@ -93,6 +94,14 @@ export default function BrainShell(props: ShellProps) {
   const [folder, setFolder] = useState<string>(),
     [group, setGroup] = useState<string>(),
     [recent, setRecent] = useState(simple);
+  // The simple home is "recent, no folder": follow the prop when a host turns it on or off later.
+  const lastSimple = useRef(simple);
+  useEffect(() => {
+    if (lastSimple.current === simple) return;
+    lastSimple.current = simple;
+    setRecent(simple);
+    setFolder(undefined);
+  }, [simple]);
   const [scopeNotice, setScopeNotice] = useState("");
   const pageCursors = useRef<(string | undefined)[]>([undefined]);
   const pageIndex = useRef(0);
@@ -320,6 +329,7 @@ export default function BrainShell(props: ShellProps) {
             t("shell.folderGone", { folder: paths.label(folder ?? ""), next: next ? paths.label(next) : t("shell.allFiles") }),
           );
           setFolder(next);
+          if (next === undefined && simple) setRecent(true);
         }
         if (group && !taxonomyCursor.current && !r.taxonomy_has_more && !r.groups.includes(group)) setGroup(undefined);
       } catch (e) {
@@ -331,7 +341,7 @@ export default function BrainShell(props: ShellProps) {
           activeLibrary.current = undefined;
       }
     },
-    [folder, group, recent, sort, descending, library.next_cursor],
+    [folder, group, recent, sort, descending, library.next_cursor, simple],
   );
   useEffect(() => {
     taxonomyCursor.current = "";
@@ -816,14 +826,7 @@ export default function BrainShell(props: ShellProps) {
     />
   );
   const browsing = view === "library" || view === "search";
-  // One crumb per level; levels the host gives the same name (a path it shows shorter) become one, the deepest.
-  const breadcrumbs = (folder ? folder.split(" / ") : []).reduce<{ path: string; name: string }[]>((all, part, i, parts) => {
-    const path = parts.slice(0, i + 1).join(" / ");
-    const name = paths.name(path) || part;
-    if (all.length && all[all.length - 1].name === name) all.pop();
-    all.push({ path, name });
-    return all;
-  }, []);
+  const breadcrumbs = breadcrumbsFor(host, folder ?? "");
   const simpleHome = simple && recent && folder === undefined && !showSearch && view === "library";
   const browseHeading = showSearch
     ? t("shell.searchResults")

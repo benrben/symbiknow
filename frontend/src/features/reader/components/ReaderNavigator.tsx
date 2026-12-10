@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { usePathLabels } from "../../../shared/host";
 import { Folder, Search } from "lucide-react";
 import { DocumentIcon as FileText } from "../../../shared/components/KnowledgeIcons";
 import { contextualTitle } from "../../library/presentation";
@@ -14,6 +15,7 @@ export default function ReaderNavigator(p: {
   onOpen: (doc: Doc) => void;
 }) {
   const t = useT();
+  const paths = usePathLabels();
   const [result, setResult] = useState<Library>();
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -75,8 +77,8 @@ export default function ReaderNavigator(p: {
     <nav className="reader-navigator" aria-label={t("readerNavigator.readerFileNavigation")}>
       <div className="reader-navigation-heading">
         <Folder size={17} />
-        <strong title={folder}>
-          {p.search ? t("readerNavigator.searchResults") : folder || t("readerNavigator.unfiled")}
+        <strong title={paths.label(folder)}>
+          {p.search ? t("readerNavigator.searchResults") : folder ? paths.label(folder) : t("readerNavigator.unfiled")}
         </strong>
       </div>
       <label className="reader-file-search">

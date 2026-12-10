@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usePathLabels } from "../../../shared/host";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import {
@@ -36,6 +37,7 @@ export default function OriginalInventory(p: {
   onOpen: (doc: Doc) => void;
 }) {
   const t = useT();
+  const paths = usePathLabels();
   const portalContainer = usePortalContainer();
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [cursor, setCursor] = useState<string>();
@@ -156,7 +158,7 @@ export default function OriginalInventory(p: {
                     )
                     .map((f) => (
                       <option key={f.id} value={f.id}>
-                        {f.name || t("originalInventory.unassigned")} ({f.count})
+                        {(dimension === "folder" && f.id ? paths.label(f.id) : f.name) || t("originalInventory.unassigned")} ({f.count})
                       </option>
                     ))}
                 </select>
@@ -225,7 +227,7 @@ export default function OriginalInventory(p: {
                     </button>
                     <p className="inventory-meta">
                       <span>{t("originalInventory.project")}{" "}{doc.project?.name || t("originalInventory.unassigned")}</span>{" "}
-                      <span>{t("originalInventory.folder")}{" "}{doc.folder || t("originalInventory.unfiled")}</span>{" "}
+                      <span>{t("originalInventory.folder")}{" "}{doc.folder ? paths.label(doc.folder) : t("originalInventory.unfiled")}</span>{" "}
                       <span>{t("originalInventory.topics")}{" "}{doc.topics.join(", ") || t("originalInventory.none")}</span>
                     </p>
                     {doc.indexing_error && <p>{doc.indexing_error}</p>}

@@ -7,6 +7,7 @@ import { preferenceKey, readSaved, save } from "../../../shared/presentation/for
 import { useT, useBrand } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
 import { BrandMark } from "../../../shared/components/BrandMark";
+import { usePathLabels } from "../../../shared/host";
 export function Logo() {
   const t = useT();
   const { logoSrc } = useBrand();
@@ -37,6 +38,7 @@ export default function Sidebar(p: {
   footer?: ReactNode;
 }) {
   const t = useT();
+  const paths_ = usePathLabels();
   const portalContainer = usePortalContainer();
   const [expanded, setExpanded] = useState<string[]>([]),
     [focused, setFocused] = useState("");
@@ -87,7 +89,7 @@ export default function Sidebar(p: {
     .sort((a, b) => a.localeCompare(b));
   const visible = paths.filter((path) => {
     if (folderQuery.trim())
-      return path
+      return (path + " " + paths_.label(path))
         .toLocaleLowerCase()
         .includes(folderQuery.trim().toLocaleLowerCase());
     const parts = path.split(" / ");
@@ -198,8 +200,8 @@ export default function Sidebar(p: {
                   else refs.current.delete(f);
                 }}
                 className={"folder-nav-row " + (p.folder === f ? "active" : "")}
-                title={f}
-                aria-label={`${f}, ${counts[f]} ${counts[f] === 1 ? "file" : "files"}`}
+                title={paths_.label(f)}
+                aria-label={`${paths_.label(f)}, ${counts[f]} ${counts[f] === 1 ? "file" : "files"}`}
                 style={{ paddingLeft: 8 + Math.min(depth - 1, 5) * 12 }}
                 onFocus={() => setFocused(f)}
                 onKeyDown={(e) => {
@@ -240,7 +242,7 @@ export default function Sidebar(p: {
               >
                 <button
                   className="disclosure icon"
-                  aria-label={t(expanded.includes(f) ? "sidebar.collapseFolder" : "sidebar.expandFolder", { name: f })}
+                  aria-label={t(expanded.includes(f) ? "sidebar.collapseFolder" : "sidebar.expandFolder", { name: paths_.label(f) })}
                   tabIndex={-1}
                   disabled={!children}
                   onClick={() => {
@@ -257,23 +259,23 @@ export default function Sidebar(p: {
                 </button>
                 <button
                   className="folder-label"
-                  aria-label={t("sidebar.folderCount", { name: f, count: counts[f] })}
+                  aria-label={t("sidebar.folderCount", { name: paths_.label(f), count: counts[f] })}
                   tabIndex={-1}
                   onClick={() => {
                     choose(f);
                     focus(f);
                   }}
-                  title={f}
+                  title={paths_.label(f)}
                 >
                   <Folder size={18} />
-                  <span>{f.split(" / ").at(-1)}</span>
+                  <span>{paths_.name(f)}</span>
                   <small aria-hidden="true"> {counts[f]}</small>
                 </button>
                 <Menu.Root>
                   <Menu.Trigger asChild>
                     <button
                       className="icon folder-menu"
-                      aria-label={t("sidebar.folderActionsFor", { name: f })}
+                      aria-label={t("sidebar.folderActionsFor", { name: paths_.label(f) })}
                     >
                       <MoreHorizontal size={16} />
                     </button>

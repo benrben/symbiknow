@@ -1,4 +1,5 @@
 export { BrainApp } from "./BrainApp";
+export type { BrainRule, RuleAction } from "../shared/host";
 export type { BrainAppProps, BrainTheme } from "./BrainApp";
 export { defaultWords } from "./words";
 export type { BrainWords, WordKey } from "../shared/words";

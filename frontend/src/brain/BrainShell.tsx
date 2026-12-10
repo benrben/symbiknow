@@ -62,6 +62,8 @@ import OrganizationDialog, {
   type OrganizationTarget,
 } from "../features/organization/components/OrganizationDialog";
 import { useT } from "../shared/words";
+import { useHost, usePathLabels } from "../shared/host";
+import RecentNotes from "../features/library/components/RecentNotes";
 const empty: Library = {
   documents: [],
   total: 0,
@@ -77,16 +79,20 @@ export type ShellProps = {
   root: HTMLElement | null;
   view: BrainView;
   onView: (view: BrainView) => void;
+  /** Leave out this screen's own folder list (the host has its own sidebar). */
+  hideSidebar?: boolean;
 };
 export default function BrainShell(props: ShellProps) {
   const t = useT();
-  const { root, view, onView } = props;
+  const paths = usePathLabels();
+  const simple = !!useHost().simpleView;
+  const { root, view, onView, hideSidebar } = props;
   const [library, setLibrary] = useState<Library>(empty),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
   const [folder, setFolder] = useState<string>(),
     [group, setGroup] = useState<string>(),
-    [recent, setRecent] = useState(false);
+    [recent, setRecent] = useState(simple);
   const [scopeNotice, setScopeNotice] = useState("");
   const pageCursors = useRef<(string | undefined)[]>([undefined]);
   const pageIndex = useRef(0);
@@ -183,7 +189,7 @@ export default function BrainShell(props: ShellProps) {
     searchGeneration = useRef(0),
     searchAbort = useRef<AbortController | undefined>(undefined);
   const showSearch = !!submitted;
-  const scopeLabel = [folder === "" ? t("shell.unfiled") : folder || t("shell.allFiles"), group && t("shell.topicGroup", { group })].filter(Boolean).join(" · ");
+  const scopeLabel = [folder === "" ? t("shell.unfiled") : folder ? paths.label(folder) : t("shell.allFiles"), group && t("shell.topicGroup", { group })].filter(Boolean).join(" · ");
   const matches = useMemo(
     () =>
       reconcileSearchMatches(rawMatches, library.documents, loadedScope === wantedScope, folder, group),
@@ -311,7 +317,7 @@ export default function BrainShell(props: ShellProps) {
             }
           }
           setScopeNotice(
-            t("shell.folderGone", { folder: folder ?? "", next: next || t("shell.allFiles") }),
+            t("shell.folderGone", { folder: paths.label(folder ?? ""), next: next ? paths.label(next) : t("shell.allFiles") }),
           );
           setFolder(next);
         }
@@ -810,13 +816,22 @@ export default function BrainShell(props: ShellProps) {
     />
   );
   const browsing = view === "library" || view === "search";
+  // One crumb per level; levels the host gives the same name (a path it shows shorter) become one, the deepest.
+  const breadcrumbs = (folder ? folder.split(" / ") : []).reduce<{ path: string; name: string }[]>((all, part, i, parts) => {
+    const path = parts.slice(0, i + 1).join(" / ");
+    const name = paths.name(path) || part;
+    if (all.length && all[all.length - 1].name === name) all.pop();
+    all.push({ path, name });
+    return all;
+  }, []);
+  const simpleHome = simple && recent && folder === undefined && !showSearch && view === "library";
   const browseHeading = showSearch
     ? t("shell.searchResults")
     : recent
       ? t("shell.recent")
       : folder === ""
         ? t("shell.unfiled")
-        : folder?.split(" / ").at(-1) || t("shell.yourKnowledge");
+        : (folder ? paths.name(folder) : "") || t("shell.yourKnowledge");
   const browseSummary = showSearch
     ? searching || (!hasSearchResults && !searchError)
       ? hasSearchResults
@@ -874,54 +889,58 @@ export default function BrainShell(props: ShellProps) {
         }}
       >
         {t("brainShell.skipToContent")}</a>
-      <Sidebar
-        key={library.library_id + ":" + layoutRevision}
-        folders={library.folders}
-        onNextTaxonomy={library.taxonomy_has_more ? () => { taxonomyCursor.current = library.taxonomy_next_after || ""; void load(false, false, false, true); } : undefined}
-        onFirstTaxonomy={taxonomyCursor.current ? () => { taxonomyCursor.current = ""; void load(false, false, false, true); } : undefined}
-        folder={folder}
-        recent={recent}
-        libraryId={library.library_id}
-        total={
-          library.library_total ??
-          Object.values(library.folders).reduce((a, b) => a + b, 0)
-        }
-        status={status}
-        quiet={status === t("shell.yourLibrary")}
-        onDelete={(folder, count) =>
-          setDeleteTarget({ kind: "folder", folder, count })
-        }
-        onEdit={(action, folder) => setOrganizationTarget({ action, folder })}
-        onChoose={(f, r) => {
-          setFolder(f);
-          setRecent(!!r);
-          onView("library");
-        }}
-      />
-      <div
-        className="pane-resizer sidebar-resizer"
-        role="separator"
-        aria-label={t("brainShell.resizeSidebar")}
-        aria-orientation="vertical"
-        aria-valuenow={sidebarWidth}
-        aria-valuemin={200}
-        aria-valuemax={320}
-        tabIndex={0}
-        onPointerDown={(e) => resize("sidebar", e)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-            e.preventDefault();
-            setSidebarWidth((w) =>
-              Math.max(
-                200,
-                Math.min(320, w + (e.key === "ArrowRight" ? 10 : -10)),
-              ),
-            );
+      {!hideSidebar && (
+        <>
+        <Sidebar
+          key={library.library_id + ":" + layoutRevision}
+          folders={library.folders}
+          onNextTaxonomy={library.taxonomy_has_more ? () => { taxonomyCursor.current = library.taxonomy_next_after || ""; void load(false, false, false, true); } : undefined}
+          onFirstTaxonomy={taxonomyCursor.current ? () => { taxonomyCursor.current = ""; void load(false, false, false, true); } : undefined}
+          folder={folder}
+          recent={recent}
+          libraryId={library.library_id}
+          total={
+            library.library_total ??
+            Object.values(library.folders).reduce((a, b) => a + b, 0)
           }
-        }}
-      />
+          status={status}
+          quiet={status === t("shell.yourLibrary")}
+          onDelete={(folder, count) =>
+            setDeleteTarget({ kind: "folder", folder, count })
+          }
+          onEdit={(action, folder) => setOrganizationTarget({ action, folder })}
+          onChoose={(f, r) => {
+            setFolder(f);
+            setRecent(!!r);
+            onView("library");
+          }}
+        />
+        <div
+          className="pane-resizer sidebar-resizer"
+          role="separator"
+          aria-label={t("brainShell.resizeSidebar")}
+          aria-orientation="vertical"
+          aria-valuenow={sidebarWidth}
+          aria-valuemin={200}
+          aria-valuemax={320}
+          tabIndex={0}
+          onPointerDown={(e) => resize("sidebar", e)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              setSidebarWidth((w) =>
+                Math.max(
+                  200,
+                  Math.min(320, w + (e.key === "ArrowRight" ? 10 : -10)),
+                ),
+              );
+            }
+          }}
+        />
+        </>
+      )}
       <div className="workspace">
-        <SectionNav view={view} onChange={onView} />
+        <SectionNav view={view} onChange={onView} simple={simple} />
         <SearchBar
           inputRef={input}
           query={query}
@@ -1026,32 +1045,19 @@ export default function BrainShell(props: ShellProps) {
               <div className="location-heading">
                 {folder && (
                   <div className="breadcrumbs">
-                    <button onClick={() => setFolder(undefined)}>
+                    <button onClick={() => { setFolder(undefined); if (simple) setRecent(true); }}>
                       {t("brainShell.library")}</button>
-                    {folder.split(" / ").map((part, i) => (
-                      <span key={i}>
+                    {breadcrumbs.map((crumb) => (
+                      <span key={crumb.path}>
                         <ChevronRight size={12} />
-                        <button
-                          title={folder
-                            .split(" / ")
-                            .slice(0, i + 1)
-                            .join(" / ")}
-                          onClick={() =>
-                            setFolder(
-                              folder
-                                .split(" / ")
-                                .slice(0, i + 1)
-                                .join(" / "),
-                            )
-                          }
-                        >
-                          {part}
+                        <button title={paths.label(crumb.path)} onClick={() => setFolder(crumb.path)}>
+                          {crumb.name}
                         </button>
                       </span>
                     ))}
                   </div>
                 )}
-                <h1 title={folder}>{browseHeading}</h1>
+                <h1 title={folder ? paths.label(folder) : folder}>{browseHeading}</h1>
                 <p className="secondary" role="status" aria-live="polite">
                   {browseSummary}
                 </p>
@@ -1063,7 +1069,7 @@ export default function BrainShell(props: ShellProps) {
                   </p>}
                 </div>}
               </div>
-              <div className="heading-tools">
+              {!simpleHome && <div className="heading-tools">
                 <div className="library-actions">
                   <select aria-label={t("brainShell.fileLayout")} title={t("brainShell.fileLayout")} value={layout}
                     onChange={(event) => setLayout(event.target.value as "list" | "grid")}>
@@ -1077,7 +1083,7 @@ export default function BrainShell(props: ShellProps) {
                   </select>
                   <LibraryNotes onOpen={openDoc} />
                 </div>
-              </div>
+              </div>}
             </div>}
             {browsing && selection.length > 1 && (
               <div className="bulk-toolbar">
@@ -1194,6 +1200,8 @@ export default function BrainShell(props: ShellProps) {
                       ? t("brainShell.thisFolderCouldNotBe")
                       : t("brainShell.loadingYourLibrary")}
                   </div>
+                ) : simpleHome && library.documents.length ? (
+                  <RecentNotes docs={library.documents} selected={selected} onOpen={openDoc} />
                 ) : library.documents.length ? (
                   <ConnectedWorkspace featured={focusDoc} selected={selected} folders={recent ? [] : childFolders}
                     files={files} group={group} onOpen={openDoc} onFolder={setFolder} />

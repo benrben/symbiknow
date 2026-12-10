@@ -16,6 +16,10 @@ const exampleWords: Partial<BrainWords> = {
 // ?words=probe shows the key of every word instead of its text, to find any text that is not from the words object.
 const probeWords = Object.fromEntries(Object.keys(defaultWords).map((key) => [key, "«" + key + "»"])) as Partial<BrainWords>;
 
+// ?labels=1 prints "Anything" for "Organizations / solo"; ?simple=1 and ?hide=1 turn on the simple layout and hide the folder list;
+// ?rules=1 adds a "Make it a Check" action to the lines of a file named preferences.md.
+const demoLabels = (folder: string) => folder.replace(/^Organizations \/ solo/, "Anything").replace(/^Organizations$/, "Anything");
+
 function Demo() {
   const params = new URLSearchParams(location.search);
   const [dark, setDark] = useState(params.get("theme") === "dark");
@@ -35,6 +39,10 @@ function Demo() {
           apiBase="/brain-api"
           words={words}
           initialView={view}
+          pathLabels={params.get("labels") ? demoLabels : undefined}
+          simpleView={!!params.get("simple")}
+          hideSidebar={!!params.get("hide")}
+          ruleActions={params.get("rules") ? [{ label: "Make it a Check", onSelect: (rule) => setLog((l) => [...l.slice(-4), "check: " + rule.text]) }] : undefined}
           onNavigate={(next) => { setView(next); setLog((l) => [...l.slice(-4), next]); }}
         />
       </main>

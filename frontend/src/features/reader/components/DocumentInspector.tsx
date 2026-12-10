@@ -1,4 +1,6 @@
 import { readOriginalText, downloadOriginal } from "../../../shared/api/client";
+import { defaultIsRulesFile, useHost, usePathLabels } from "../../../shared/host";
+import RulesList from "./RulesList";
 import { useEffect, useState, useRef, useId } from "react";
 import { createPortal } from "react-dom";
 import * as Tabs from "@radix-ui/react-tabs";
@@ -459,6 +461,8 @@ export default function DocumentInspector(p: {
   onLink: (l: Link) => void;
 }) {
   const t = useT();
+  const paths = usePathLabels();
+  const host = useHost();
   const features = useFeatures();
   const portalContainer = usePortalContainer();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -761,7 +765,7 @@ export default function DocumentInspector(p: {
           <p className="secondary">
             {historical
               ? t("documentInspector.historicalVersion")
-              : (detail ? detail.organization?.folder : p.doc.folder) ||
+              : paths.label((detail ? detail.organization?.folder : p.doc.folder) || "") ||
                 t("documentInspector.unfiled")}{" "}
           </p>
         </div>
@@ -925,6 +929,9 @@ export default function DocumentInspector(p: {
             )}
             {!historical && !p.hidden && (
               <DocumentNotes doc={doc} onOpenFile={p.onSelect} />
+            )}
+            {!historical && !p.hidden && !!host.ruleActions?.length && (host.isRulesFile ?? defaultIsRulesFile)(doc) && (
+              <RulesList key={"rules:" + doc.document_id + ":" + doc.version} doc={doc} actions={host.ruleActions} />
             )}
             {renderPreview && (
               <Preview
@@ -1157,7 +1164,7 @@ export default function DocumentInspector(p: {
                   {!historical && (
                     <>
                       <dt>{t("documentInspector.folder")}</dt>
-                      <dd>{detail.organization?.folder || t("documentInspector.unfiled")}</dd>
+                      <dd>{paths.label(detail.organization?.folder || "") || t("documentInspector.unfiled")}</dd>
                       <dt>{t("documentInspector.project")}</dt>
                       <dd>
                         {namedValue(

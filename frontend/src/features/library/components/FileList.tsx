@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { usePathLabels } from "../../../shared/host";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Image as ImageIcon, MoreHorizontal, ArrowUp, ArrowDown, CheckSquare, Eye, ExternalLink, Download, FilePlus2, FolderInput, History, Trash2 } from "lucide-react";
 import { DocumentIcon as FileText } from "../../../shared/components/KnowledgeIcons";
@@ -42,6 +43,7 @@ export default function FileList(p: {
   onDelete: (d: Doc) => void;
 }) {
   const t = useT();
+  const paths = usePathLabels();
   const portalContainer = usePortalContainer();
   const [context, setContext] = useState("");
   const hoverRead = useRef<{ timer: ReturnType<typeof setTimeout>; controller: AbortController } | undefined>(undefined);
@@ -90,9 +92,9 @@ export default function FileList(p: {
     const path = d.folder || "";
     if (!path) return t("fileList.unfiled");
     if (p.scope && path.startsWith(p.scope + " / "))
-      return path.slice(p.scope.length + 3).split(" / ")[0];
+      return paths.name(p.scope + " / " + path.slice(p.scope.length + 3).split(" / ")[0]);
     if (path === p.scope) return t("fileList.thisFolder");
-    return path;
+    return paths.label(path);
   };
   const searchStatus = (d: Doc) => {
     switch (d.status?.trim().toLowerCase()) {
@@ -287,7 +289,7 @@ export default function FileList(p: {
             >
               <td>{fileButton(d)}{fileStatus(d)}{p.search && <div className="search-row-excerpt"><ContentCard doc={d} search evaluate={p.evaluate} query={p.query} compactPreview /></div>}</td>
               <td className="folder-cell">
-                <span className="file-folder" title={d.folder}>
+                <span className="file-folder" title={d.folder ? paths.label(d.folder) : d.folder}>
                   {folderLabel(d)}
                 </span>
               </td>
@@ -332,7 +334,7 @@ export default function FileList(p: {
               compactPreview
             />
             <span className="file-card-meta">
-              <span title={d.folder || t("fileList.unfiled")}>
+              <span title={d.folder ? paths.label(d.folder) : t("fileList.unfiled")}>
                 {formatLabel(d)} · {folderLabel(d)}
               </span>
               <span>{d.version}</span>

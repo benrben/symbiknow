@@ -1,3 +1,4 @@
+import { usePathLabels } from "../../../shared/host";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { Doc } from "../../../shared/api/client";
@@ -17,13 +18,14 @@ export default function DeleteDialog({
   onDelete: (target: DeleteTarget) => Promise<void>;
 }) {
   const t = useT();
+  const paths = usePathLabels();
   const portalContainer = usePortalContainer();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => setError(""), [target]);
   const name =
-    target?.kind === "document" ? target.doc.filename : target?.folder;
+    target?.kind === "document" ? target.doc.filename : target ? paths.label(target.folder) : undefined;
   return (
     <Dialog.Root
       open={!!target}

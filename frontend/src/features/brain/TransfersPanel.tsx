@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ComponentProps } from "react";
+import { usePathLabels } from "../../shared/host";
 import { ArrowDownToLine, Upload } from "lucide-react";
 import { api, rebaseUrl, waitForJob, type Doc, type Library } from "../../shared/api/client";
 import { useT } from "../../shared/words";
@@ -13,6 +14,7 @@ export default function TransfersPanel(p: {
   transfers: ComponentProps<typeof TransferPanel>;
 }) {
   const t = useT();
+  const paths = usePathLabels();
   const id = useId();
   const [folder, setFolder] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,7 +75,7 @@ export default function TransfersPanel(p: {
         <div className="brain-form-row">
           <select id={id + "-folder"} value={folder} onChange={(e) => setFolder(e.target.value)}>
             <option value="">{t("transfers.unfiledOption")}</option>
-            {p.folders.map((f) => <option key={f} value={f}>{f}</option>)}
+            {p.folders.map((f) => <option key={f} value={f}>{paths.label(f)}</option>)}
           </select>
           <button type="button" disabled={busy} onClick={() => void download()}>
             <ArrowDownToLine size={15} aria-hidden="true" /> {busy ? t("transfers.preparing") : t("transfers.download")}

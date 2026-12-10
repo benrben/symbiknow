@@ -564,6 +564,11 @@ def read_file(
 MAX_DESCRIPTION = 2000  # characters; one image description stays one search passage
 
 
+def upload_document_id(request_id):
+    """The document a new upload with this request ID creates: the same ID on every retry."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "symbiknow:upload:" + request_id))
+
+
 def clean_description(value):
     """None, or the description with whitespace collapsed. Raises ValueError for a wrong type or length."""
     if value is None:
@@ -608,11 +613,7 @@ def save_file(
         raise ValueError("mime_type must be text")
     _validate_version(expected_version)
     if document_id is None:
-        document_id = str(
-            uuid.uuid5(uuid.NAMESPACE_URL, "symbiknow:upload:" + request_id)
-            if request_id
-            else uuid.uuid4()
-        )
+        document_id = upload_document_id(request_id) if request_id else str(uuid.uuid4())
     _validate_id(document_id)
     request_id = request_id or str(uuid.uuid4())
     fields = {

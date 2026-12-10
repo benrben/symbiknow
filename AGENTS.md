@@ -29,8 +29,8 @@ Setup/launch: [README.md](README.md). One backend per data directory; use HTTP M
 while the UI runs. Never remove a live owner's lock. Keep secrets and `data/` out of Git.
 
 Reuse `core/application.py:ApplicationContext` services. Domain code must not import
-HTTP/MCP adapters. `library/storage.py` owns originals; `search/index.py` owns evidence;
-`organization/store.py` owns organization; `embeddings/runtime.py` owns models.
+HTTP/MCP adapters. `library/storage.py` owns originals; `search/index.py` owns evidence; `search/records.py` owns `<data>/records/` (short texts found by
+meaning, not library files); `organization/store.py` owns organization; `embeddings/runtime.py` owns models.
 Preserve version/evidence guards. `data/temp` includes durable records.
 Frontend reads use `shared/api/client.ts`; wire types come from `core/wire_contracts.py`.
 Agent skills ship from `backend/symbiknow/skills/`; change them with `backend/tests/skills` and `benchmarks/skill_evals.py`.

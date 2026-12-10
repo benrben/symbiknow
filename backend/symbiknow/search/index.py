@@ -1252,6 +1252,20 @@ def possible_duplicates(data_dir, saved):
         ).select(["document_id", "version", "filename", "sha256"]).limit(5).to_list()
 
 
+def filenames_taken(data_dir, names, *, except_document=None):
+    """Which of ``names`` some other document already uses as its file name (bounded: one indexed lookup)."""
+    names = list(names)
+    with INDEX_LOCK:
+        table = _table(data_dir, "documents")
+        if table is None or not names:
+            return set()
+        where = "filename IN (" + ",".join(_literal(name) for name in names) + ")"
+        if except_document:
+            where = f"document_id != {_literal(except_document)} AND {where}"
+        rows = table.search().where(where).select(["filename"]).limit(len(names) * 4).to_list()
+        return {row["filename"] for row in rows}
+
+
 def relationship_rows(data_dir, document_id):
     """Bounded current organization candidates for shared relationship reads."""
     from symbiknow.organization.store import published_table

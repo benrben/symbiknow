@@ -10,7 +10,7 @@ import uuid
 
 from typing import Any
 from symbiknow.library import storage
-from symbiknow.transfers import staging
+from symbiknow.transfers import names, staging
 
 _STAGING_LOCK = staging.LOCK
 # Advisory only: authored text above this is worth splitting by topic. Never blocks storage.
@@ -81,6 +81,8 @@ class TransferService:
             if head != metadata["version"]
             else ("disabled" if self.context.STORAGE_ONLY else "pending"),
         )
+        if (came_as := names.original_of(metadata.get("source"))) and metadata.get("version") == "v1":
+            result["renamed_from"] = came_as  # the machine-made name it arrived with (see transfers/names.py)
         indexed = self.context.status_cache.get(metadata["document_id"])
         if indexed is None and head == metadata["version"] and not self.context.STORAGE_ONLY:
             indexed = self._indexed_status(metadata)
@@ -238,6 +240,7 @@ class TransferService:
             if background:
                 return self._save(dict(item, request_id=request_id, offset=0, total_size=len(content),
                                        sha256=hashlib.sha256(content).hexdigest(), final=True), background=True)
+            metadata = names.settle(self.context.DATA_DIR, metadata, content, request_id, bool(item.get("keep_name")))
             saved = storage.save_file(
                 self.context.DATA_DIR, content, request_id=request_id, **metadata
             )
@@ -260,6 +263,8 @@ class TransferService:
         if offset + len(content) > total or (not content and total != 0):
             raise ValueError("Chunk exceeds total_size or makes no progress")
         identity = dict(metadata, request_id=request_id, total_size=total, sha256=digest)
+        if item.get("keep_name"):
+            identity["keep_name"] = True  # only when set, so a receipt from before this field still matches
         staging.reject_deleted(self.context, identity)
         incoming = self.context.DATA_DIR / "temp"
         incoming.mkdir(parents=True, exist_ok=True)
@@ -356,6 +361,9 @@ class TransferService:
         metadata = {key: identity.get(key) for key in ("filename", "mime_type", "source", "document_id", "expected_version", "create_only", "description")}
         if storage._digest_path(part) != digest:
             raise ValueError("Whole-file SHA-256 mismatch")
+        with part.open("rb") as handle:
+            metadata = names.settle(self.context.DATA_DIR, metadata, handle.read(names.HEAD_BYTES), request_id,
+                                    bool(identity.get("keep_name")))
         saved = self.context.originals.commit(part, request_id=request_id, **metadata)
         self._register_metadata(saved)
         with self.context.write_lock:

@@ -296,6 +296,31 @@ def search_presentation(result):
     return result
 
 
+async def records_api(action, args):
+    """Short texts a program keeps only to find them again by meaning (search/records.py); admin API in brain mode."""
+    from symbiknow.embeddings.runtime import EmbeddingUnavailable
+    from symbiknow.search import records
+
+    if not isinstance(args, dict):
+        raise ValueError("Send a JSON object")
+    data = server.DATA_DIR
+
+    def call():
+        if action == "index-records":
+            return records.upsert(data, args.get("collection"), args.get("records"))
+        if action == "forget-records":
+            return records.forget(data, args.get("collection"), args.get("ids"))
+        if action == "forget-collection":
+            return records.forget_collection(data, args.get("collection"))
+        return records.search(data, args.get("collection"), args.get("query"),
+                              limit=args.get("limit", 10), ids=args.get("ids"))
+
+    try:
+        return JSONResponse(await run_in_threadpool(call))
+    except EmbeddingUnavailable as error:  # the model is still loading or downloading: the caller may try again
+        return JSONResponse({"error": str(error), "retry": True}, status_code=503)
+
+
 async def api(request: Request):
     try:
         action = request.path_params["action"]
@@ -503,6 +528,8 @@ async def api(request: Request):
 
                 return JSONResponse(await run_in_threadpool(
                     check, server.DATA_DIR, args["note_id"], args.get("outcome"), args.get("reason"), "person"))
+            if action in ("index-records", "search-records", "forget-records", "forget-collection"):
+                return await records_api(action, args)
             if action == "describe":
                 result = await run_in_threadpool(
                     server.application().transfers.describe, args["document_id"], args["expected_version"],

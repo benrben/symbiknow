@@ -5,15 +5,16 @@ note: it has no file, no folder and no place in the Files list, and dreaming and
 text and a little data the caller wants back, in a named collection (``products``). The text is embedded with the same
 Eyes model that searches notes, so "the dog image" finds a record that says "puppy picture".
 
-* :func:`upsert` stores up to 100 records; a record whose text has not changed is not embedded again.
+* :func:`upsert` stores up to 100 records; a record whose text has not changed is not embedded again. A record with a
+  secret in it is refused on its own (``refused``): the rest of the batch is stored.
 * :func:`search` returns the best IDs for a question, with a score (cosine similarity, -1 to 1). Rank matters more than
   the number: in a check with the real Eyes model on 5 product records the right record came first for 5 of 5
   questions, scoring 0.35 to 0.67, while the wrong ones scored 0.14 to 0.36. Take the top few; do not rely on a cut-off.
-* :func:`forget` removes records.
+* :func:`forget` removes records by ID; :func:`forget_collection` drops a whole collection.
 
 The data is derived: it lives in ``<data>/records/records.sqlite3`` and a caller can rebuild it from its own records.
 A record kept with another embedding model is embedded again the first time it is searched, so a model change never
-mixes vectors. Reached over the admin API (``/api/index-records``, ``/api/search-records``, ``/api/forget-records``).
+mixes vectors. Reached over the admin API (``/api/index-records``, ``/api/search-records``, ``/api/forget-records``, ``/api/forget-collection``).
 """
 
 from contextlib import closing
@@ -25,6 +26,8 @@ import time
 from pathlib import Path
 
 import numpy as np
+
+from symbiknow.library import secret_scan
 
 MAX_RECORDS = 100  # per upsert call
 MAX_TEXT = 4000  # characters; Eyes reads about the first 600 words
@@ -76,10 +79,12 @@ def _clean(record):
         raise ValueError(f"text of record {identity!r} is over {MAX_TEXT} characters; send the title and the request, not the result")
     if not isinstance(meta, dict) or len(json.dumps(meta).encode()) > MAX_META_BYTES:
         raise ValueError(f"meta of record {identity!r} must be an object of at most {MAX_META_BYTES} bytes")
-    from symbiknow.library import secret_scan
-
-    secret_scan.check(text.encode(), json.dumps(meta))
     return identity, text, meta
+
+
+def _checked(text, meta):
+    """Raises ``SecretFound`` when the record holds a credential in a well-known format (nothing is stored)."""
+    secret_scan.check(text.encode(), json.dumps(meta))
 
 
 def _unit(vectors):
@@ -105,14 +110,25 @@ def _embed(embedder, texts):
 def upsert(data_dir, collection, records, *, embedder=None):
     """Store ``records`` (``[{"id", "text", "meta"?}]``); a record with the same ID replaces the old one.
 
-    Returns ``{"collection", "indexed", "unchanged"}``: ``unchanged`` records already had this text and model."""
+    Returns ``{"collection", "indexed", "unchanged", "refused"}``: ``unchanged`` records already had this text and
+    model; ``refused`` is ``[{"id", "reason"}]`` for records that hold a secret (the others are stored). A record that is
+    not well formed, or an ID twice in one call, raises ``ValueError`` before anything is stored."""
     collection = _collection(collection)
     if not isinstance(records, list) or not 1 <= len(records) <= MAX_RECORDS:
         raise ValueError(f"Send between 1 and {MAX_RECORDS} records")
-    cleaned = {}
+    cleaned, refused = {}, []
     for record in records:
         identity, text, meta = _clean(record)
-        cleaned[identity] = (text, meta)
+        if identity in cleaned or any(identity == r["id"] for r in refused):
+            raise ValueError(f"id {identity!r} appears twice in one request; send each record once")
+        try:
+            _checked(text, meta)
+        except secret_scan.SecretFound as error:
+            refused.append({"id": identity, "reason": str(error)})
+        else:
+            cleaned[identity] = (text, meta)
+    if not cleaned:
+        return {"collection": collection, "indexed": 0, "unchanged": 0, "refused": refused}
     embedder = _embedder(embedder)
     model = embedder.model_id
     with closing(_open(data_dir, create=True)) as db:
@@ -133,7 +149,8 @@ def upsert(data_dir, collection, records, *, embedder=None):
             for identity in cleaned.keys() - set(fresh):  # same text: only the data it carries may have changed
                 db.execute("UPDATE records SET meta=?, updated=? WHERE collection=? AND id=?",
                            (json.dumps(cleaned[identity][1], sort_keys=True), now, collection, identity))
-    return {"collection": collection, "indexed": len(fresh), "unchanged": len(cleaned) - len(fresh)}
+    return {"collection": collection, "indexed": len(fresh), "unchanged": len(cleaned) - len(fresh),
+            "refused": refused}
 
 
 def forget(data_dir, collection, ids):
@@ -147,6 +164,17 @@ def forget(data_dir, collection, ids):
     with closing(db), db:
         removed = db.execute(f"DELETE FROM records WHERE collection=? AND id IN ({','.join('?' * len(ids))})",
                              (collection, *ids)).rowcount
+    return {"collection": collection, "removed": removed}
+
+
+def forget_collection(data_dir, collection):
+    """Drop every record of ``collection`` (for example an organization that was deleted). ``{"collection", "removed"}``."""
+    collection = _collection(collection)
+    db = _open(data_dir, create=False)
+    if db is None:
+        return {"collection": collection, "removed": 0}
+    with closing(db), db:
+        removed = db.execute("DELETE FROM records WHERE collection=?", (collection,)).rowcount
     return {"collection": collection, "removed": removed}
 
 

@@ -67,7 +67,7 @@ Rules for saving:
    the new dated entry; do not delete the old reasoning unless it was wrong.
 4. New file: `upload_folder` with the exact `folder` and one file. A plain `upload` leaves it Unfiled. Name the file
    for its topic (`launch-video-lessons-staging-key.md`), never by date or Job ID (`2026-11-27-01a21d42-c02.md`): a
-   name like that is replaced by the note's first line.
+   name like that is replaced by the note's first line. To keep a name exactly, set `keep_name: true` on the file.
 5. `Expected vN, found vM` means someone saved first. `read_text` again, redo your edit on vM, retry. Never
    overwrite blindly.
 6. Report only what the result confirms: `document_id` and `version`.

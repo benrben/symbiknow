@@ -310,6 +310,8 @@ async def records_api(action, args):
             return records.upsert(data, args.get("collection"), args.get("records"))
         if action == "forget-records":
             return records.forget(data, args.get("collection"), args.get("ids"))
+        if action == "forget-collection":
+            return records.forget_collection(data, args.get("collection"))
         return records.search(data, args.get("collection"), args.get("query"),
                               limit=args.get("limit", 10), ids=args.get("ids"))
 
@@ -526,7 +528,7 @@ async def api(request: Request):
 
                 return JSONResponse(await run_in_threadpool(
                     check, server.DATA_DIR, args["note_id"], args.get("outcome"), args.get("reason"), "person"))
-            if action in ("index-records", "search-records", "forget-records"):
+            if action in ("index-records", "search-records", "forget-records", "forget-collection"):
                 return await records_api(action, args)
             if action == "describe":
                 result = await run_in_threadpool(

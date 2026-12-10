@@ -8,10 +8,11 @@ library's file names ("Launch lessons (2).md"), and the name it came with is kep
 
 Only a name that looks like an ID is replaced. A name a person or program chose on purpose (``preferences.md``,
 ``job-summary-2026-12-08-fix-142-ab12cd.md``, ``digest.md``) is never touched, and neither is a new version of an
-existing document. A retry of the same upload (same request ID) keeps the name the first try got, so receipts match.
+existing document, nor one that asks to keep its name (``keep_name``). A retry of the same upload (same request ID) keeps the name the first try got, so receipts match.
 """
 
 import re
+import unicodedata
 from pathlib import PurePosixPath
 
 from symbiknow.library import storage
@@ -20,6 +21,8 @@ TEXT_SUFFIXES = {".md", ".markdown", ".txt"}
 HEAD_BYTES = 16 * 1024  # the title is looked for in the first lines only
 MAX_TITLE = 60
 MARK = "original name: "
+RESERVED = {"digest", "preferences", "lessons-on-trial", "chief-preferences", "setup-assistant-lessons"}
+RESERVED_STARTS = ("manager-notes", "job-summary")  # names Factory Anything looks up by name: a title must never take one
 
 _HEX = r"(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{6,}"  # an ID has both digits and letters; a word or a number does not
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -31,7 +34,9 @@ _TAG = re.compile(r"<[^>]*>")
 
 
 def is_opaque(filename):
-    """True for a name made of a date, an ID and a part number only."""
+    """True for a name made of a date, an ID and a part number only (a name with a folder part is left alone)."""
+    if "/" in filename:
+        return False
     path = PurePosixPath(filename)
     return path.suffix.lower() in TEXT_SUFFIXES and bool(_OPAQUE.match(path.stem))
 
@@ -52,6 +57,7 @@ def _front_matter(lines):
 
 def _tidy(text):
     """One line of plain words: no markdown marks, no leading date, no characters a file name cannot hold."""
+    text = "".join(char for char in text if unicodedata.category(char) != "Cf")  # bidi marks, zero-width characters
     text = _TAG.sub(" ", _LINK.sub(r"\1", text))
     text = re.sub(r"^\s*(?:#{1,6}|[-*+>]|\d+[.)])\s+", "", text)
     text = text.replace("`", "").replace("*", "").replace("_", " ")
@@ -64,24 +70,34 @@ def _tidy(text):
 
 
 def title_of(text):
-    """The note's own title as a plain name, or None when it has no usable line."""
-    lines = text.lstrip("﻿").splitlines()[:120]
+    """The note's own title as a plain name, or None when it has no usable line.
+
+    The front-matter title if there is one, else the first line of content (a heading loses its marks); a comment, a
+    code block, a rule or a table row is not content. A line that cleans to nothing is skipped for the next one."""
+    lines = text.lstrip("\ufeff").splitlines()[:120]
     title, lines = _front_matter(lines)
     if title and (tidy := _tidy(title)):
         return tidy
-    fenced, first = False, None
+    fenced, comment = False, False
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("```"):
             fenced = not fenced
             continue
-        if fenced or not stripped or stripped.startswith(("<!--", "---", "|", "===")):
+        if comment or stripped.startswith("<!--"):
+            comment = "-->" not in stripped
             continue
-        if re.match(r"#{1,3}\s", stripped):
-            return _tidy(stripped) or None
-        if first is None:
-            first = stripped
-    return _tidy(first) if first else None
+        if fenced or not stripped or stripped.startswith(("---", "|", "===")):
+            continue
+        if tidy := _tidy(stripped):
+            return tidy
+    return None
+
+
+def reserved(title):
+    """True when ``title`` is, or starts like, a name Factory Anything finds a note by."""
+    key = re.sub(r"[\s_]+", "-", title.casefold())
+    return key in RESERVED or key.startswith(RESERVED_STARTS)
 
 
 def _candidates(stem, suffix, count=40):
@@ -90,21 +106,22 @@ def _candidates(stem, suffix, count=40):
         yield f"{stem} ({number}){suffix}"
 
 
-def settle(data_dir, metadata, head, request_id):
+def settle(data_dir, metadata, head, request_id, keep_name=False):
     """``metadata`` for a new upload, with a readable file name when it came with a machine-made one.
 
-    ``head`` is the file's first bytes. The result is ``metadata`` itself when nothing changes."""
+    ``head`` is the file's first bytes; ``keep_name`` skips the rename. The result is ``metadata`` itself when nothing changes."""
     filename = metadata.get("filename")
-    if metadata.get("document_id") or not isinstance(filename, str) or not is_opaque(filename):
+    if keep_name or metadata.get("document_id") or not isinstance(filename, str) or not is_opaque(filename):
         return metadata
     storage.init_storage(data_dir)
     again = storage.upload_document_id(request_id)
-    if storage.current_version(data_dir, again):  # a retry: the first try already chose
-        first = storage.read_metadata(data_dir, again)
+    if first := storage.request_version(data_dir, again, request_id):  # a retry: the first try already chose
         return dict(metadata, filename=first["filename"], source=first.get("source"))
     title = title_of(head[:HEAD_BYTES].decode("utf-8", "ignore"))
     if not title:
         return metadata
+    if reserved(title):
+        title += " (note)"
     from symbiknow.search.index import filenames_taken
 
     suffix = PurePosixPath(filename).suffix.lower()

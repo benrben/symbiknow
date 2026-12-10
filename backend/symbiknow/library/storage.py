@@ -569,6 +569,21 @@ def upload_document_id(request_id):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "symbiknow:upload:" + request_id))
 
 
+def request_version(data_dir, document_id, request_id):
+    """The metadata of the version this request created (not the head, which later updates move), or None."""
+    _validate_id(document_id)
+    with object_write(data_dir, document_id):
+        with _write_lock(data_dir):
+            head = current_version(data_dir, document_id)
+            if not head:
+                return None
+            receipt = _repair_receipts(data_dir, document_id, head) / (
+                hashlib.sha256(request_id.encode()).hexdigest() + ".json")
+            if not receipt.exists():
+                return None
+            return read_metadata(data_dir, document_id, json.loads(receipt.read_text())["version"])
+
+
 def clean_description(value):
     """None, or the description with whitespace collapsed. Raises ValueError for a wrong type or length."""
     if value is None:

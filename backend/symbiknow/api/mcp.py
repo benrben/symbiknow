@@ -501,6 +501,12 @@ class UploadItem(TypedDict, total=False):
               "at most 2000 characters. Symbiknow searches text only, so an image without one is stored but not "
               "searchable until described. Not allowed for other files."),
     ]
+    keep_name: Annotated[
+        bool | None,
+        Field(description="True keeps the filename exactly. Without it, a NEW text file whose name is only a date, an "
+              "ID and a part number (2026-11-27-01a21d42-c02.md) is saved under its first line instead; the old name "
+              "is kept in the file's source."),
+    ]
 
 
 class FolderUploadItem(TypedDict, total=False):
@@ -537,6 +543,12 @@ class FolderUploadItem(TypedDict, total=False):
         Field(description="Required for images (png, jpg, webp, gif, bmp, tiff): what it shows and what it is for, "
               "at most 2000 characters. Symbiknow searches text only, so an image without one is stored but not "
               "searchable until described. Not allowed for other files."),
+    ]
+    keep_name: Annotated[
+        bool | None,
+        Field(description="True keeps the filename exactly. Without it, a NEW text file whose name is only a date, an "
+              "ID and a part number (2026-11-27-01a21d42-c02.md) is saved under its first line instead; the old name "
+              "is kept in the file's source."),
     ]
 
 
@@ -708,6 +720,7 @@ def submit_upload(files: list[UploadItem], wait_seconds: WaitSeconds = 0) -> dic
     """Durably receive bounded chunks. A final chunk returns a job_id per file;
     get_job reports committed metadata after verification. Retry with the same request_id.
     A new file sent here stays Unfiled: to save a new file into a folder, use upload_folder.
+    A new text file named only by a date, an ID and a part number is saved under its first line (see keep_name).
     To change a text file, use edit_text. Read the symbiknow-storing skill first."""
     return _wait_for_files(application().transfers.upload(files, background=True), wait_seconds)
 

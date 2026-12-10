@@ -109,3 +109,42 @@ test("rules: each line gets the host's actions and the hint shows only when ther
   assert.match(withAction, /A rule is a strong hint, not a lock\. Make it a Check to be sure\./);
   assert.doesNotMatch(withAction, /brain:/);
 });
+
+test("breadcrumbs: without pathLabels every level is a crumb, even when two levels share a name", () => {
+  const names = (host, path) => view.breadcrumbsFor(host, path).map((c) => c.name);
+  assert.deepEqual(names({}, "Projects / Notes / Notes / 2026"), ["Projects", "Notes", "Notes", "2026"]);
+  assert.deepEqual(names({}, "A / A"), ["A", "A"]);
+  assert.deepEqual(names({}, ""), []);
+  // A host that labels other paths does not merge levels whose full labels differ.
+  const labelled = { pathLabels: (f) => f.replace("Projects", "Work") };
+  assert.deepEqual(names(labelled, "Projects / Notes / Notes / 2026"), ["Work", "Notes", "Notes", "2026"]);
+  assert.deepEqual(names(labelled, "A / A"), ["A", "A"]);
+});
+
+test("breadcrumbs: with pathLabels, levels whose full labels are equal become one crumb, the deepest", () => {
+  const crumbs = view.breadcrumbsFor(host, PATH);
+  assert.deepEqual(crumbs.map((c) => c.name), ["Anything", "Factories", "poems"]);
+  assert.equal(crumbs[0].path, "Organizations / solo");
+});
+
+test("pathLabels: a label that ends in a separator keeps the stored last part", () => {
+  assert.equal(view.nameFor({ pathLabels: () => "Anything / " }, "A / B"), "B");
+  assert.equal(view.nameFor({ pathLabels: (f) => f.toUpperCase() }, "a / b"), "B");
+});
+
+test("rules: only '-' bullets count, like the Factory's own parsers", () => {
+  assert.deepEqual(view.parseRuleLines("* 2026-11-28: star bullet\n- 2026-11-28: dash bullet"), [
+    { text: "dash bullet", date: "2026-11-28", by: "", job: "" },
+  ]);
+});
+
+test("rules: a forged or empty writer is dropped, never shown", () => {
+  const line = (by) => `- Keep it short. <!-- brain: by=${by}; job=j1 -->`;
+  assert.equal(view.parseRuleLines(line("<img src=x>"))[0].by, "");
+  assert.equal(view.parseRuleLines(line("a>b"))[0].by, "");
+  assert.equal(view.parseRuleLines(line("unknown"))[0].by, "");
+  assert.equal(view.parseRuleLines(line("person"))[0].by, "person");
+  const doc = { document_id: "d1", version: "v1", filename: "preferences.md", mime_type: "text/markdown", folder: PATH };
+  const out = view.rules({ ruleActions: [{ label: "Make it a Check", onSelect() {} }] }, doc, line("unknown"));
+  assert.doesNotMatch(out, /Written by/);
+});

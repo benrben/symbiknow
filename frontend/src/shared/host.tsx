@@ -53,7 +53,25 @@ export function labelFor(host: HostOptions, folder: string): string {
 }
 /** The last part of the label for a folder path: the name a tree row or breadcrumb shows. */
 export function nameFor(host: HostOptions, folder: string): string {
-  return labelFor(host, folder).split(SEPARATOR).at(-1) ?? "";
+  // An empty last part (a label ending in " / ") would print nothing: keep the stored part then.
+  return labelFor(host, folder).split(SEPARATOR).at(-1) || folder.split(SEPARATOR).at(-1) || "";
+}
+
+/**
+ * One crumb per level of a folder path. Without `pathLabels` every level is a crumb, even when two levels share a name
+ * ("Projects / Notes / Notes"). With it, a level whose FULL label equals the one above it (a host showing a prefix shorter)
+ * becomes one crumb, the deepest.
+ */
+export function breadcrumbsFor(host: HostOptions, folder: string): { path: string; name: string }[] {
+  const parts = folder ? folder.split(SEPARATOR) : [];
+  const out: { path: string; name: string }[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const path = parts.slice(0, i + 1).join(SEPARATOR);
+    const last = out[out.length - 1];
+    if (host.pathLabels && last && labelFor(host, last.path) === labelFor(host, path)) out.pop();
+    out.push({ path, name: nameFor(host, path) });
+  }
+  return out;
 }
 
 /** `label(path)` for the whole path, `name(path)` for its last part. Identity without a host. */

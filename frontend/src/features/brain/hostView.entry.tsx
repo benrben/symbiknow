@@ -1,7 +1,7 @@
 // Test entry: renders the host-aware parts to static markup so a unit test can read what a person would see.
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
-import { HostContext, labelFor, nameFor, type HostOptions } from "../../shared/host";
+import { HostContext, breadcrumbsFor, labelFor, nameFor, type HostOptions } from "../../shared/host";
 import Sidebar from "../library/components/Sidebar";
 import RecentNotes from "../library/components/RecentNotes";
 import OrganizationPanel from "./OrganizationPanel";
@@ -14,7 +14,7 @@ import type { Doc } from "../../shared/api/client";
 const wrap = (host: HostOptions, node: ReactNode) => renderToStaticMarkup(<HostContext.Provider value={host}>{node}</HostContext.Provider>);
 const noop = () => undefined;
 
-export { labelFor, nameFor, parseRuleLines, groupNotes };
+export { breadcrumbsFor, labelFor, nameFor, parseRuleLines, groupNotes };
 export const sidebar = (host: HostOptions, folders: Record<string, number>, folder?: string) =>
   wrap(host, <Sidebar folders={folders} folder={folder} recent={false} total={3} status="Up to date" onChoose={noop} onDelete={noop} onEdit={noop} />);
 export const organization = (host: HostOptions, folders: Record<string, number>) =>

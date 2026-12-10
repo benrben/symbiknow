@@ -4,6 +4,7 @@ import { api, folderCounts, type Doc } from "../../../shared/api/client";
 import "./organization.css";
 import { useT } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
+import { usePathLabels } from "../../../shared/host";
 export type OrganizationTarget =
   | { action: "rename-folder" | "move-folder"; folder: string }
   | { action: "move-documents"; docs: Doc[] };
@@ -17,6 +18,7 @@ export default function OrganizationDialog(p: {
   }) => Promise<void>;
 }) {
   const t = useT();
+  const paths = usePathLabels();
   const portalContainer = usePortalContainer();
   const [value, setValue] = useState(""),
     [error, setError] = useState(""),
@@ -100,9 +102,12 @@ export default function OrganizationDialog(p: {
               {Object.keys(folderCounts(p.folders))
                 .filter(Boolean)
                 .map((f) => (
-                  <option key={f} value={f} />
+                  <option key={f} value={f} label={paths.label(f) !== f ? paths.label(f) : undefined} />
                 ))}
             </datalist>
+            {p.target && p.target.action !== "move-documents" && paths.label(p.target.folder) !== p.target.folder && (
+              <p className="secondary">{t("organizationDialog.editing", { name: paths.label(p.target.folder) })}</p>
+            )}
             {!rename && (
               <p className="secondary">{t("organizationDialog.separateFolderLevelsWith")}</p>
             )}

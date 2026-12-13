@@ -34,7 +34,7 @@ export default function Sidebar(p: {
   quiet?: boolean;
   onChoose: (folder?: string, recent?: boolean) => void;
   onDelete: (folder: string, count: number) => void;
-  onEdit: (action: "rename-folder" | "move-folder", folder: string) => void;
+  onEdit: (action: "rename" | "move", folder: string) => void;
   footer?: ReactNode;
 }) {
   const t = useT();
@@ -290,11 +290,11 @@ export default function Sidebar(p: {
                       }}
                     >
                       <Menu.Item
-                        onSelect={() => p.onEdit("rename-folder", f)}
+                        onSelect={() => p.onEdit("rename", f)}
                       >
                         <Pencil size={14} aria-hidden="true" /> {t("sidebar.rename")}</Menu.Item>
                       <Menu.Item
-                        onSelect={() => p.onEdit("move-folder", f)}
+                        onSelect={() => p.onEdit("move", f)}
                       >
                         <FolderInput size={14} aria-hidden="true" /> {t("sidebar.moveTo")}</Menu.Item>
                       <Menu.Separator className="menu-separator" />

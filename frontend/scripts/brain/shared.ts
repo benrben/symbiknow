@@ -45,13 +45,14 @@ export function leftOutClasses() {
   const out = [
     ...walk(src("features/assistant")), ...walk(src("features/connections")), ...walk(src("features/appearance")),
     src("features/library/components/LibraryCanvas.tsx"), src("features/library/components/FolderOverview.tsx"),
+    src("features/library/components/OriginalInventory.tsx"),
     src("shared/components/KnowledgeIcons.tsx"), src("app/App.tsx"),
   ];
   const kept = [
-    ...walk(src("brain")), ...walk(src("features/brain")), ...walk(src("features/notes")), ...walk(src("features/organization")),
+    ...walk(src("brain")), ...walk(src("features/brain")), ...walk(src("features/organization")),
     ...walk(src("features/reader")), ...walk(src("features/search")), ...walk(src("features/transfers")),
     ...walk(src("shared")).filter((f) => !f.endsWith("KnowledgeIcons.tsx")),
-    ...["Sidebar", "FileList", "ContentCard", "ConnectedWorkspace", "DeleteDialog", "OriginalInventory"].map((n) => src(`features/library/components/${n}.tsx`)),
+    ...["Sidebar", "FileList", "ContentCard", "ConnectedWorkspace", "DeleteDialog"].map((n) => src(`features/library/components/${n}.tsx`)),
   ];
   const keep = classes(kept);
   return new Set([...classes(out)].filter((c) => !keep.has(c)));

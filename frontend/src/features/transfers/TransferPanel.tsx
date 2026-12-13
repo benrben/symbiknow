@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Upload } from "lucide-react";
-import { MAX_DESCRIPTION, type UploadWarning } from "../../shared/api/client";
+import { MAX_DESCRIPTION } from "../../shared/api/client";
 import { NEEDS_DESCRIPTION, type Transfer } from "./useTransfers";
 import "./transfers.css";
 import { useT } from "../../shared/words";
@@ -32,13 +32,11 @@ export function ImportFormats({ maxFileBytes }: { maxFileBytes: number }) {
   </details>;
 }
 
-export default function TransferPanel({ transfers, retry, describe, dismiss, openExisting, updateExisting }: {
+export default function TransferPanel({ transfers, retry, describe, dismiss }: {
   transfers: Transfer[];
   retry: (item: Transfer) => void;
   describe: (item: Transfer, text: string) => void;
   dismiss: (id: string) => void;
-  openExisting: (item: Transfer, warning: UploadWarning) => Promise<void>;
-  updateExisting: (item: Transfer, warning: UploadWarning) => Promise<void>;
 }) {
   const t = useT();
   const stateText = (state: string) => state === "Queued" ? t("transferPanel.queued")
@@ -57,18 +55,8 @@ export default function TransferPanel({ transfers, retry, describe, dismiss, ope
             : stateText(item.state)}</span>
           {active && <progress aria-label={t("transferPanel.importProgressFor", { name: item.file.name })} max={100} value={item.percent} />}
           {item.error && <><span className="error">{item.error}</span><button onClick={() => retry(item)}>{t("transferPanel.retry")}</button></>}
-          {!active && <button disabled={item.actionBusy} onClick={() => dismiss(item.id)}>{t("transferPanel.dismiss")}</button>}
+          {!active && <button onClick={() => dismiss(item.id)}>{t("transferPanel.dismiss")}</button>}
         </div>
-        {item.document?.warnings?.length ? <div className="transfer-warnings">
-          <p>{t("transferPanel.aNewCopyWasSaved")}</p>
-          {item.document.warnings.map(warning => <div className="transfer-warning" key={`${warning.document_id}:${warning.version}`}>
-            <span>{warning.filename} · {warning.version} · {warning.reason}</span>
-            <code>{warning.document_id}</code>
-            <button disabled={item.actionBusy} onClick={() => void openExisting(item, warning)}>{t("transferPanel.openExisting")}</button>
-            <button disabled={item.actionBusy} onClick={() => void updateExisting(item, warning)}>{t("transferPanel.updateVersion")}</button>
-          </div>)}
-          <p>{t("transferPanel.updateVersionAddsTheseBytes")}</p>
-        </div> : null}
         {item.state === NEEDS_DESCRIPTION && <DescribeImage item={item} describe={describe} />}
         {item.actionError && <p className="error">{item.actionError}</p>}
       </div>;

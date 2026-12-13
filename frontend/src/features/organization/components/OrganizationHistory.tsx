@@ -1,140 +1,80 @@
 import { useEffect, useState } from "react";
-import {
-  api,
-  waitForJob,
-  useDataRevision,
-  type Job,
-  type OrganizationHistoryPage as HistoryPage,
-} from "../../../shared/api/client";
-import { useT, tNow } from "../../../shared/words";
+import { api, useDataRevision } from "../../../shared/api/client";
+import { useT } from "../../../shared/words";
+import { usePathLabels } from "../../../shared/host";
+import { WrittenBy } from "../../brain/WrittenBy";
 
-function changedValue(value: unknown): string {
-  if (typeof value === "string") return value || tNow("organizationHistory.unfiled");
-  if (Array.isArray(value))
-    return (
-      value.filter((item) => typeof item === "string").join(", ") || tNow("organizationHistory.noTopics")
-    );
-  if (!value || typeof value !== "object") return "";
-  const row = value as Record<string, unknown>;
-  return [row.name, row.folder, row.relation, row.document_id, row.version]
-    .filter((item) => typeof item === "string")
-    .join(" · ");
-}
-export default function OrganizationHistory({
-  documentId,
-}: {
-  documentId: string;
-}) {
+/** One change of folder or group, as the brain records it. */
+type Entry = {
+  id: number;
+  document_id: string;
+  old_folder: string;
+  new_folder: string;
+  old_group: string;
+  new_group: string;
+  written_by?: unknown;
+  created_at: string;
+};
+
+export default function OrganizationHistory({ documentId }: { documentId: string }) {
   const t = useT();
-  const [open, setOpen] = useState(false),
-    [cursor, setCursor] = useState<string>();
-  const [page, setPage] = useState<HistoryPage>(),
-    [error, setError] = useState("");
+  const paths = usePathLabels();
+  const [open, setOpen] = useState(false);
+  const [entries, setEntries] = useState<Entry[]>();
+  const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const revision = useDataRevision();
   useEffect(() => {
-    setCursor(undefined);
-  }, [revision, documentId]);
-  useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    setPage(undefined);
+    setEntries(undefined);
     setError("");
-    const params = new URLSearchParams({ id: documentId, limit: "20" });
-    if (cursor) params.set("cursor", cursor);
-    api<HistoryPage | Job<HistoryPage>>(
-      "organization-history?" + params,
+    api<{ history: Entry[] }>(
+      "organization-history?" + new URLSearchParams({ id: documentId, limit: "50" }),
       undefined,
       controller.signal,
     )
-      .then(async (result) =>
-        "job_id" in result
-          ? await waitForJob(result, controller.signal)
-          : result,
-      )
       .then((result) => {
-        if (!controller.signal.aborted) setPage(result);
+        if (!controller.signal.aborted) setEntries(result.history);
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [open, documentId, cursor, retry, revision]);
+  }, [open, documentId, retry, revision]);
+  const folder = (value: string) => (value ? paths.label(value) : t("organizationHistory.unfiled"));
   return (
-    <details
-      className="organization-history"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
+    <details className="organization-history" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{t("organizationHistory.organizationAndConnectionHistory")}</summary>
       {open && (
         <>
-          <p className="secondary">
-            {t("organizationHistory.recordedChangesToThisFile")}</p>
-          <button
-            onClick={() => {
-              setCursor(undefined);
-              setRetry((n) => n + 1);
-            }}
-          >
-            {t("organizationHistory.refreshOrganizationHistory")}</button>
+          <p className="secondary">{t("organizationHistory.recordedChangesToThisFile")}</p>
           {error ? (
             <p role="alert">
               {error}{" "}
-              <button
-                onClick={() => {
-                  setCursor(undefined);
-                  setRetry((n) => n + 1);
-                }}
-              >
-                {t("organizationHistory.reloadHistory")}</button>
+              <button onClick={() => setRetry((n) => n + 1)}>{t("organizationHistory.reloadHistory")}</button>
             </p>
-          ) : !page ? (
+          ) : !entries ? (
             <p role="status">{t("organizationHistory.loadingHistory")}</p>
           ) : (
             <>
-              {!page.entries.length && <p>{t("organizationHistory.noSavedChangesWereReturned")}</p>}
+              {!entries.length && <p>{t("organizationHistory.noSavedChangesWereReturned")}</p>}
               <ol>
-                {page.entries.map((entry) => (
+                {entries.map((entry) => (
                   <li key={entry.id}>
-                    <strong>{entry.action}</strong> ·{" "}
-                    {entry.version || t("organizationHistory.versionNotRecorded")}
-                    <p>{entry.reason || t("organizationHistory.reasonNotRecorded")}</p>
-                    {changedValue(entry.value) && (
-                      <p>{t("organizationHistory.recordedValue")}{" "}{changedValue(entry.value)}</p>
+                    {entry.old_folder !== entry.new_folder && (
+                      <p>{t("organizationHistory.folderMoved", { from: folder(entry.old_folder), to: folder(entry.new_folder) })}</p>
                     )}
-                    {entry.effective_owner !== undefined && (
-                      <p>
-                        {t("organizationHistory.project")}{" "}{entry.effective_owner?.name || t("organizationHistory.unassigned")}
-                      </p>
-                    )}
-                    {entry.target_document_id && (
-                      <p>
-                        {t("organizationHistory.connectedFile")}{" "}{entry.target_document_id} ·{" "}
-                        {entry.target_version || t("organizationHistory.versionNotRecorded")}
-                      </p>
+                    {entry.old_group !== entry.new_group && (
+                      <p>{t("organizationHistory.groupChanged", { from: entry.old_group || "—", to: entry.new_group || "—" })}</p>
                     )}
                     <small>
-                      {entry.actor || t("organizationHistory.reviewerNotRecorded")} ·{" "}
-                      {entry.timestamp || t("organizationHistory.dateNotRecorded")}
-                    </small>
+                      {entry.created_at ? new Date(entry.created_at).toLocaleString() : t("organizationHistory.dateNotRecorded")}
+                    </small>{" "}
+                    <WrittenBy record={entry} />
                   </li>
                 ))}
               </ol>
-              {page.limitations?.map((note) => (
-                <p className="secondary" key={note}>
-                  {note}
-                </p>
-              ))}
-              {cursor && (
-                <button onClick={() => setCursor(undefined)}>
-                  {t("organizationHistory.firstHistoryPage")}</button>
-              )}
-              {page.has_more && (
-                <button
-                  onClick={() => setCursor(page.next_cursor || undefined)}
-                >
-                  {t("organizationHistory.nextHistoryPage")}</button>
-              )}
             </>
           )}
         </>

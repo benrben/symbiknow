@@ -1,35 +1,36 @@
 import { useEffect, useRef, useState } from "react";
-import { searchEvidence, passagePreview } from "../../search/evidence";
+import { searchEvidence } from "../../search/evidence";
+import Marked from "../../search/components/Marked";
 import Markdown from "../../reader/components/Markdown";
 import { browseExcerpt } from "../presentation";
-import { api, kind, thumbnailUrl, useDataRevision, type Doc, type CardPreview } from "../../../shared/api/client";
+import { api, kind, fileUrl, useDataRevision, type Doc, type CardPreview } from "../../../shared/api/client";
 import { Image as ImageIcon } from "lucide-react";
 import { DocumentIcon as FileText } from "../../../shared/components/KnowledgeIcons";
 import { useT, kindWord } from "../../../shared/words";
 export default function ContentCard({
   doc,
   search = false,
-  evaluate = true,
-  query = "",
+  highlight,
   compactPreview = false,
 }: {
   doc: Doc;
   search?: boolean;
-  evaluate?: boolean;
-  query?: string;
+  /** Marks the matched words in a search result's lines. */
+  highlight?: RegExp;
   compactPreview?: boolean;
 }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
-  const [table, setTable] = useState<string[][]>();
+  const [lines, setLines] = useState<{ line?: number; text: string }[]>([]);
   const [visible, setVisible] = useState(false),
     [text, setText] = useState(""),
     [heading, setHeading] = useState(""),
     [failed, setFailed] = useState(false),
     [pending, setPending] = useState(true);
+  const isImage = kind(doc) === "Image";
   const revision = useDataRevision();
   const k = kind(doc),
-    key = JSON.stringify([doc.document_id, doc.version, k === "Image" || k === "PDF" ? "" : revision]);
+    key = JSON.stringify([doc.document_id, doc.version, k === "Image" ? "" : revision]);
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -43,30 +44,20 @@ export default function ContentCard({
   useEffect(() => {
     if (!visible && !(search && doc.evidence)) return;
     setFailed(false);
-    setTable(undefined);
+    setLines([]);
     setText("");
     setHeading("");
     setPending(true);
     const c = new AbortController();
-    if (k === "Image" || k === "PDF") {
-      void api("preview-ready?id=" + encodeURIComponent(doc.document_id) + "&version=" + encodeURIComponent(doc.version), undefined, c.signal)
-        .then(() => { if (!c.signal.aborted) setPending(false); })
-        .catch(e => { if (e.name !== "AbortError") { setFailed(true); setPending(false); } });
-      return () => c.abort();
+    if (k === "Image" && !(search && doc.evidence)) {
+      // The brain keeps the picture itself: the card shows it, nothing is rendered or fetched twice.
+      setPending(false);
+      return;
     }
     if (search && doc.evidence) {
-      const rows = searchEvidence(doc, evaluate);
-      const suppliedExcerpt = (doc.excerpt || "").replace(/[.…]+$/, "").trim();
-      const row =
-        rows.find((r) => r.priority < 3 && r.evidence.text) ||
-        (suppliedExcerpt
-          ? rows.find((r) => r.evidence.text.includes(suppliedExcerpt))
-          : undefined) ||
-        rows.find((r) => r.evidence.text);
-      setText(
-        row ? passagePreview(row.evidence, 360, query, compactPreview) : "",
-      );
-      setHeading(row?.role || t("contentCard.retrievedPassage"));
+      // A hit shows the line that matched (and its number), not a guess at what the file is about.
+      const rows = searchEvidence(doc).filter((e) => e.match_text || e.text);
+      setLines(rows.slice(0, 2).map((e) => ({ line: e.line_number, text: (e.match_text || e.text).trim().slice(0, 360) })));
       setPending(false);
       return;
     }
@@ -77,7 +68,6 @@ export default function ContentCard({
     )
       .then((r) => {
         if (c.signal.aborted) return;
-        setTable(r.table);
         const preview = browseExcerpt(r.evidence);
         setText(preview.text);
         setHeading(preview.heading);
@@ -93,11 +83,7 @@ export default function ContentCard({
     key,
     visible,
     search,
-    doc.excerpt,
     doc.evidence,
-    doc.answer_check,
-    evaluate,
-    query,
     compactPreview,
     k,
   ]);
@@ -107,33 +93,22 @@ export default function ContentCard({
       className={`content-card nodrag nowheel preview-${k.toLowerCase()}`}
       aria-label={t("contentCard.kindPreview", { kind: kindWord(t, k) })}
     >
-      {visible && !pending && !failed && (k === "Image" || k === "PDF") ? (
+      {visible && !pending && !failed && isImage && !lines.length ? (
         <img
           loading="lazy"
           alt={doc.filename}
-          src={thumbnailUrl(doc)}
+          src={fileUrl(doc)}
           onError={() => setFailed(true)}
         />
-      ) : table?.length ? (
-        <table className="card-table">
-          <tbody>
-            {table.map((row, i) => (
-              <tr key={i}>
-                {row.map((cell, n) =>
-                  i === 0 ? (
-                    <th key={n} title={cell}>
-                      {cell}
-                    </th>
-                  ) : (
-                    <td key={n} title={cell}>
-                      {cell}
-                    </td>
-                  ),
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      ) : lines.length ? (
+        <div className="card-prose">
+          {lines.map((l, i) => (
+            <p key={i}>
+              {l.line ? <small>{t("contentCard.lineNumber", { line: l.line })}{" "}</small> : null}
+              <Marked text={l.text} pattern={highlight} />
+            </p>
+          ))}
+        </div>
       ) : text ? (
         <div className="card-prose">
           {heading && !compactPreview && <h2>{heading}</h2>}
@@ -160,9 +135,6 @@ export default function ContentCard({
                 : t("contentCard.kindOpenOrDownload", { kind: kindWord(t, k) })}
           </span>
         </div>
-      )}
-      {visible && !pending && !failed && k === "PDF" && (
-        <span className="preview-page-label">{t("contentCard.page1")}</span>
       )}
     </div>
   );

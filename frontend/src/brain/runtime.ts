@@ -1,5 +1,3 @@
-import HashWorker from "../shared/api/hash.worker.ts?worker&inline";
-
 /**
  * The embeddable build's own runtime (it replaces shared/runtime.ts at build time).
  * Requests go to `${apiBase}/<action>` and carry no key: the host's server adds it.
@@ -8,8 +6,6 @@ export const runtime = {
   apiBase: "/brain-api",
   writeHeaders: {} as Record<string, string>,
   storagePrefix: "brain.v1",
-  // The worker travels inside the bundle, so it needs no file path from the host's bundler.
-  createHashWorker: (): Worker => new HashWorker(),
 };
 
 export const apiUrl = (path: string) => `${runtime.apiBase}/${path}`;

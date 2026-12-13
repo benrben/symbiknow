@@ -1,14 +1,22 @@
 # brain-ui
 
-The brain's screens as one React element: library (folders, files), reader (versions, history, edit by new
-version, delete, describe an image), search and ask with citations, focus ("what is related to my task"),
-what changed since a date, freshness (notes pinned to lines), organization, and transfers. It brings no name,
+The brain's screens as one React element, for the brain server v0.2.x. Four screens:
+
+- `library`: folders and files, with the reader (text, versions, history, edit by new version, delete, describe an image).
+- `search`: exact text or a regular expression (match case, whole word), over the extracted text. Each hit shows the matching lines.
+- `organization`: where each file was placed, who placed it, and the history. Rename or move a folder, or move a single file.
+- `transfers`: upload files into the folder you are in, and see what happened to each one.
+
+Pictures show the original. A PDF is read as its extracted text, with a link to the original. It brings no name,
 logo or colours of its own: it wears the host's.
+
+It calls only these server actions: `library`, `search`, `document`, `card`, `history`, `organization-history`, `organization-correction`,
+`upload`, `describe`, `delete-document`, `original`, `download`. `npm run brain:build` checks the built bundle against the server's list.
 
 ## Install
 
 ```sh
-npm install ../path/to/brain-ui-0.1.2.tgz     # from `npm run brain:pack` in the repo's frontend/
+npm install ../path/to/brain-ui-0.2.1.tgz     # from `npm run brain:pack` in the repo's frontend/
 ```
 
 Peer dependencies: `react` and `react-dom` 19.
@@ -24,7 +32,7 @@ import "brain-ui/fa-tokens.css";  // optional: points the screens' variables at 
   apiBase="/brain-api"                      // the host's server forwards `${apiBase}/<action>` to the brain's /api/<action>
   words={{ "nav.library": "Library" }}      // any part of defaultWords; the rest stays English
   theme={{ "--accent": "#c2410c" }}         // any CSS variable, set on the root
-  initialView="library"                     // library | search | focus | changes | freshness | organization | transfers
+  initialView="library"                     // library | search | organization | transfers
   onNavigate={(view) => sync(view)}         // the host mirrors the screen in its own router
 />
 ```
@@ -39,8 +47,8 @@ Dark mode follows the `dark` class on `<html>`.
 <BrainApp
   apiBase="/brain-api"
   pathLabels={(folder) => folder.replace(/^Organizations \/ [^/]+ \/ Factories/, "Anything / Factories")}
-  simpleView                       // home = search + recent notes grouped by place; Library and Organization tabs; the rest under "More"
-  noteGroup={(folder) => folder.split(" / ").slice(0, 4).join(" / ")}   // simpleView: what a note is grouped under (default: its folder)
+  simpleView                       // home = search + recent files grouped by place; Library and Organization tabs; Transfers under "More"
+  noteGroup={(folder) => folder.split(" / ").slice(0, 4).join(" / ")}   // simpleView: what a file is grouped under (default: its folder)
   hideSidebar                      // the host has its own sidebar
   ruleActions={[{ label: "Make it a Check", onSelect: (rule) => openCheck(rule.text) }]}
   isRulesFile={(doc) => doc.filename === "preferences.md"}              // default
@@ -53,3 +61,18 @@ Dark mode follows the `dark` class on `<html>`.
 - `ruleActions`: each bullet of a rules file (`- 2026-11-28: text <!-- brain: by=person; job=… -->`) is listed with a ⋯ menu holding these actions,
   and the line "A rule is a strong hint, not a lock. Make it a Check to be sure." (word `rules.hint`) shows under the list. `onSelect` gets
   `{ text, date, by, job, document_id, version, filename, folder }` (type `BrainRule`).
+
+## Props of `BrainApp`
+
+`apiBase` (required), `theme`, `words`, `onNavigate`, `initialView`, `locale`, `logoSrc`, `pathLabels`, `ruleActions`, `isRulesFile`,
+`simpleView`, `noteGroup`, `hideSidebar`, `className`, `style`.
+
+Other exports: `defaultWords`, `BRAIN_VIEWS`, `brainTokenNames`, and the types `BrainView`, `BrainWords`, `WordKey`, `BrainToken`, `BrainTheme`,
+`BrainAppProps`, `BrainRule`, `RuleAction`.
+
+## What it does not have
+
+The 0.2 server has no jobs, no pages, no pagination and no model: so there is no ask or answer mode, no "focus", "changes since" or "freshness" screen,
+no notes, no retry-index button, no bulk download, no thumbnails or PDF page images. A search always runs on the server's `search` action.
+Folder rename and move are done by moving each file with `organization-correction`, so they are one request per file. "Remove folder" moves the files to Unfiled the same way: the server's `delete-folder` deletes the files for good, so the screens never call it.
+Uploads are one request each; the server's request-body limit applies.

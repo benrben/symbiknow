@@ -1,12 +1,8 @@
 import { sameValue } from "../shared/api/client";
-import { apiUrl, rebaseServerUrl, runtime } from "../shared/runtime";
-import FocusPanel from "../features/brain/FocusPanel";
-import ChangedSincePanel from "../features/brain/ChangedSincePanel";
-import FreshnessPanel from "../features/brain/FreshnessPanel";
 import OrganizationPanel from "../features/brain/OrganizationPanel";
 import TransfersPanel from "../features/brain/TransfersPanel";
 import SectionNav from "../features/brain/SectionNav";
-import type { BrainView, DocRef } from "../features/brain/types";
+import type { BrainView } from "../features/brain/types";
 import {
   useCallback,
   useEffect,
@@ -18,28 +14,22 @@ import {
   type CSSProperties,
 } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import OriginalInventory from "../features/library/components/OriginalInventory";
 import {
   MoreHorizontal,
   Upload,
   ChevronRight,
   Search,
-  Download,
   X,
-  Archive,
   RefreshCw,
 } from "lucide-react";
 import {
   api,
   peekCachedLibrary,
-  waitForJob,
-  type Job,
-  type SearchResponse,
+  unfileFolder,
   folderCounts,
   type Doc,
   type Library,
-  type Link,
-  type SearchAnswer,
+  type SearchReply,
 } from "../shared/api/client";
 import {
   usePreference,
@@ -47,16 +37,15 @@ import {
   immediateFolders,
 } from "../shared/presentation/format";
 import Sidebar from "../features/library/components/Sidebar";
-import SearchBar, { type Mode } from "../features/search/components/SearchBar";
+import SearchBar from "../features/search/components/SearchBar";
+import { highlightPattern, searchBody, type SearchRequest } from "../features/search/request";
 import FileList, { type SelectionEvent } from "../features/library/components/FileList";
 const DocumentInspector = lazy(() => import("../features/reader/components/DocumentInspector"));
-import LibraryNotes from "../features/notes/LibraryNotes";
-import AskAnswer from "../features/search/components/AskAnswer";
 import { useTransfers } from "../features/transfers/useTransfers";
-import TransferPanel, { ImportFormats } from "../features/transfers/TransferPanel";
+import TransferPanel from "../features/transfers/TransferPanel";
 import { ConnectedWorkspace } from "../features/library/components/ConnectedWorkspace";
 import ReaderNavigator from "../features/reader/components/ReaderNavigator";
-import { emptySearchMessage, hasNoStrongMatch, reconcileSearchMatches, sortSearchMatches } from "../features/search/presentation";
+import { emptySearchMessage, reconcileSearchMatches, sortSearchMatches } from "../features/search/presentation";
 import DeleteDialog, { type DeleteTarget } from "../features/library/components/DeleteDialog";
 import OrganizationDialog, {
   type OrganizationTarget,
@@ -74,6 +63,21 @@ const empty: Library = {
   max_file_bytes: 268435456,
   max_chunk_bytes: 262144,
 };
+/** How many files the "recent" home lists. */
+const RECENT_LIMIT = 60;
+/** The brain answers a folder with every file in it and below it; the unfiled list, the order and the recent cut are made here. */
+function arrange(r: Library, scope: { folder?: string; recent: boolean; sort: string; descending: boolean }): Library {
+  let documents = r.documents;
+  if (scope.folder === "") documents = documents.filter((d) => !d.folder);
+  documents = scope.recent
+    ? sortSearchMatches(documents, "date", true).slice(0, RECENT_LIMIT)
+    : sortSearchMatches(documents, scope.sort, scope.descending);
+  // The brain's folder counts leave out the files that sit in no folder: the unfiled count is the rest.
+  const placed = Object.entries(r.folders).reduce((sum, [path, count]) => sum + (path ? count : 0), 0);
+  const unfiled = (r.library_total ?? r.total) - placed;
+  const folders = unfiled > 0 && !r.folders[""] ? { ...r.folders, "": unfiled } : r.folders;
+  return { ...r, folders, documents, total: scope.recent ? r.total : documents.length, has_more: false };
+}
 export type ShellProps = {
   /** The root element of the brain UI: shortcuts and portals stay inside it. */
   root: HTMLElement | null;
@@ -103,10 +107,7 @@ export default function BrainShell(props: ShellProps) {
     setFolder(undefined);
   }, [simple]);
   const [scopeNotice, setScopeNotice] = useState("");
-  const pageCursors = useRef<(string | undefined)[]>([undefined]);
-  const pageIndex = useRef(0);
   const libraryAbort = useRef<AbortController | undefined>(undefined);
-  const taxonomyCursor = useRef("");
   const [layout, setLayout] = usePreference<"list" | "grid">(
     library.library_id,
     "fileLayout",
@@ -140,36 +141,22 @@ export default function BrainShell(props: ShellProps) {
   }, [folder, group, recent]);
   const [searchOrder, setSearchOrder] = useState({ field: "relevance", descending: false });
   const { field: searchSort, descending: searchDescending } = searchOrder;
-  const [mode, setMode] = usePreference<Mode>(
-    library.library_id,
-    "searchToolMode",
-    "semantic",
-    (v) => ["semantic", "grep"].includes(v),
-  );
-  const [evaluate, setEvaluate] = usePreference(
-    library.library_id,
-    "ask",
-    false,
-    (v) => typeof v === "boolean",
-  );
   const [loadedScope, setLoadedScope] = useState("");
   const [sort, setSort] = useState("filename"),
     [descending, setDescending] = useState(false);
   const wantedScope = JSON.stringify([folder, group, recent, sort, descending]);
   const [query, setQuery] = useState(""),
-    [submitted, setSubmitted] = useState(""),
+    [request, setRequest] = useState<SearchRequest>(),
     [searchNonce, setSearchNonce] = useState(0);
+  const submitted = request?.query ?? "";
   const [rawMatches, setMatches] = useState<Doc[]>([]),
     [searching, setSearching] = useState(false),
     [searchError, setSearchError] = useState(""),
-    [unavailable, setUnavailable] = useState(false),
-    [answer, setAnswer] = useState<SearchAnswer>({ status: "not_requested" });
+    [searchMeta, setSearchMeta] = useState<Pick<SearchReply, "total_matches" | "truncated">>({ total_matches: 0, truncated: false });
   const [inspectorVisible, setInspectorVisible] = useState(false);
-  const [inventoryOpen, setInventoryOpen] = useState(false);
   const [selected, setSelected] = useState<Doc>(),
     [selectedIds, setSelectedIds] = useState<string[]>([]),
     [inspectorTab, setInspectorTab] = useState("preview"),
-    [chosenLink, setChosenLink] = useState<Link>(),
     [open, setOpen] = useState(false);
   const [evidenceNavigation, setEvidenceNavigation] = useState<{
     sequence: number;
@@ -182,8 +169,7 @@ export default function BrainShell(props: ShellProps) {
     [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(),
     [organizationTarget, setOrganizationTarget] =
       useState<OrganizationTarget>();
-  const [dragging, setDragging] = useState(false),
-    [downloadBusy, setDownloadBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null),
     fileInput = useRef<HTMLInputElement>(null),
     updateInput = useRef<HTMLInputElement>(null),
@@ -211,16 +197,9 @@ export default function BrainShell(props: ShellProps) {
       group,
     ],
   );
-  const answering = matches.filter((d) => d.answer_check?.status === "answers").length;
-  const emptySearch = emptySearchMessage(answer, evaluate, unavailable);
-  const searchIntent = JSON.stringify([
-    submitted,
-    mode,
-    evaluate,
-    folder,
-    group,
-    searchNonce,
-  ]);
+  const emptySearch = emptySearchMessage();
+  const highlight = useMemo(() => (request ? highlightPattern(request) : undefined), [request]);
+  const searchIntent = JSON.stringify([request, folder, group, searchNonce]);
   const [resultIntent, setResultIntent] = useState("");
   const hasSearchResults = resultIntent === searchIntent;
   const activeSearch = useRef<
@@ -256,7 +235,7 @@ export default function BrainShell(props: ShellProps) {
     if (reconcilePresentation(r)) setLayoutRevision((n) => n + 1);
   }
   const load = useCallback(
-    async (more = false, quiet = false, previous = false, taxonomy = false) => {
+    async (quiet = false) => {
       const requestScope = JSON.stringify([
         folder,
         group,
@@ -271,29 +250,14 @@ export default function BrainShell(props: ShellProps) {
       const controller = new AbortController();
       libraryAbort.current = controller;
       try {
-        const p = new URLSearchParams({
-          limit: "60",
-          recent: String(recent),
-          sort,
-          descending: String(descending),
-        });
-        let cursor: string | undefined;
-        if (previous) cursor = pageCursors.current[Math.max(0, pageIndex.current - 1)];
-        else if (more) cursor = library.next_cursor || undefined;
-        else if (taxonomy) cursor = pageCursors.current[pageIndex.current];
-        if (cursor) p.set("cursor", cursor);
-        if (taxonomyCursor.current) p.set("taxonomy_after", taxonomyCursor.current);
-        if (folder !== undefined) p.set("folder", folder);
+        // The brain sends no pages: one answer holds every file of the scope. An empty folder means "everything" to it.
+        const p = new URLSearchParams();
+        if (folder) p.set("folder", folder);
         if (group) p.set("group", group);
-        const action = "library?" + p;
-        const targetPage = previous ? Math.max(0, pageIndex.current - 1)
-          : more ? pageIndex.current + 1 : taxonomy ? pageIndex.current : 0;
-        const targetCursors = more
-          ? [...pageCursors.current.slice(0, pageIndex.current + 1), cursor]
-          : !previous && !taxonomy ? [undefined] : pageCursors.current;
+        const action = p.size ? "library?" + p : "library";
+        const scope = { folder, recent, sort, descending };
         const applyPage = (r: Library) => {
-          pageIndex.current = targetPage;
-          pageCursors.current = targetCursors;
+          r = arrange(r, scope);
           applyPresentationChange(r);
           setLibrary((old) => {
             const byId = new Map(old.documents.map((d) => [d.document_id, d]));
@@ -315,7 +279,7 @@ export default function BrainShell(props: ShellProps) {
         const r = await api<Library>(action, undefined, controller.signal);
         if (generation !== libraryGeneration.current || controller.signal.aborted) return;
         applyPage(r);
-        if (folder && !taxonomyCursor.current && !r.taxonomy_has_more && !(folder in folderCounts(r.folders))) {
+        if (folder && !(folder in folderCounts(r.folders))) {
           const parts = folder.split(" / ");
           let next: string | undefined;
           while (parts.length > 1) {
@@ -331,7 +295,7 @@ export default function BrainShell(props: ShellProps) {
           setFolder(next);
           if (next === undefined && simple) setRecent(true);
         }
-        if (group && !taxonomyCursor.current && !r.taxonomy_has_more && !r.groups.includes(group)) setGroup(undefined);
+        if (group && !r.groups.includes(group)) setGroup(undefined);
       } catch (e) {
         if (generation === libraryGeneration.current && (e as Error).name !== "AbortError")
           setError((e as Error).message);
@@ -341,55 +305,25 @@ export default function BrainShell(props: ShellProps) {
           activeLibrary.current = undefined;
       }
     },
-    [folder, group, recent, sort, descending, library.next_cursor, simple],
+    [folder, group, recent, sort, descending, simple],
   );
   useEffect(() => {
-    taxonomyCursor.current = "";
     void load();
     return () => libraryAbort.current?.abort();
   }, [folder, group, recent, sort, descending]);
+  // Other people and agents write to the brain too: read the library again now and then, and when the tab comes back.
+  // The brain has no cheap "what changed" call, and a read that finds nothing new changes nothing on screen.
   useEffect(() => {
-    let busy = false;
-    let canceled = false;
-    const poll = async () => {
-      if (busy || document.hidden) return;
-      busy = true;
-      try {
-        const next =
-          await api<
-            Pick<
-              Library,
-              "library_id" | "index_revision" | "organization_revision" | "manual_revision" | "processing"
-            >
-          >("progress");
-        if (canceled) return;
-        if (
-          next.index_revision !== library.index_revision ||
-          next.organization_revision !== library.organization_revision ||
-          next.manual_revision !== library.manual_revision ||
-          next.library_id !== library.library_id
-        )
-          await load(false, true);
-        else
-          setLibrary((old) =>
-            old.processing === next.processing
-              ? old
-              : { ...old, processing: next.processing },
-          );
-      } catch {
-        /* Next visible poll retries. */
-      } finally {
-        busy = false;
-      }
+    const poll = () => {
+      if (!document.hidden) void load(true);
     };
-    const interval = setInterval(() => void poll(), 4000);
+    const interval = setInterval(poll, 5000);
     document.addEventListener("visibilitychange", poll);
     return () => {
-      canceled = true;
       clearInterval(interval);
       document.removeEventListener("visibilitychange", poll);
     };
-  }, [load, library.library_id, library.index_revision, library.organization_revision, library.manual_revision]);
+  }, [load]);
   useEffect(() => {
     const revision = JSON.stringify([
       libraryVersions,
@@ -397,7 +331,7 @@ export default function BrainShell(props: ShellProps) {
       library.index_revision,
     ]);
     wantedSearch.current = { intent: searchIntent, revision };
-    if (!submitted || loadedScope !== wantedScope) {
+    if (!request || loadedScope !== wantedScope) {
       activeSearch.current?.controller.abort();
       activeSearch.current = undefined;
       ++searchGeneration.current;
@@ -408,32 +342,20 @@ export default function BrainShell(props: ShellProps) {
     activeSearch.current?.controller.abort();
     const c = new AbortController(),
       n = ++searchGeneration.current;
-    const request = { intent: searchIntent, revision, controller: c };
-    activeSearch.current = request;
+    const running = { intent: searchIntent, revision, controller: c };
+    activeSearch.current = running;
     searchAbort.current = c;
     setSearching(true);
     setSearchError("");
     let succeeded = false;
-    api<SearchResponse | Job<SearchResponse>>(
-      evaluate ? "ask" : "search",
-      evaluate ? { query: submitted, folder, group } : { query: submitted, mode, folder, group, limit: 40 },
-      c.signal,
-    )
-      .then(async (reply) => {
-        const present = (r: SearchResponse) => {
+    api<SearchReply>("search", searchBody(request, { folder, group }), c.signal)
+      .then((r) => {
         if (n !== searchGeneration.current) return;
         succeeded = true;
         setMatches(r.matches);
+        setSearchMeta({ total_matches: r.total_matches, truncated: r.truncated });
         setResultIntent(searchIntent);
-        setUnavailable(r.answer?.status === "unavailable");
-        setAnswer(r.answer || { status: "not_requested" });
-        if (r.status === "indexing_disabled")
-          setSearchError(
-            t("shell.indexingDisabled"),
-          );
-        };
-        if ("job_id" in reply) await waitForJob(reply, c.signal, present);
-        else present(reply);
+        if (r.status === "indexing_disabled") setSearchError(t("shell.indexingDisabled"));
       })
       .catch((e) => {
         if (e.name !== "AbortError" && n === searchGeneration.current)
@@ -445,16 +367,14 @@ export default function BrainShell(props: ShellProps) {
         setSearching(false);
         if (
           succeeded &&
-          wantedSearch.current.intent === request.intent &&
-          wantedSearch.current.revision !== request.revision
+          wantedSearch.current.intent === running.intent &&
+          wantedSearch.current.revision !== running.revision
         )
           setSearchCompletion((value) => value + 1);
       });
   }, [
     searchIntent,
-    submitted,
-    mode,
-    evaluate,
+    request,
     folder,
     group,
     searchNonce,
@@ -472,7 +392,7 @@ export default function BrainShell(props: ShellProps) {
   );
   useEffect(() => {
     // Scope/query changes invalidate selection only after the new visible set is available.
-    if (loading || searching || open || chosenLink) return;
+    if (loading || searching || open) return;
     const ids = new Set(visibleDocs.map((d) => d.document_id));
     setSelectedIds((old) => old.filter((id) => ids.has(id)));
     if (selected && !ids.has(selected.document_id)) setSelected(undefined);
@@ -489,7 +409,6 @@ export default function BrainShell(props: ShellProps) {
   const select = useCallback(
     (d: Doc, e?: SelectionEvent) => {
       lastFocus.current = document.activeElement as HTMLElement;
-      setChosenLink(undefined);
       if (selected?.document_id !== d.document_id) setInspectorTab("preview");
       if (e?.shiftKey && anchor.current) {
         const first = visibleDocs.findIndex(
@@ -529,20 +448,6 @@ export default function BrainShell(props: ShellProps) {
     },
     [select, readerExpanded],
   );
-  /** Opens a file the server named only by id (focus, what changed): the reader needs its full record. */
-  const openRef = useCallback(
-    async (ref: DocRef) => {
-      try {
-        const query = new URLSearchParams({ id: ref.document_id, section: "summary" });
-        if (ref.version) query.set("version", ref.version);
-        const found = await api<{ document: Doc }>("document?" + query);
-        openDoc(found.document);
-      } catch (e) {
-        setError((e as Error).message);
-      }
-    },
-    [openDoc],
-  );
   const evidenceDoc = useCallback(
     (d: Doc) => {
       select(d);
@@ -569,7 +474,6 @@ export default function BrainShell(props: ShellProps) {
   function closeInspector() {
     setInspectorVisible(false);
     setReaderExpanded(false);
-    setChosenLink(undefined);
     requestAnimationFrame(() => {
       const control = selected
         ? root?.querySelector<HTMLButtonElement>(
@@ -592,15 +496,13 @@ export default function BrainShell(props: ShellProps) {
     setReaderExpanded(false);
     searchAbort.current?.abort();
     ++searchGeneration.current;
-    setSubmitted("");
+    setRequest(undefined);
     setQuery("");
     setMatches([]);
     setSearchError("");
     setSearching(false);
-    setUnavailable(false);
     setSelected(undefined);
     setSelectedIds([]);
-    setChosenLink(undefined);
   }
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
@@ -685,64 +587,19 @@ export default function BrainShell(props: ShellProps) {
   const transfers = useTransfers({
     limits: library,
     onStored: async (doc, updating) => {
-      await load(false, true);
+      await load(true);
       if (updating) {
         select(doc);
         // An explicit successful update opens the newly stored version.
         setSelected(doc);
       }
     },
-    onOpen: (doc) => { openDoc(doc); setSelected(doc); },
+    folder: () => folder,
   });
   const { addFiles } = transfers;
   function update(d: Doc) {
     updateDoc.current = d;
     updateInput.current?.click();
-  }
-  async function bulkDownload() {
-    setDownloadBusy(true);
-    setError("");
-    try {
-      const r = await fetch(apiUrl("bulk-download"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...runtime.writeHeaders },
-        body: JSON.stringify({
-          prepare: true,
-          documents: selection.map((d) => ({
-            document_id: d.document_id,
-            version: d.version,
-          })),
-        }),
-      });
-      if (!r.ok) {
-        const e = await r.json();
-        throw new Error(
-          e.error +
-            (e.failures
-              ? " " +
-                e.failures
-                  .map(
-                    (f: { document_id: string; error: string }) =>
-                      (selection.find((d) => d.document_id === f.document_id)
-                        ?.filename || f.document_id) +
-                      ": " +
-                      f.error,
-                  )
-                  .join("; ")
-              : ""),
-        );
-      }
-      const submitted = await r.json();
-      const { url } = submitted.job_id ? await waitForJob<{url: string}>(submitted) : submitted;
-      const a = document.createElement("a");
-      a.href = rebaseServerUrl(url);
-      a.download = t("shell.archiveName");
-      a.click();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setDownloadBusy(false);
-    }
   }
   function resize(
     side: "sidebar" | "inspector",
@@ -789,8 +646,7 @@ export default function BrainShell(props: ShellProps) {
       onEvidence={evidenceDoc}
       onQuickLook={quickLookDoc}
       search={showSearch}
-      query={submitted}
-      evaluate={evaluate}
+      highlight={highlight}
       layout={layout}
       scope={folder}
       sort={showSearch ? searchSort : recent ? "date" : sort}
@@ -814,7 +670,7 @@ export default function BrainShell(props: ShellProps) {
         }
       }}
       onMove={(docs) =>
-        setOrganizationTarget({ action: "move-documents", docs })
+        setOrganizationTarget({ action: "move-files", docs })
       }
       onUpdate={update}
       onVersions={(d) => {
@@ -842,7 +698,7 @@ export default function BrainShell(props: ShellProps) {
         : t("shell.searchingIn", { scope: scopeLabel })
       : hasSearchResults
         ? t("shell.showingMatches", { count: matches.length, scope: scopeLabel })
-          + (evaluate ? " · " + t("shell.answerCount", { count: answering }) : "")
+          + (searchMeta.truncated ? " · " + t("shell.matchesTruncated") : "")
           + (searchSort !== "relevance" ? " · " + t("shell.sortedMatches") : "")
         : t("shell.searchUnavailableIn", { scope: scopeLabel })
     : t("shell.fileCount", { count: library.total })
@@ -897,8 +753,6 @@ export default function BrainShell(props: ShellProps) {
         <Sidebar
           key={library.library_id + ":" + layoutRevision}
           folders={library.folders}
-          onNextTaxonomy={library.taxonomy_has_more ? () => { taxonomyCursor.current = library.taxonomy_next_after || ""; void load(false, false, false, true); } : undefined}
-          onFirstTaxonomy={taxonomyCursor.current ? () => { taxonomyCursor.current = ""; void load(false, false, false, true); } : undefined}
           folder={folder}
           recent={recent}
           libraryId={library.library_id}
@@ -948,18 +802,14 @@ export default function BrainShell(props: ShellProps) {
           inputRef={input}
           query={query}
           onQuery={setQuery}
-          onSubmit={(searchQuery) => {
-            if (searchQuery.trim()) {
-              setSubmitted(searchQuery.trim());
+          onSubmit={(next) => {
+            if (next.query.trim()) {
+              setRequest({ ...next, query: next.query.trim() });
               setSearchNonce((n) => n + 1);
               if (!browsing || view === "library") onView("search");
             } else clear();
           }}
           onClear={clear}
-          mode={mode}
-          onMode={(value) => { setMode(value); setSubmitted(""); }}
-          evaluate={evaluate}
-          onEvaluate={(value) => { setEvaluate(value); setSubmitted(""); if (value) setMode("semantic"); }}
           folder={folder}
           onFolder={setFolder}
           folders={library.folders}
@@ -981,9 +831,6 @@ export default function BrainShell(props: ShellProps) {
               </Menu.Trigger>
               <Menu.Portal container={portal}>
                 <Menu.Content className="menu" align="end">
-                  <Menu.Label className="menu-label">{t("brainShell.browse")}</Menu.Label>
-                  <Menu.Item onSelect={() => setInventoryOpen(true)}>
-                    <Archive size={14} aria-hidden="true" /> {t("brainShell.browseAllOriginals")}</Menu.Item>
                   <Menu.Item onSelect={() => void load()}>
                     <RefreshCw size={14} aria-hidden="true" /> {t("brainShell.refreshLibrary")}</Menu.Item>
                 </Menu.Content>
@@ -1012,9 +859,6 @@ export default function BrainShell(props: ShellProps) {
                 <button onClick={() => void load()}>{t("brainShell.retry")}</button>
               </div>
             )}
-            {view === "focus" && <FocusPanel onOpen={(ref) => void openRef(ref)} />}
-            {view === "changes" && <ChangedSincePanel onOpen={(ref) => void openRef(ref)} />}
-            {view === "freshness" && <FreshnessPanel onOpen={(doc) => openDoc(doc)} />}
             {view === "organization" && (
               <OrganizationPanel
                 folders={library.folders}
@@ -1028,7 +872,6 @@ export default function BrainShell(props: ShellProps) {
               <TransfersPanel
                 onPick={() => fileInput.current?.click()}
                 maxFileBytes={library.max_file_bytes}
-                folders={Object.keys(folderCounts(library.folders)).filter(Boolean).sort((a, b) => a.localeCompare(b))}
                 transfers={transfers}
               />
             )}
@@ -1084,7 +927,6 @@ export default function BrainShell(props: ShellProps) {
                     <option value="compact">{t("brainShell.compact")}</option>
                     <option value="comfortable">{t("brainShell.comfortable")}</option>
                   </select>
-                  <LibraryNotes onOpen={openDoc} />
                 </div>
               </div>}
             </div>}
@@ -1093,17 +935,10 @@ export default function BrainShell(props: ShellProps) {
                 <strong>{t("shell.selectedCount", { count: selection.length })}</strong>
                 <span>{t("brainShell.loadedFilesOnly")}</span>
                 <button
-                  disabled={downloadBusy}
-                  onClick={() => void bulkDownload()}
-                >
-                  <Download size={15} />
-                  {downloadBusy ? t("brainShell.preparing") : t("brainShell.downloadSelected")}
-                </button>
-                <button
                   title={t("brainShell.moveSelectedFiles")}
                   onClick={() =>
                     setOrganizationTarget({
-                      action: "move-documents",
+                      action: "move-files",
                       docs: selection,
                     })
                   }
@@ -1116,42 +951,15 @@ export default function BrainShell(props: ShellProps) {
             {browsing && (showSearch ? (
               <>
                 <div className="search-method-note">
-                  <strong>{evaluate ? t("brainShell.askSemanticLocalCheck") : mode === "grep" ? t("brainShell.searchGrep") : t("brainShell.searchSemantic")}</strong>
-                  <span>
-                    {evaluate
-                      ? t("brainShell.askFindsTheBestPassages")
-                      : mode === "grep" ? t("brainShell.theseFilesContainMatchingExtracted") : t("brainShell.resultsAreRetrievedByMeaning")}
-                  </span>
+                  <strong>{request?.regex ? t("brainShell.searchPattern") : t("brainShell.searchGrep")}</strong>
+                  <span>{t("brainShell.theseFilesContainMatchingExtracted")}</span>
                 </div>
-                {!searching && !searchError && hasNoStrongMatch(rawMatches, mode, evaluate) && (
-                  <p className="notice" role="status">
-                    {t("brainShell.noStrongMatchForThis")}</p>
-                )}
                 {searchError && (
                   <p className="notice error" role="alert">
                     {searchError}
                     <button onClick={() => setSearchNonce((n) => n + 1)}>
                       {t("brainShell.retrySearch")}</button>
                   </p>
-                )}
-                {!searching && evaluate && hasSearchResults && matches.length > 0 && (
-                  <AskAnswer
-                    answer={answer}
-                    matches={matches}
-                    onOpen={(doc, evidenceId) => {
-                      select(doc);
-                      setSelected(doc);
-                      setInspectorTab("evidence");
-                      setEvidenceNavigation((old) => ({
-                        sequence: (old?.sequence || 0) + 1,
-                        document_id: doc.document_id,
-                        version: doc.version,
-                        evidence_id: evidenceId,
-                      }));
-                      setInspectorVisible(true);
-                      setReaderExpanded(true);
-                    }}
-                  />
                 )}
                 {searching && (
                   <div
@@ -1170,10 +978,6 @@ export default function BrainShell(props: ShellProps) {
                         <div className="empty">
                           <h2>{emptySearch.title}</h2>
                           <p>{emptySearch.body}</p>
-                          {evaluate && (
-                            <button onClick={() => setEvaluate(false)}>
-                              {t("brainShell.showRelatedFiles")}</button>
-                          )}
                           <button onClick={clear}>{t("brainShell.backToBrowsing")}</button>
                           {(folder !== undefined || group) && (
                             <button
@@ -1237,14 +1041,6 @@ export default function BrainShell(props: ShellProps) {
                       <span>
                         {t("shell.showingOf", { shown: library.documents.length, total: library.total })}
                       </span>
-                      {pageIndex.current > 0 && <button disabled={loading} onClick={() => void load(false, false, true)}>{t("brainShell.previousPage")}</button>}
-                      {library.has_more && (
-                        <button
-                          disabled={loading}
-                          onClick={() => void load(true)}
-                        >
-                          {t("brainShell.nextPage")}</button>
-                      )}
                     </div>
                   )}
               </>
@@ -1299,7 +1095,6 @@ export default function BrainShell(props: ShellProps) {
                   expanded={readerExpanded}
                   onExpand={() => setReaderExpanded((v) => !v)}
                   doc={selected}
-                  visibleIds={visibleDocs.map((d) => d.document_id)}
                   initialTab={inspectorTab}
                   onTabChange={setInspectorTab}
                   evidenceNavigation={evidenceNavigation}
@@ -1308,7 +1103,7 @@ export default function BrainShell(props: ShellProps) {
                   }
                   onMove={(doc) =>
                     setOrganizationTarget({
-                      action: "move-documents",
+                      action: "move-files",
                       docs: [doc],
                     })
                   }
@@ -1320,10 +1115,7 @@ export default function BrainShell(props: ShellProps) {
                         )
                       : undefined
                   }
-                  evaluate={evaluate}
-                  unavailable={unavailable}
                   onClose={closeInspector}
-                  onSelect={openDoc}
                   onUpdate={update}
                   onDelete={(doc) => setDeleteTarget({ kind: "document", doc })}
                   open={open}
@@ -1340,8 +1132,6 @@ export default function BrainShell(props: ShellProps) {
                       else input.current?.focus();
                     }
                   }}
-                  link={chosenLink}
-                  onLink={setChosenLink}
                 />
               </Suspense>
             </>
@@ -1384,7 +1174,7 @@ export default function BrainShell(props: ShellProps) {
               folder.startsWith(result.paths.from + " / "))
           )
             setFolder(result.paths.to + folder.slice(result.paths.from.length));
-          await load(false, true);
+          await load(true);
           setSearchNonce((n) => n + 1);
         }}
       />
@@ -1405,12 +1195,11 @@ export default function BrainShell(props: ShellProps) {
             setSelectedIds([]);
             setOpen(false);
             transfers.forgetDocument(target.doc.document_id);
-          } else await api("delete-folder", { folder: target.folder });
+          } else await unfileFolder(target.folder);
           setSearchNonce((n) => n + 1);
-          await load(false, true);
+          await load(true);
         }}
       />
-      <OriginalInventory open={inventoryOpen} onOpenChange={setInventoryOpen} onOpen={openDoc} />
       {dragging && (
         <div className="drop-overlay">
           <Upload size={36} />

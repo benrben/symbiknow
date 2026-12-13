@@ -7,7 +7,6 @@ export default defineConfig({
   publicDir: false,
   plugins: [swapModules(), react()],
   css: { postcss: { plugins: [brainScope()] } },
-  worker: { format: "iife" },
   build: {
     outDir: "brain-dist",
     emptyOutDir: true,

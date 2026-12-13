@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadModule } from "./support/bundle.mjs";
-const { answerSureness, emptySearchMessage, reconcileSearchMatches, sortSearchMatches, unavailableAnswerMessage } = await loadModule(
+const { emptySearchMessage, reconcileSearchMatches, sortSearchMatches } = await loadModule(
   "../../../src/features/search/presentation.ts",
 );
 
@@ -19,39 +19,10 @@ test("date sorting uses instants and keeps unknown dates last in either directio
   assert.deepEqual(ids(docs), ["unknown", "later", "earlier", "invalid"]);
 });
 
-test("an Ask that finds nothing says so plainly and still points to the related files", () => {
-  const message = emptySearchMessage({ status: "not_found" }, true, false);
-  assert.equal(message.title, "Not found in your files");
-  assert.match(message.body, /No file in this scope states it/);
-});
-test("unavailable, not found and a plain search stay distinct", () => {
-  assert.equal(
-    emptySearchMessage({ status: "unavailable" }, true, true).title,
-    "Answer checking unavailable",
-  );
-  assert.equal(
-    emptySearchMessage({ status: "not_found" }, true, false).title,
-    "Not found in your files",
-  );
-  assert.equal(
-    emptySearchMessage({ status: "not_requested" }, false, false).title,
-    "No matching files",
-  );
-});
-test("unavailable answer checking does not say the answer is missing", () => {
-  const message = unavailableAnswerMessage();
-  assert.equal(message.title, "Answer checking unavailable");
-  assert.match(message.body, /does not mean the answer is missing/);
-  assert.match(message.body, /browse related files/);
-  assert.doesNotMatch(message.body, /billing|retry|provider/i);
-});
-test("the score becomes a plain hint, never a percentage", () => {
-  assert.equal(answerSureness(7.2), "Very sure");
-  assert.equal(answerSureness(5), "Fairly sure");
-  assert.match(answerSureness(3.1), /Close call/);
-  assert.equal(answerSureness(undefined), "");
-  assert.equal(answerSureness(Number.NaN), "");
-  for (const score of [-2, 0, 3, 5, 9]) assert.doesNotMatch(answerSureness(score), /%|\d/);
+test("a search that finds nothing says so plainly", () => {
+  const message = emptySearchMessage();
+  assert.equal(message.title, "No matching files");
+  assert.match(message.body, /different words/);
 });
 
 const match = {
@@ -59,7 +30,7 @@ const match = {
   version: "v2",
   folder: "Project",
   groups: ["Search"],
-  answer_check: { status: "answers", score: 5, evidence_id: "answer:v2:1" },
+  status: "indexed",
 };
 test("a partial or Recent browse list cannot remove a server search result", () => {
   assert.deepEqual(reconcileSearchMatches([match], [], true), [match]);
@@ -90,4 +61,8 @@ test("known version, status and scope changes still hide stale evidence", () => 
     reconcileSearchMatches([match], [{ ...match, version: "v3" }], false),
     [match],
   );
+});
+test("an unfiled search drops hits that sit in a folder, even when the browse list does not hold them", () => {
+  assert.deepEqual(reconcileSearchMatches([match], [], true, ""), []);
+  assert.deepEqual(reconcileSearchMatches([{ ...match, folder: "" }], [], true, ""), [{ ...match, folder: "" }]);
 });

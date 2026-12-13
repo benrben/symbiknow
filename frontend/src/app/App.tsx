@@ -24,14 +24,11 @@ import {
 import {
   api,
   peekCachedLibrary,
-  waitForJob,
-  type Job,
   type SearchResponse,
   folderCounts,
   type Doc,
   type Library,
   type Link,
-  type SearchAnswer,
 } from "../shared/api/client";
 import {
   usePreference,
@@ -42,22 +39,25 @@ const Assistant = lazy(() => import("../features/assistant/Assistant"));
 import { useAppUI } from "../features/assistant/useAppUI";
 import Sidebar from "../features/library/components/Sidebar";
 import AppearanceMenu from "../features/appearance/components/AppearanceMenu";
-import SearchBar, { type Mode } from "../features/search/components/SearchBar";
+import SearchBar from "../features/search/components/SearchBar";
+import type { SearchRequest } from "../features/search/request";
 import FileList, { type SelectionEvent } from "../features/library/components/FileList";
 const LibraryCanvas = lazy(() => import("../features/library/components/LibraryCanvas"));
 const DocumentInspector = lazy(() => import("../features/reader/components/DocumentInspector"));
-import LibraryNotes from "../features/notes/LibraryNotes";
-import AskAnswer from "../features/search/components/AskAnswer";
 import { useTransfers } from "../features/transfers/useTransfers";
 import TransferPanel, { ImportFormats } from "../features/transfers/TransferPanel";
 import { ConnectedWorkspace } from "../features/library/components/ConnectedWorkspace";
 import ConnectionMap from "../features/connections/components/ConnectionMap";
 import ReaderNavigator from "../features/reader/components/ReaderNavigator";
-import { emptySearchMessage, hasNoStrongMatch, reconcileSearchMatches, sortSearchMatches } from "../features/search/presentation";
+import { emptySearchMessage, reconcileSearchMatches, sortSearchMatches } from "../features/search/presentation";
 import DeleteDialog, { type DeleteTarget } from "../features/library/components/DeleteDialog";
 import OrganizationDialog, {
   type OrganizationTarget,
 } from "../features/organization/components/OrganizationDialog";
+type Mode = "semantic" | "grep";
+/** This app's server still reads a search as a grep command; the switches of a request become its flags. */
+const legacyGrep = (r: SearchRequest) =>
+  `grep -${r.regex ? "E" : "F"}${r.caseInsensitive ? "i" : ""}${r.wholeWord ? "w" : ""} -e '${r.query.replace(/'/g, "'\\''")}'`;
 const empty: Library = {
   documents: [],
   total: 0,
@@ -152,9 +152,7 @@ export default function App() {
     [searchNonce, setSearchNonce] = useState(0);
   const [rawMatches, setMatches] = useState<Doc[]>([]),
     [searching, setSearching] = useState(false),
-    [searchError, setSearchError] = useState(""),
-    [unavailable, setUnavailable] = useState(false),
-    [answer, setAnswer] = useState<SearchAnswer>({ status: "not_requested" });
+    [searchError, setSearchError] = useState("");
   const [inspectorVisible, setInspectorVisible] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [selected, setSelected] = useState<Doc>(),
@@ -205,7 +203,7 @@ export default function App() {
     ],
   );
   const answering = matches.filter((d) => d.answer_check?.status === "answers").length;
-  const emptySearch = emptySearchMessage(answer, evaluate, unavailable);
+  const emptySearch = emptySearchMessage();
   const searchIntent = JSON.stringify([
     submitted,
     mode,
@@ -406,26 +404,16 @@ export default function App() {
     setSearching(true);
     setSearchError("");
     let succeeded = false;
-    api<SearchResponse | Job<SearchResponse>>(
-      evaluate ? "ask" : "search",
-      evaluate ? { query: submitted, folder, group } : { query: submitted, mode, folder, group, limit: 40 },
-      c.signal,
-    )
-      .then(async (reply) => {
-        const present = (r: SearchResponse) => {
+    api<SearchResponse>("search", { query: submitted, mode, folder, group, limit: 40 }, c.signal)
+      .then((r) => {
         if (n !== searchGeneration.current) return;
         succeeded = true;
         setMatches(r.matches);
         setResultIntent(searchIntent);
-        setUnavailable(r.answer?.status === "unavailable");
-        setAnswer(r.answer || { status: "not_requested" });
         if (r.status === "indexing_disabled")
           setSearchError(
             "Indexing is disabled. Stored files remain available in All files.",
           );
-        };
-        if ("job_id" in reply) await waitForJob(reply, c.signal, present);
-        else present(reply);
       })
       .catch((e) => {
         if (e.name !== "AbortError" && n === searchGeneration.current)
@@ -643,7 +631,6 @@ export default function App() {
     setMatches([]);
     setSearchError("");
     setSearching(false);
-    setUnavailable(false);
     setSelected(undefined);
     setSelectedIds([]);
     setChosenLink(undefined);
@@ -736,7 +723,6 @@ export default function App() {
         setSelected(doc);
       }
     },
-    onOpen: (doc) => { openDoc(doc); setSelected(doc); },
   });
   const { addFiles } = transfers;
   function update(d: Doc) {
@@ -777,7 +763,7 @@ export default function App() {
         );
       }
       const submitted = await r.json();
-      const { url } = submitted.job_id ? await waitForJob<{url: string}>(submitted) : submitted;
+      const { url } = submitted;
       const a = document.createElement("a");
       a.href = url;
       a.download = "Symbiknow files.zip";
@@ -912,9 +898,6 @@ export default function App() {
             setChosenLink(l);
           }}
           search={showSearch}
-          query={submitted}
-          evaluate={evaluate}
-          unavailable={unavailable}
           matchedIds={matches.map((d) => d.document_id)}
           searchKey={JSON.stringify([submitted, mode, evaluate, group])}
           libraryId={library.library_id || "loading"}
@@ -935,8 +918,6 @@ export default function App() {
       onEvidence={evidenceDoc}
       onQuickLook={quickLookDoc}
       search={showSearch}
-      query={submitted}
-      evaluate={evaluate}
       layout={layout}
       scope={folder}
       sort={showSearch ? searchSort : recent ? "date" : sort}
@@ -960,7 +941,7 @@ export default function App() {
         }
       }}
       onMove={(docs) =>
-        setOrganizationTarget({ action: "move-documents", docs })
+        setOrganizationTarget({ action: "move-files", docs })
       }
       onUpdate={update}
       onVersions={(d) => {
@@ -1067,17 +1048,13 @@ export default function App() {
           inputRef={input}
           query={query}
           onQuery={setQuery}
-          onSubmit={(searchQuery) => {
-            if (searchQuery.trim()) {
-              setSubmitted(searchQuery.trim());
+          onSubmit={(request) => {
+            if (request.query.trim()) {
+              setSubmitted(legacyGrep({ ...request, query: request.query.trim() }));
               setSearchNonce((n) => n + 1);
             } else clear();
           }}
           onClear={clear}
-          mode={mode}
-          onMode={(value) => { setMode(value); setSubmitted(""); }}
-          evaluate={evaluate}
-          onEvaluate={(value) => { setEvaluate(value); setSubmitted(""); if (value) setMode("semantic"); }}
           folder={folder}
           onFolder={setFolder}
           folders={library.folders}
@@ -1220,7 +1197,6 @@ export default function App() {
                     <option value="compact">Compact</option>
                     <option value="comfortable">Comfortable</option>
                   </select>
-                  {view !== "map" && <LibraryNotes onOpen={openDoc} />}
                   <button className="workspace-map-toggle" onClick={() => {
                     setView(view === "map" ? "files" : "map"); setFreeformMap(false);
                   }}>{view === "map" ? "← Back to workspace" : "Explore map"}</button>
@@ -1248,7 +1224,7 @@ export default function App() {
                   title="Move selected files"
                   onClick={() =>
                     setOrganizationTarget({
-                      action: "move-documents",
+                      action: "move-files",
                       docs: selection,
                     })
                   }
@@ -1270,11 +1246,6 @@ export default function App() {
                       : mode === "grep" ? "These files contain matching extracted lines. Open Evidence to inspect the source passages. Results are not checked answers." : "Results are retrieved by meaning. Open Evidence to inspect matching passages; relevance is not a factual verification."}
                   </span>
                 </div>
-                {!searching && !searchError && hasNoStrongMatch(rawMatches, mode, evaluate) && (
-                  <p className="notice" role="status">
-                    No strong match for this search. These are the closest files, but they may not be relevant. Try different words, or use Exact text.
-                  </p>
-                )}
                 {searchError && (
                   <p className="notice error" role="alert">
                     {searchError}
@@ -1282,25 +1253,6 @@ export default function App() {
                       Retry search
                     </button>
                   </p>
-                )}
-                {!searching && evaluate && hasSearchResults && matches.length > 0 && (
-                  <AskAnswer
-                    answer={answer}
-                    matches={matches}
-                    onOpen={(doc, evidenceId) => {
-                      select(doc);
-                      setSelected(doc);
-                      setInspectorTab("evidence");
-                      setEvidenceNavigation((old) => ({
-                        sequence: (old?.sequence || 0) + 1,
-                        document_id: doc.document_id,
-                        version: doc.version,
-                        evidence_id: evidenceId,
-                      }));
-                      setInspectorVisible(true);
-                      setReaderExpanded(true);
-                    }}
-                  />
                 )}
                 {searching && (
                   <div
@@ -1464,7 +1416,6 @@ export default function App() {
                   expanded={readerExpanded}
                   onExpand={() => setReaderExpanded((v) => !v)}
                   doc={selected}
-                  visibleIds={visibleDocs.map((d) => d.document_id)}
                   initialTab={inspectorTab}
                   onTabChange={setInspectorTab}
                   evidenceNavigation={evidenceNavigation}
@@ -1473,7 +1424,7 @@ export default function App() {
                   }
                   onMove={(doc) =>
                     setOrganizationTarget({
-                      action: "move-documents",
+                      action: "move-files",
                       docs: [doc],
                     })
                   }
@@ -1485,10 +1436,7 @@ export default function App() {
                         )
                       : undefined
                   }
-                  evaluate={evaluate}
-                  unavailable={unavailable}
                   onClose={closeInspector}
-                  onSelect={openDoc}
                   onUpdate={update}
                   onDelete={(doc) => setDeleteTarget({ kind: "document", doc })}
                   open={open}
@@ -1505,8 +1453,6 @@ export default function App() {
                       else input.current?.focus();
                     }
                   }}
-                  link={chosenLink}
-                  onLink={setChosenLink}
                 />
               </Suspense>
             </>

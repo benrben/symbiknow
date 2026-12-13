@@ -5,23 +5,19 @@ import {
   Upload,
 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useState, type RefObject, type ReactNode } from "react";
+import { useState, type RefObject, type ReactNode } from "react";
 import { folderCounts } from "../../../shared/api/client";
 import { useT } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
 import { usePathLabels } from "../../../shared/host";
-export type Mode = "semantic" | "grep";
-type SearchStyle = "exact" | "grep";
+import type { SearchRequest } from "../request";
+type SearchStyle = "exact" | "pattern";
 export default function SearchBar(p: {
   inputRef: RefObject<HTMLInputElement | null>;
   query: string;
   onQuery: (q: string) => void;
-  onSubmit: (query: string) => void;
+  onSubmit: (request: SearchRequest) => void;
   onClear: () => void;
-  mode: Mode;
-  onMode: (m: Mode) => void;
-  evaluate: boolean;
-  onEvaluate: (v: boolean) => void;
   folder?: string;
   onFolder: (f?: string) => void;
   folders: Record<string, number>;
@@ -40,10 +36,6 @@ export default function SearchBar(p: {
   const [searchStyle, setSearchStyle] = useState<SearchStyle>("exact");
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
-  useEffect(() => {
-    if (p.evaluate) p.onEvaluate(false);
-    if (p.mode !== "grep") p.onMode("grep");
-  }, [p.evaluate, p.mode]);
   const paths = Object.keys(folderCounts(p.folders))
     .filter((f) => !!f && (f + " " + paths_.label(f)).toLowerCase().includes(folderQuery.toLowerCase()))
     .sort();
@@ -54,14 +46,12 @@ export default function SearchBar(p: {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const rawQuery = p.query.trim();
-            if (searchStyle === "exact" && rawQuery) {
-              const flags = `${matchCase ? "" : "i"}${wholeWord ? "w" : ""}`;
-              const escaped = rawQuery.replace(/'/g, "'\\''");
-              p.onSubmit(`grep -F${flags} -e '${escaped}'`);
-            } else {
-              p.onSubmit(rawQuery);
-            }
+            p.onSubmit({
+              query: p.query.trim(),
+              regex: searchStyle === "pattern",
+              caseInsensitive: !matchCase,
+              wholeWord,
+            });
           }}
         >
           <span className="search-icon" aria-hidden="true"><Search size={14} /></span>
@@ -88,14 +78,12 @@ export default function SearchBar(p: {
           <button className="search-submit" type="submit" aria-label={t("searchBar.runSearch")}>↵</button>
         </form>
         <select className="search-method-select" aria-label={t("searchBar.searchMode")} title={t("searchBar.searchMode")} value={searchStyle} onChange={e => {
-          const next = e.target.value as SearchStyle;
-          setSearchStyle(next);
-          p.onMode("grep");
-        }}><option value="exact">{t("searchBar.exactText")}</option><option value="grep">{t("searchBar.advancedGrep")}</option></select>
-        {searchStyle === "exact" && <div className="exact-search-options" role="group" aria-label={t("searchBar.exactTextOptions")}>
+          setSearchStyle(e.target.value as SearchStyle);
+        }}><option value="exact">{t("searchBar.exactText")}</option><option value="pattern">{t("searchBar.advancedGrep")}</option></select>
+        <div className="exact-search-options" role="group" aria-label={t("searchBar.exactTextOptions")}>
           <label><input type="checkbox" checked={matchCase} onChange={e => setMatchCase(e.target.checked)} /> {t("searchBar.matchCase")}</label>
           <label><input type="checkbox" checked={wholeWord} onChange={e => setWholeWord(e.target.checked)} /> {t("searchBar.wholeWord")}</label>
-        </div>}
+        </div>
         <Dialog.Root open={filtersOpen} onOpenChange={setFiltersOpen}>
           <Dialog.Trigger asChild>
             <button
@@ -204,9 +192,7 @@ export default function SearchBar(p: {
         </button>
         {p.actions}
       </header>
-      {(p.evaluate || searchStyle === "grep") && <div className="tool-explanation" role="note"><span>{p.evaluate
-        ? t("searchBar.askReadsTheBestMatching")
-        : t("searchBar.advancedGrepSearchesExtractedText")}</span></div>}
+      {searchStyle === "pattern" && <div className="tool-explanation" role="note"><span>{t("searchBar.advancedGrepSearchesExtractedText")}</span></div>}
       {(p.folder !== undefined || p.group) && (
         <div className="scope-chips" aria-label={t("searchBar.currentSearchScope")}>
           {p.folder !== undefined && (

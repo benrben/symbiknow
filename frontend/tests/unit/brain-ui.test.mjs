@@ -23,7 +23,7 @@ test("words: slots and plural forms", () => {
 test("words: the defaults never show the names a host must not see", () => {
   for (const [key, text] of Object.entries(words.defaultWords))
     assert.doesNotMatch(key + " " + text, /symbiknow|\bjev\b|\bPointer\b|\bEyes\b/i, key);
-  assert.ok(Object.keys(words.defaultWords).length > 600);
+  assert.ok(Object.keys(words.defaultWords).length > 400);
 });
 
 test("words: a host's words win, the rest stay English", async () => {

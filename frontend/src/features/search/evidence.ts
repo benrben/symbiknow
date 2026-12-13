@@ -1,22 +1,10 @@
-import type { Doc, Evidence } from "../../shared/api/client";
-import { tNow as t } from "../../shared/words";
+import type { Doc, Evidence, SearchEvidence } from "../../shared/api/client";
 
-// Presentation consumes backend decisions and their supplied, versioned windows.
-// It neither classifies passages nor promotes unknown references to citations.
-// The best passage of an Ask result is named by answer_check.evidence_id.
-export function searchEvidence(doc: Doc, evaluate = true) {
-  const best = evaluate ? doc.answer_check?.evidence_id : undefined;
-  const answers = doc.answer_check?.status === "answers";
-  return (doc.evidence || [])
-    .filter((e) =>
-      e.evidence_id.startsWith(`${doc.document_id}:${doc.version}:`),
-    )
-    .map((e) => ({
-      evidence: e,
-      role: best === e.evidence_id && answers ? t("evidence.answersTheQuestion") : t("evidence.retrievedPassage"),
-      priority: best === e.evidence_id ? 0 : 3,
-    }))
-    .sort((a, b) => a.priority - b.priority);
+// The passages the search found in one file, each pinned to the file's version.
+export function searchEvidence(doc: Doc): SearchEvidence[] {
+  return (doc.evidence || []).filter((e) =>
+    e.evidence_id.startsWith(`${doc.document_id}:${doc.version}:`),
+  );
 }
 
 // Extraction wraps are spaces inside a prose paragraph. Blank lines and fenced

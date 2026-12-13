@@ -8,8 +8,6 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import Markdown from "./MarkdownRenderer";
 import ReaderTools from "./ReaderTools";
-import PdfPreview, { type PdfFocus } from "./PdfPreview";
-import { evidencePage } from "../pageBoxes";
 import { useAppearance } from "../../appearance/preferences";
 import DOMPurify from "dompurify";
 import {
@@ -23,7 +21,6 @@ import {
   FolderInput,
   History,
   Trash2,
-  ChevronRight,
   Maximize2,
   Minimize2,
 } from "lucide-react";
@@ -31,65 +28,35 @@ import {
   VersionsIcon,
   EvidenceIcon,
   DocumentIcon as FileText,
-  ConnectionsIcon as Link2,
 } from "../../../shared/components/KnowledgeIcons";
-import DocumentNotes from "../../notes/DocumentNotes";
 import {
   api,
-  title,
   kind,
   fileUrl,
   location,
   indexingLabel,
   isImage,
-  linkKey,
   type Doc,
   type Detail,
-  type Link,
-  type Evidence,
-  type CardPreview,
+  type SearchEvidence,
   useDataRevision,
 } from "../../../shared/api/client";
 import { contextualTitle } from "../../library/presentation";
 import { searchEvidence, passagePreview } from "../../search/evidence";
-import { AnswerMark } from "../../search/components/AnswerMark";
-import ConnectionProvenance from "../../connections/components/ConnectionProvenance";
 import OrganizationHistory from "../../organization/components/OrganizationHistory";
-import FactChanges from "./FactChanges";
 import ImageDescription from "./ImageDescription";
-import { readPreview } from "../preview";
 import { useT, kindWord } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
 import { useCssValues } from "../../../shared/root";
-import { useFeatures } from "../../../shared/features";
 import { WrittenBy } from "../../brain/WrittenBy";
-import ImagineCheck from "../../brain/ImagineCheck";
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function namedValue(value: unknown, field = "name"): string | undefined {
-  if (typeof value === "string" && value.trim()) return value;
-  const row = record(value);
-  const label = row?.[field];
-  return typeof label === "string" && label.trim() ? label : undefined;
-}
 
 export function Preview({
   doc,
-  highlights = [],
-  pdfFocus,
   libraryId,
   active = true,
   toolSlot,
 }: {
   doc: Doc;
-  highlights?: string[];
-  // A PDF opens on this passage's page with its place marked.
-  pdfFocus?: PdfFocus;
   libraryId?: string;
   active?: boolean;
   // The inspector bar's place for find and section jump; inline when absent.
@@ -109,25 +76,18 @@ export function Preview({
   >([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [table, setTable] = useState<string[][]>();
-  const [imageUrl, setImageUrl] = useState("");
-  useEffect(
-    () => () => {
-      if (imageUrl) URL.revokeObjectURL(imageUrl);
-    },
-    [imageUrl],
-  );
   const { theme } = useAppearance();
   const previewColors = useCssValues(["--preview-font", "--preview-ink", "--preview-surface"]);
   const preview = { font: previewColors["--preview-font"], ink: previewColors["--preview-ink"], surface: previewColors["--preview-surface"] };
   const k = kind(doc);
-  // Original bytes are immutable at a pinned version. Only extracted card
-  // previews need another read when the evidence/index revision changes.
-  const extractionRevision = k === "CSV" || k === "Word" ? visibleRevision : "";
+  // The brain keeps the extracted text of a file's current version only (the original of any version is kept).
+  const extracted = k === "CSV" || k === "Word" || k === "PDF";
+  const [extractedNote, setExtractedNote] = useState("");
+  // Original bytes are immutable at a pinned version. Extracted text can change when the file gets a new version.
+  const extractionRevision = extracted ? visibleRevision : "";
   useEffect(() => {
     setText("");
-    setTable(undefined);
-    setImageUrl("");
+    setExtractedNote("");
     setError("");
     setLoading(true);
     const c = new AbortController();
@@ -140,28 +100,19 @@ export function Preview({
         .finally(() => {
           if (!c.signal.aborted) setLoading(false);
         });
-    } else if (k === "CSV" || k === "Word") {
-      api<CardPreview>(
-        `card?id=${encodeURIComponent(doc.document_id)}&version=${encodeURIComponent(doc.version)}`,
+    } else if (extracted) {
+      api<{ text: string; current_version: string }>(
+        `document?id=${encodeURIComponent(doc.document_id)}`,
         undefined,
         c.signal,
       )
         .then((result) => {
           if (c.signal.aborted) return;
-          setTable(result.table);
-          setText(result.evidence.map((e) => e.text).join("\n\n"));
-        })
-        .catch((e) => {
-          if (!c.signal.aborted) setError(e.message);
-        })
-        .finally(() => {
-          if (!c.signal.aborted) setLoading(false);
-        });
-    } else if (k === "Image") {
-      readPreview(fileUrl(doc), c.signal)
-        .then((response) => response.blob())
-        .then((blob) => {
-          if (!c.signal.aborted) setImageUrl(URL.createObjectURL(blob));
+          if (result.current_version !== doc.version) setExtractedNote(t("documentInspector.extractedCurrentOnly"));
+          else {
+            setText(result.text);
+            if (k === "PDF") setExtractedNote(t("documentInspector.pdfTextOnly"));
+          }
         })
         .catch((e) => {
           if (!c.signal.aborted) setError(e.message);
@@ -194,7 +145,7 @@ export function Preview({
       }),
     );
   }, [text, loading, error, k, outlineId]);
-  if (error && k !== "PDF")
+  if (error)
     return (
       <p role="status">
         {error} {t("documentInspector.metadataHistoryAndDownloadRemain")}<a
@@ -216,13 +167,11 @@ export function Preview({
     return (
       <img
         className="image-preview"
-        src={imageUrl}
+        src={fileUrl(doc)}
         alt={doc.filename}
         onError={() => setError(t("documentInspector.imagePreviewFailed"))}
       />
     );
-  if (k === "PDF")
-    return <PdfPreview key={doc.document_id + ":" + doc.version} doc={doc} focus={pdfFocus} />;
   if (k === "HTML")
     return (
       <iframe
@@ -304,20 +253,9 @@ export function Preview({
         {toolSlot ? createPortal(toolbar, toolSlot) : toolbar}
         <div className="prose" ref={proseRef}>
           <Markdown
-            highlights={highlights}
             components={{
               p: ({ children }) => {
-                const text = typeof children === "string" ? children : "";
-                return (
-                  <p>
-                    {text.length > 12 &&
-                    highlights.some((e) => e.includes(text)) ? (
-                      <mark>{children}</mark>
-                    ) : (
-                      children
-                    )}
-                  </p>
-                );
+                return <p>{children}</p>;
               },
               img: () => null,
               a: ({ children }) => <span>{children}</span>,
@@ -328,7 +266,7 @@ export function Preview({
         </div>
       </div>
     );
-  if (k === "Text")
+  if (k === "Text" || extracted)
     return (
       <div className="document-text-preview">
         <ReaderTools
@@ -337,42 +275,15 @@ export function Preview({
           identity={doc.document_id + ":" + doc.version}
           libraryId={libraryId}
         />
+        {extractedNote && (
+          <p className="extracted-preview-label">
+            {extractedNote}{" "}
+            <a href={fileUrl(doc)} target="_blank" rel="noopener noreferrer">{t("documentInspector.openOriginal")}</a>
+          </p>
+        )}
         <div ref={proseRef}>
           <pre className="text-preview">{text}</pre>
         </div>
-      </div>
-    );
-  if (table?.length)
-    return (
-      <div className="preview-table-wrap">
-        <p className="extracted-preview-label">
-          {t("documentInspector.previewFirst")}{" "}{table.length - 1} {t("documentInspector.dataRowsUpTo6")}</p>
-        <table className="card-table">
-          <tbody>
-            {table.map((row, i) => (
-              <tr key={i}>
-                {row.map((cell, n) =>
-                  i === 0 ? <th key={n}>{cell}</th> : <td key={n}>{cell}</td>,
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  if (k === "Word" && text)
-    return (
-      <div className="prose">
-        <p className="extracted-preview-label">
-          {t("documentInspector.extractedContentPreviewDownloadFor")}</p>
-        <Markdown
-          components={{
-            img: () => null,
-            a: ({ children }) => <span>{children}</span>,
-          }}
-        >
-          {text}
-        </Markdown>
       </div>
     );
   return (
@@ -380,18 +291,25 @@ export function Preview({
       {t("documentInspector.thisFormatHasNoBrowser")}</p>
   );
 }
+/** The lines of a search hit: each is "number: text", and the line that matched is marked. */
+function GrepLines({ e }: { e: SearchEvidence }) {
+  return (
+    <pre className="complete-passage grep-lines">
+      {e.text.split("\n").map((line, i) => {
+        const hit = e.line_number !== undefined && line.startsWith(e.line_number + ": ");
+        return hit ? <mark key={i}>{line + "\n"}</mark> : line + "\n";
+      })}
+    </pre>
+  );
+}
 export function EvidencePassage({
   e,
   highlight = false,
-  onShowPage,
 }: {
-  e: Evidence;
+  e: SearchEvidence;
   highlight?: boolean;
-  // PDF only: open the page and mark where this passage is.
-  onShowPage?: (e: Evidence) => void;
 }) {
   const t = useT();
-  const boxPage = onShowPage ? evidencePage(e.provenance.pages) : undefined;
   return (
     <div className="passage" id={"evidence-" + e.evidence_id}>
       <a
@@ -405,25 +323,26 @@ export function EvidencePassage({
       <small>
         {e.basis === "description" ? t("documentInspector.imageDescription") : t("documentInspector.textEvidence")}
       </small>
-      {boxPage && (
-        <button className="show-on-page" onClick={() => onShowPage?.(e)}>
-          {t("documentInspector.showOnPage", { page: boxPage })}
-        </button>
-      )}
-      {e.text && (
-        <p>
-          {highlight ? (
-            <mark>{passagePreview(e, 900)}</mark>
-          ) : (
-            passagePreview(e, 900)
+      {e.basis === "grep" ? (
+        <GrepLines e={e} />
+      ) : (
+        <>
+          {e.text && (
+            <p>
+              {highlight ? (
+                <mark>{passagePreview(e, 900)}</mark>
+              ) : (
+                passagePreview(e, 900)
+              )}
+            </p>
           )}
-        </p>
-      )}
-      {e.text.length > 900 && (
-        <details>
-          <summary>{t("documentInspector.viewCompletePassage")}</summary>
-          <pre className="complete-passage">{e.text}</pre>
-        </details>
+          {e.text.length > 900 && (
+            <details>
+              <summary>{t("documentInspector.viewCompletePassage")}</summary>
+              <pre className="complete-passage">{e.text}</pre>
+            </details>
+          )}
+        </>
       )}
     </div>
   );
@@ -447,23 +366,16 @@ export default function DocumentInspector(p: {
   onMove: (d: Doc) => void;
   refreshKey?: string;
   match?: Doc;
-  evaluate: boolean;
-  unavailable: boolean;
   onClose: () => void;
-  onSelect: (d: Doc) => void;
   onUpdate: (d: Doc) => void;
   onDelete: (d: Doc) => void;
   open: boolean;
   onOpen: (v: boolean) => void;
   onPreviewClose: () => void;
-  link?: Link;
-  visibleIds?: string[];
-  onLink: (l: Link) => void;
 }) {
   const t = useT();
   const paths = usePathLabels();
   const host = useHost();
-  const features = useFeatures();
   const portalContainer = usePortalContainer();
   const closeRef = useRef<HTMLButtonElement>(null);
   const readingContent = useRef<HTMLDivElement>(null);
@@ -573,23 +485,6 @@ export default function DocumentInspector(p: {
       void loadHistory();
   }, [tab, historyOpen, history, p.hidden]);
   const [error, setError] = useState("");
-  const [indexRetry, setIndexRetry] = useState<{
-    busy: boolean;
-    error?: string;
-  }>({ busy: false });
-  const indexRetryGeneration = useRef(0);
-  useEffect(() => {
-    setIndexRetry({ busy: false });
-    return () => {
-      indexRetryGeneration.current++;
-    };
-  }, [p.doc.document_id, version]);
-  const [linkDetail, setLinkDetail] = useState<{
-    source: Evidence[];
-    target: Evidence[];
-    link: Link;
-  }>();
-  const [linkError, setLinkError] = useState("");
   useEffect(
     () => setTab(p.initialTab || "preview"),
     [p.doc.document_id, p.initialTab],
@@ -615,24 +510,17 @@ export default function DocumentInspector(p: {
     );
     setError("");
     api<Detail>(
-      "document?id=" +
-        p.doc.document_id +
-        "&version=" +
-        version +
-        "&section=" +
-        (["details", "connections", "evidence"].includes(tab)
-          ? "details"
-          : "summary"),
+      "document?id=" + encodeURIComponent(p.doc.document_id),
       undefined,
       c.signal,
     )
       .then((r) => {
         if (!c.signal.aborted) {
           setDetail(r);
-          // Older compatible servers may already include the version list.
+          // The brain sends the version list newest first, the way the Versions tab shows it.
           if (r.versions.length > 1)
             setHistory({
-              versions: [...r.versions].reverse(),
+              versions: r.versions,
               has_more: false,
               head: r.current_version,
             });
@@ -647,27 +535,8 @@ export default function DocumentInspector(p: {
     version,
     p.refreshKey,
     retry,
-    ["details", "connections", "evidence"].includes(tab),
     p.hidden,
   ]);
-  useEffect(() => {
-    setLinkDetail(undefined);
-    setLinkError("");
-    if (!p.link || p.hidden) return;
-    setTab("connections");
-    const l = p.link,
-      c = new AbortController();
-    api<{ source: Evidence[]; target: Evidence[]; link: Link }>(
-      `link?id=${l.source_document_id}&version=${l.source_version}&target=${l.document_id}&target_version=${l.version}&source_chunk=${encodeURIComponent(l.source_chunk_id)}&target_chunk=${encodeURIComponent(l.target_chunk_id)}`,
-      undefined,
-      c.signal,
-    )
-      .then(setLinkDetail)
-      .catch((e) => {
-        if (e.name !== "AbortError") setLinkError(e.message);
-      });
-    return () => c.abort();
-  }, [p.link, p.hidden]);
   const doc =
     detail?.document.document_id === p.doc.document_id &&
     detail.document.version === version
@@ -695,24 +564,7 @@ export default function DocumentInspector(p: {
     !historical
       ? p.match
       : undefined;
-  const rows = matched ? searchEvidence(matched, p.evaluate) : [];
-  // A PDF opened from a search starts on the best passage's page; "Show on page" picks another passage.
-  const [pageFocus, setPageFocus] = useState<PdfFocus & { identity: string }>();
-  const pdfFocus =
-    kind(doc) !== "PDF"
-      ? undefined
-      : pageFocus?.identity === previewIdentity
-        ? pageFocus
-        : rows[0]
-          ? { key: "search:" + rows[0].evidence.evidence_id, evidence: rows[0].evidence }
-          : undefined;
-  const showOnPage =
-    kind(doc) === "PDF" && !historical
-      ? (e: Evidence) => {
-          setPageFocus({ identity: previewIdentity, key: e.evidence_id + ":" + Date.now(), evidence: e });
-          setTab("preview");
-        }
-      : undefined;
+  const rows = matched ? searchEvidence(matched) : [];
   const evidenceRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (tab === "evidence" && matched && detail) {
@@ -853,7 +705,6 @@ export default function DocumentInspector(p: {
             "preview",
             ...(matched ? ["evidence"] : []),
             "history",
-            ...(features.connections ? ["connections"] : []),
             "details",
           ].map((tab) => (
             <Tabs.Trigger key={tab} value={tab}>
@@ -863,8 +714,6 @@ export default function DocumentInspector(p: {
                 <FileText size={16} />
               ) : tab === "evidence" ? (
                 <EvidenceIcon size={16} />
-              ) : tab === "connections" ? (
-                <Link2 size={16} />
               ) : (
                 <Info className="tab-icon" size={16} aria-hidden="true" />
               )}
@@ -874,9 +723,7 @@ export default function DocumentInspector(p: {
                   ? t("documentInspector.document")
                   : tab === "evidence"
                     ? t("documentInspector.evidence")
-                    : tab === "connections"
-                      ? t("documentInspector.connections")
-                      : t("documentInspector.details")}
+                    : t("documentInspector.details")}
             </Tabs.Trigger>
           ))}
         </Tabs.List>
@@ -895,27 +742,10 @@ export default function DocumentInspector(p: {
                 }}
               />
             )}
-            {features.imagine && !historical && detail && ["Text", "Markdown", "HTML", "CSV", "Word"].includes(kind(doc)) && (
-              <ImagineCheck
-                selection={() => window.getSelection()?.toString() ?? ""}
-                onOpen={(ref) => {
-                  const query = new URLSearchParams({ id: ref.document_id, section: "summary" });
-                  if (ref.version) query.set("version", ref.version);
-                  void api<{ document: Doc }>("document?" + query).then((found) => p.onSelect(found.document), () => undefined);
-                }}
-              />
-            )}
             {matched && (
               <section className="search-context" aria-label={t("documentInspector.searchContext")}>
-                {p.evaluate && <AnswerMark doc={matched} />}
                 <small>
-                  {version} ·{" "}
-                  {p.evaluate && matched.answer_check
-                    ? matched.answer_check.status === "answers"
-                      ? t("documentInspector.thisFileHasTheAnswer")
-                      : t("documentInspector.relatedToTheQuestion")
-                    : t("documentInspector.retrievedPassages")}
-                  {p.evaluate && p.unavailable ? t("documentInspector.answerCheckingUnavailable") : ""}
+                  {version} · {t("documentInspector.retrievedPassages")}
                 </small>
                 <details className="result-explanation">
                   <summary>{t("documentInspector.whyThisResult")}</summary>
@@ -927,9 +757,6 @@ export default function DocumentInspector(p: {
                   {t("documentInspector.viewEvidence")}</button>
               </section>
             )}
-            {!historical && !p.hidden && (
-              <DocumentNotes doc={doc} onOpenFile={p.onSelect} />
-            )}
             {!historical && !p.hidden && !!host.ruleActions?.length && (host.isRulesFile ?? defaultIsRulesFile)(doc) && (
               <RulesList key={"rules:" + doc.document_id + ":" + doc.version} doc={doc} actions={host.ruleActions} />
             )}
@@ -940,19 +767,11 @@ export default function DocumentInspector(p: {
                 active={!p.hidden}
                 toolSlot={toolSlot}
                 doc={doc}
-                pdfFocus={historical ? undefined : pdfFocus}
-                highlights={
-                  p.evaluate && !historical && matched?.answer_check?.status === "answers"
-                    ? matched.evidence
-                        ?.filter((e) => e.evidence_id === matched.answer_check?.evidence_id)
-                        .map((e) => e.text)
-                    : []
-                }
               />
             )}
             {historical && detail && (
               <p className="notice">
-                {t("documentInspector.original")}{" "}{version}{t("documentInspector.currentOrganizationAndLinksAre")}<button
+                {t("documentInspector.original")}{" "}{version}{t("documentInspector.currentOrganizationIsNot")}<button
                   onClick={() => {
                     setVersion(detail.current_version);
                     p.onVersion(detail.current_version);
@@ -960,38 +779,6 @@ export default function DocumentInspector(p: {
                 >
                   {t("documentInspector.backToCurrentVersion")}</button>
               </p>
-            )}
-            {features.connections && !historical && detail && !!detail.connections.length && (
-              <section className="connected-files">
-                <h3>{t("documentInspector.relatedDocuments")}</h3>
-                {detail.connections.slice(0, 5).map((l) => (
-                  <button key={linkKey(l)} onClick={() => p.onLink(l)}>
-                    <FileText size={22} />
-                    <span>
-                      <strong>
-                        {(l.source_document_id === doc.document_id
-                          ? l.target_filename
-                          : l.source_filename
-                        ).replace(/\.[^.]+$/, "")}
-                      </strong>
-                      <small>
-                        {l.relation}
-                        {["supports", "contradicts"].includes(l.relation)
-                          ? l.source_document_id === doc.document_id
-                            ? t("documentInspector.outgoing")
-                            : t("documentInspector.incoming")
-                          : ""}
-                      </small>
-                    </span>
-                    <ChevronRight size={16} />
-                  </button>
-                ))}
-                <button
-                  className="link-button"
-                  onClick={() => setTab("connections")}
-                >
-                  {t("documentInspector.whyLinked")}</button>
-              </section>
             )}
           </Tabs.Content>
           {error ? (
@@ -1018,43 +805,17 @@ export default function DocumentInspector(p: {
                       <FileText size={20} />
                       {t("documentInspector.whyThisFile")}{" "}{version}
                     </h3>
-                    {p.evaluate && <AnswerMark doc={matched} />}
                     <p className="secondary">
-                      {p.evaluate && matched.answer_check
-                        ? matched.answer_check.status === "answers"
-                          ? t("documentInspector.theHighlightedPassageAnswersThe")
-                          : t("documentInspector.thesePassagesAreRelatedTo")
-                        : t("documentInspector.retrievedPassagesFromThisVersion")}
+                      {t("documentInspector.retrievedPassagesFromThisVersion")}
                     </p>
-                    {rows
-                      .filter((r, i) => r.priority < 3 || i === 0)
-                      .map((r) => (
-                        <section key={r.evidence.evidence_id}>
-                          <h4>
-                            {r.role} · {version} · {location(r.evidence)}
-                          </h4>
-                          <EvidencePassage
-                            e={r.evidence}
-                            highlight={r.priority === 0}
-                            onShowPage={showOnPage}
-                          />
-                        </section>
-                      ))}
-                    {rows.filter((r, i) => r.priority === 3 && i > 0).length >
-                      0 && (
-                      <details>
-                        <summary>{t("documentInspector.otherRetrievedPassages")}</summary>
-                        {rows
-                          .filter((r, i) => r.priority === 3 && i > 0)
-                          .map((r) => (
-                            <EvidencePassage
-                              key={r.evidence.evidence_id}
-                              e={r.evidence}
-                              onShowPage={showOnPage}
-                            />
-                          ))}
-                      </details>
-                    )}
+                    {rows.map((e) => (
+                      <section key={e.evidence_id}>
+                        <h4>
+                          {version} · {location(e)}
+                        </h4>
+                        <EvidencePassage e={e} />
+                      </section>
+                    ))}
                     <button onClick={() => setTab("preview")}>
                       {t("documentInspector.returnToOriginal")}</button>
                   </section>
@@ -1090,13 +851,6 @@ export default function DocumentInspector(p: {
                         {v.filename} · {v.size?.toLocaleString()} {t("documentInspector.bytes")}</small>
                     </button>
                     <WrittenBy record={v} />
-                    {v.fact_changes && (
-                      <FactChanges
-                        documentId={p.doc.document_id}
-                        version={v.version}
-                        counts={v.fact_changes}
-                      />
-                    )}
                   </div>
                 ))}
                 {history?.has_more && (
@@ -1111,37 +865,6 @@ export default function DocumentInspector(p: {
                 <h3>{t("documentInspector.fileDetails")}</h3>
                 {detail.indexing_error && (
                   <p className="secondary">{detail.indexing_error}</p>
-                )}
-                {indexRetry.error && (
-                  <p role="alert">{t("documentInspector.indexingRetryFailed")}{" "}{indexRetry.error}</p>
-                )}
-                {detail.organization?.status === "failed" && (
-                  <button
-                    disabled={indexRetry.busy}
-                    onClick={async () => {
-                      if (indexRetry.busy) return;
-                      const generation = ++indexRetryGeneration.current;
-                      setIndexRetry({ busy: true });
-                      try {
-                        await api("retry-index", {
-                          document_id: doc.document_id,
-                          expected_version: doc.version,
-                        });
-                        if (generation === indexRetryGeneration.current) {
-                          setIndexRetry({ busy: false });
-                          setRetry((n) => n + 1);
-                        }
-                      } catch (error) {
-                        if (generation === indexRetryGeneration.current)
-                          setIndexRetry({
-                            busy: false,
-                            error: (error as Error).message,
-                          });
-                      }
-                    }}
-                  >
-                    {indexRetry.busy ? t("documentInspector.retryingIndexing") : t("documentInspector.retryIndexing")}
-                  </button>
                 )}
                 <dl className="document-details">
                   <dt>{t("documentInspector.originalFilename")}</dt>
@@ -1165,16 +888,6 @@ export default function DocumentInspector(p: {
                     <>
                       <dt>{t("documentInspector.folder")}</dt>
                       <dd>{paths.label(detail.organization?.folder || "") || t("documentInspector.unfiled")}</dd>
-                      <dt>{t("documentInspector.project")}</dt>
-                      <dd>
-                        {namedValue(
-                          detail.organization_review?.effective_owner,
-                        ) ||
-                          namedValue(
-                            detail.organization_review?.canonical_project,
-                          ) ||
-                          t("documentInspector.unassigned")}
-                      </dd>
                       <dt>{t("documentInspector.topics")}</dt>
                       <dd>{detail.organization?.groups?.join(", ") || "—"}</dd>
                     </>
@@ -1189,243 +902,15 @@ export default function DocumentInspector(p: {
                   <dd>
                     {historical
                       ? t("documentInspector.organizationNotRecordedForThis")
-                      : detail.organization_review?.origin === "manual"
+                      : detail.organization?.organization_status === "manual"
                         ? t("documentInspector.placedByYou")
-                        : detail.organization?.organization_status ===
-                            "not_evaluated"
-                          ? t("documentInspector.notPlacedInAFolder")
-                          : detail.organization?.organization_status ===
-                              "evaluated"
-                            ? t("documentInspector.placedEarlier")
-                            : detail.organization?.organization_status ||
-                              t("documentInspector.notPlacedInAFolder")}
+                        : t("documentInspector.notPlacedInAFolder")}
                   </dd>
                 </dl>
                 <OrganizationHistory
                   key={doc.document_id}
                   documentId={doc.document_id}
                 />
-                {!historical && (
-                  <details className="why-here">
-                    <summary>{t("documentInspector.whyThisFolder")}</summary>
-                    <p className="secondary">
-                      {detail.organization_review?.origin === "manual"
-                        ? t("documentInspector.youPlacedThisFileIn")
-                        : typeof detail.organization_review
-                              ?.organization_reason === "string"
-                          ? detail.organization_review.organization_reason
-                          : t("documentInspector.thisFolderWasSetEarlier")}
-                    </p>
-                    {namedValue(
-                      detail.organization_review?.effective_owner,
-                    ) && (
-                      <p>
-                        {t("documentInspector.effectiveProject")}{" "}
-                        {namedValue(
-                          detail.organization_review?.effective_owner,
-                        )}
-                      </p>
-                    )}
-                    {namedValue(
-                      detail.organization_review?.automatic_owner_suggestion,
-                    ) && (
-                      <p>
-                        {t("documentInspector.automaticProjectSuggestion")}{" "}
-                        {namedValue(
-                          detail.organization_review
-                            ?.automatic_owner_suggestion,
-                        )}
-                      </p>
-                    )}
-                    {Object.prototype.hasOwnProperty.call(
-                      detail.organization_review || {},
-                      "manual_folder_override",
-                    ) && (
-                      <p>
-                        {t("documentInspector.manualFolderPlacement")}{" "}
-                        {namedValue(
-                          detail.organization_review?.manual_folder_override,
-                          "folder",
-                        ) || t("documentInspector.noneRecorded")}
-                      </p>
-                    )}
-                    {Array.isArray(
-                      detail.organization_review?.correction_provenance,
-                    ) &&
-                      (() => {
-                        const provenance = detail.organization_review
-                          .correction_provenance as unknown[];
-                        const reason = [...provenance]
-                          .reverse()
-                          .map((item) => record(item)?.reason)
-                          .find(
-                            (item): item is string =>
-                              typeof item === "string" && !!item.trim(),
-                          );
-                        return reason ? (
-                          <p>{t("documentInspector.projectCorrectionReason")}{" "}{reason}</p>
-                        ) : null;
-                      })()}
-                    {typeof detail.organization_review?.project_scope ===
-                      "string" && (
-                      <p>
-                        {t("documentInspector.projectScope")}{" "}
-                        {detail.organization_review.project_scope ||
-                          t("documentInspector.unspecified")}
-                      </p>
-                    )}
-                    {detail.evidence
-                      .filter(
-                        (e) =>
-                          !Array.isArray(
-                            detail.organization_review?.evidence_ids,
-                          ) ||
-                          detail.organization_review.evidence_ids.includes(
-                            e.evidence_id,
-                          ),
-                      )
-                      .slice(0, 3)
-                      .map((e) => (
-                        <EvidencePassage key={e.evidence_id} e={e} onShowPage={showOnPage} />
-                      ))}
-                  </details>
-                )}
-              </Tabs.Content>
-              <Tabs.Content value="connections">
-                <h3>{t("documentInspector.documentConnections")}</h3>
-                {historical ? (
-                  <p className="secondary">
-                    {t("documentInspector.currentLinksAreNotHistorical")}</p>
-                ) : (
-                  <>
-                    {!detail.connections.length && (
-                      <p className="secondary">
-                        {t("documentInspector.noValidatedConnectionsForThis")}</p>
-                    )}
-                    {detail.connections.map((l) => (
-                      <button
-                        className="connection-row"
-                        key={linkKey(l)}
-                        onClick={() => p.onLink(l)}
-                      >
-                        <Link2 size={18} />
-                        <span>
-                          <strong>
-                            {l.source_filename}{" "}
-                            {["supports", "contradicts"].includes(l.relation)
-                              ? "→"
-                              : t("documentInspector.and")}{" "}
-                            {l.target_filename}
-                          </strong>
-                          <small>
-                            {l.relation} · {l.source_version} / {l.version}
-                          </small>
-                        </span>
-                      </button>
-                    ))}
-                    {p.link && (
-                      <section className="link-evidence">
-                        <h3>
-                          {p.link.relation[0].toUpperCase() +
-                            p.link.relation.slice(1)}
-                        </h3>
-                        <p className="secondary">
-                          {p.link.source_filename} ({p.link.source_version}){" "}
-                          {["supports", "contradicts"].includes(p.link.relation)
-                            ? "→"
-                            : t("documentInspector.and")}{" "}
-                          {p.link.target_filename} ({p.link.version})
-                        </p>
-                        {p.visibleIds &&
-                          [p.link.source_document_id, p.link.document_id].some(
-                            (id) => !p.visibleIds!.includes(id),
-                          ) && (
-                            <p className="secondary">
-                              {t("documentInspector.aLinkedEndpointIsOutside")}</p>
-                          )}
-                        <ConnectionProvenance
-                          link={p.link}
-                          showClaims={false}
-                        />
-                        {linkError ? (
-                          <p role="alert">{linkError}</p>
-                        ) : !linkDetail ? (
-                          <p role="status">{t("documentInspector.loadingSupportingPassages")}</p>
-                        ) : (
-                          <>
-                            {(() => {
-                              const extra = p.link?.additional_evidence?.[0];
-                              const proof = record(
-                                p.link?.proof ?? extra?.proof,
-                              );
-                              const sourceClaim = namedValue(
-                                proof?.source,
-                                "text",
-                              );
-                              const targetClaim = namedValue(
-                                proof?.target,
-                                "text",
-                              );
-                              return sourceClaim && targetClaim ? (
-                                <details className="link-claim-proof">
-                                  <summary>
-                                    {extra
-                                      ? t("documentInspector.additionalCheckedReference")
-                                      : t("documentInspector.claimsUsedForThisConnection")}
-                                  </summary>
-                                  <p className="secondary">
-                                    {t("documentInspector.theConnectionWasCheckedAgainst")}</p>
-                                  <p>
-                                    <strong>{t("documentInspector.sourceClaim")}</strong>
-                                    <br />
-                                    {sourceClaim}
-                                  </p>
-                                  <p>
-                                    <strong>{t("documentInspector.targetClaim")}</strong>
-                                    <br />
-                                    {targetClaim}
-                                  </p>
-                                </details>
-                              ) : null;
-                            })()}
-                            <h4>{t("documentInspector.sourcePassage")}</h4>
-                            {linkDetail.source.map((e) => (
-                              <EvidencePassage key={e.evidence_id} e={e} />
-                            ))}
-                            <h4>{t("documentInspector.targetPassage")}</h4>
-                            {linkDetail.target.map((e) => (
-                              <EvidencePassage key={e.evidence_id} e={e} />
-                            ))}
-                            <button
-                              className="link-button"
-                              onClick={() =>
-                                p.onSelect({
-                                  document_id:
-                                    p.link!.source_document_id ===
-                                    doc.document_id
-                                      ? p.link!.document_id
-                                      : p.link!.source_document_id,
-                                  version:
-                                    p.link!.source_document_id ===
-                                    doc.document_id
-                                      ? p.link!.version
-                                      : p.link!.source_version,
-                                  filename:
-                                    p.link!.source_document_id ===
-                                    doc.document_id
-                                      ? p.link!.target_filename
-                                      : p.link!.source_filename,
-                                  mime_type: "application/octet-stream",
-                                })
-                              }
-                            >
-                              {t("documentInspector.viewConnectedFile")}</button>
-                          </>
-                        )}
-                      </section>
-                    )}
-                  </>
-                )}
               </Tabs.Content>
             </>
           )}

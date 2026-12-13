@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { api, folderCounts, type Doc } from "../../../shared/api/client";
+import { folderCounts, moveDocuments, relocateFolder, type Doc } from "../../../shared/api/client";
 import "./organization.css";
 import { useT } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
 import { usePathLabels } from "../../../shared/host";
 export type OrganizationTarget =
-  | { action: "rename-folder" | "move-folder"; folder: string }
-  | { action: "move-documents"; docs: Doc[] };
+  | { action: "rename" | "move"; folder: string }
+  | { action: "move-files"; docs: Doc[] };
 export default function OrganizationDialog(p: {
   target?: OrganizationTarget;
   folders: Record<string, number>;
@@ -27,12 +27,12 @@ export default function OrganizationDialog(p: {
   useEffect(() => {
     setError("");
     setValue(
-      p.target?.action === "rename-folder"
+      p.target?.action === "rename"
         ? p.target.folder.split(" / ").at(-1)!
         : "",
     );
   }, [p.target]);
-  const rename = p.target?.action === "rename-folder";
+  const rename = p.target?.action === "rename";
   return (
     <Dialog.Root
       open={!!p.target}
@@ -62,19 +62,20 @@ export default function OrganizationDialog(p: {
               setError("");
               try {
                 const t = p.target;
-                const body =
-                  t.action === "move-documents"
-                    ? {
-                        folder: value,
-                        documents: t.docs.map((d) => ({
-                          document_id: d.document_id,
-                          expected_version: d.version,
-                        })),
-                      }
-                    : t.action === "rename-folder"
-                      ? { folder: t.folder, name: value }
-                      : { folder: t.folder, destination: value };
-                await p.onDone(await api(t.action, body));
+                const dest = value.split("/").map((part) => part.trim()).filter(Boolean).join(" / ");
+                if (t.action === "move-files") {
+                  await moveDocuments(t.docs, () => dest);
+                  await p.onDone({ folder: dest });
+                } else {
+                  // A rename keeps the folder's parent; a move puts the folder under the destination.
+                  const last = t.folder.split(" / ").at(-1)!;
+                  const parent = t.folder.split(" / ").slice(0, -1).join(" / ");
+                  const to = t.action === "rename"
+                    ? (parent ? parent + " / " : "") + dest
+                    : (dest ? dest + " / " : "") + last;
+                  await relocateFolder(t.folder, to);
+                  await p.onDone({ paths: { from: t.folder, to }, folder: to });
+                }
                 p.onClose();
               } catch (e) {
                 setError((e as Error).message);
@@ -92,7 +93,7 @@ export default function OrganizationDialog(p: {
                 onChange={(e) => setValue(e.target.value)}
                 list={rename ? undefined : "folder-destinations"}
                 placeholder={
-                  p.target?.action === "move-documents"
+                  p.target?.action === "move-files"
                     ? t("organizationDialog.emptyForUnfiled")
                     : t("organizationDialog.emptyForLibraryRoot")
                 }
@@ -105,7 +106,7 @@ export default function OrganizationDialog(p: {
                   <option key={f} value={f} label={paths.label(f) !== f ? paths.label(f) : undefined} />
                 ))}
             </datalist>
-            {p.target && p.target.action !== "move-documents" && paths.label(p.target.folder) !== p.target.folder && (
+            {p.target && p.target.action !== "move-files" && paths.label(p.target.folder) !== p.target.folder && (
               <p className="secondary">{t("organizationDialog.editing", { name: paths.label(p.target.folder) })}</p>
             )}
             {!rename && (

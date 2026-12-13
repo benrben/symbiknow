@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { usePathLabels } from "../../../shared/host";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Image as ImageIcon, MoreHorizontal, ArrowUp, ArrowDown, CheckSquare, Eye, ExternalLink, Download, FilePlus2, FolderInput, History, Trash2 } from "lucide-react";
 import { DocumentIcon as FileText } from "../../../shared/components/KnowledgeIcons";
 import {
-  api,
   title,
   kind,
   formatLabel,
@@ -13,7 +12,6 @@ import {
   type Doc,
 } from "../../../shared/api/client";
 import ContentCard from "./ContentCard";
-import { AnswerMark } from "../../search/components/AnswerMark";
 import { WrittenBy } from "../../brain/WrittenBy";
 import "./file-list.css";
 import { useT, kindWord } from "../../../shared/words";
@@ -30,8 +28,8 @@ export default function FileList(p: {
   onEvidence: (d: Doc) => void;
   onQuickLook?: (d: Doc) => void;
   search?: boolean;
-  query?: string;
-  evaluate?: boolean;
+  /** Marks the matched words in a search result's lines. */
+  highlight?: RegExp;
   layout: "list" | "grid";
   scope?: string;
   sort: string;
@@ -46,14 +44,6 @@ export default function FileList(p: {
   const paths = usePathLabels();
   const portalContainer = usePortalContainer();
   const [context, setContext] = useState("");
-  const hoverRead = useRef<{ timer: ReturnType<typeof setTimeout>; controller: AbortController } | undefined>(undefined);
-  const cancelHover = () => {
-    if (!hoverRead.current) return;
-    clearTimeout(hoverRead.current.timer);
-    hoverRead.current.controller.abort();
-    hoverRead.current = undefined;
-  };
-  useEffect(() => cancelHover, []);
   const actions = (d: Doc) => (
     <Menu.Root
       open={context === d.document_id}
@@ -122,12 +112,11 @@ export default function FileList(p: {
       default: return t("fileList.organizationStatus", { status: d.organization_status.replaceAll("_", " ") });
     }
   };
-  const answers = (d: Doc) => p.search && p.evaluate && d.answer_check?.status === "answers" ? t("fileList.answersTheQuestion") : "";
   const fileButton = (d: Doc) => (
     <button
       className="file-select"
       aria-label={t("fileList.selectFile", { name: d.filename })}
-      aria-description={[t("fileList.originalSaved"), searchStatus(d), organizationStatus(d), answers(d)].filter(Boolean).join(" · ")}
+      aria-description={[t("fileList.originalSaved"), searchStatus(d), organizationStatus(d)].filter(Boolean).join(" · ")}
       title={d.filename}
       aria-pressed={p.selectedIds.includes(d.document_id)}
       onClick={(e) => p.onSelect(d, e)}
@@ -164,7 +153,6 @@ export default function FileList(p: {
           <span>{searchStatus(d)}</span>
         </small>
         {organizationStatus(d) && <small className="file-organization-status" data-state="waiting">{organizationStatus(d)}</small>}
-        {p.search && p.evaluate && <AnswerMark doc={d} onEvidence={() => p.onEvidence(d)} />}
         {p.search && <WrittenBy record={d} />}
       </span>
   );
@@ -186,17 +174,6 @@ export default function FileList(p: {
     </time>
   );
   const rowEvents = (d: Doc) => ({
-    onPointerEnter: () => {
-      cancelHover();
-      const controller = new AbortController();
-      // Moving through rows is not an intent to read every original. Keep one
-      // short hover prefetch and share its request with an actual reader open.
-      const timer = setTimeout(() => {
-        void api("document?id=" + d.document_id + "&version=" + d.version + "&section=summary", undefined, controller.signal).catch(() => {});
-      }, 200);
-      hoverRead.current = { timer, controller };
-    },
-    onPointerLeave: cancelHover,
     onClick: (e: MouseEvent) => {
       if (!(e.target as HTMLElement).closest("button,a")) p.onSelect(d, e);
     },
@@ -287,7 +264,7 @@ export default function FileList(p: {
               aria-selected={p.selectedIds.includes(d.document_id)}
               {...rowEvents(d)}
             >
-              <td>{fileButton(d)}{fileStatus(d)}{p.search && <div className="search-row-excerpt"><ContentCard doc={d} search evaluate={p.evaluate} query={p.query} compactPreview /></div>}</td>
+              <td>{fileButton(d)}{fileStatus(d)}{p.search && <div className="search-row-excerpt"><ContentCard doc={d} search highlight={p.highlight} compactPreview /></div>}</td>
               <td className="folder-cell">
                 <span className="file-folder" title={d.folder ? paths.label(d.folder) : d.folder}>
                   {folderLabel(d)}
@@ -329,8 +306,7 @@ export default function FileList(p: {
             <ContentCard
               doc={d}
               search={!!p.search}
-              evaluate={p.evaluate}
-              query={p.query}
+              highlight={p.highlight}
               compactPreview
             />
             <span className="file-card-meta">

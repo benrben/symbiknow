@@ -3,7 +3,6 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type CSSP
 import { setApiBase } from "./runtime";
 import { RootContext } from "../shared/root";
 import { WordsProvider, useT, type BrainWords } from "../shared/words";
-import { FeaturesContext } from "../shared/features";
 import { defaultWords, packageWords } from "./words";
 import BrainShell from "./BrainShell";
 import { BRAIN_VIEWS, type BrainView } from "../features/brain/types";
@@ -44,7 +43,7 @@ export type BrainAppProps = {
   isRulesFile?: (doc: { filename: string; folder?: string }) => boolean;
   /**
    * The simple layout: the home is the search box and the newest notes grouped by place, the tabs are Library and Organization,
-   * and Focus, What changed, Freshness and Transfers sit under "More". Off by default (the full layout).
+   * and Transfers sits under "More". Off by default (the full layout).
    */
   simpleView?: boolean;
   /** For `simpleView`: the heading a note is grouped under, given its folder. Default: the folder itself (shown through `pathLabels`). */
@@ -105,7 +104,6 @@ export function BrainApp(props: BrainAppProps) {
   return (
     <div ref={setRoot} className={"brain-root" + (className ? " " + className : "")} style={themeStyle} lang={locale}>
       <RootContext.Provider value={root}>
-        <FeaturesContext.Provider value={features}>
         <HostContext.Provider value={host}>
         <WordsProvider words={allWords} locale={locale} brandLogoSrc={logoSrc}>
           {root && (
@@ -115,10 +113,8 @@ export function BrainApp(props: BrainAppProps) {
           )}
         </WordsProvider>
         </HostContext.Provider>
-        </FeaturesContext.Provider>
       </RootContext.Provider>
     </div>
   );
 }
 export { defaultWords };
-const features = { connections: false, imagine: false };

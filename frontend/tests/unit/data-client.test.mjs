@@ -54,19 +54,20 @@ test('out of order library responses cannot roll the observed revision backward'
   old.resolve(reply(version('old')));
   await assert.rejects(stale,{name:'AbortError'});
 });
-test('search and nonfinal upload chunks keep unchanged preview reuse',async()=>{
+test('a search keeps unchanged preview reuse, a saved file does not',async()=>{
   invalidateResponses('read-only-post');let cards=0;
   globalThis.fetch=async url=>{if(url.includes('/card?'))cards++;return reply({evidence:[{text:'current'}]});};
   await api('card?id=stable&version=v1');
   await api('search',{query:'word'});
-  await api('upload',{files:[{total_size:100,final:false}]});
   await api('card?id=stable&version=v1');assert.equal(cards,1);
+  await api('upload',{filename:'a.txt',content_base64:''});
+  await api('card?id=stable&version=v1');assert.equal(cards,2);
 });
-test('a lost final upload response invalidates potentially committed previews',async()=>{
+test('a lost upload response invalidates potentially committed previews',async()=>{
   invalidateResponses('lost-response');let cards=0;
   globalThis.fetch=async url=>{if(url.includes('/upload'))throw new Error('connection lost');cards++;return reply({evidence:[{text:'version'}]});};
   await api('card?id=committed&version=v1');
-  await assert.rejects(api('upload',{files:[{total_size:100,final:true}]}),/connection lost/);
+  await assert.rejects(api('upload',{filename:'a.txt',content_base64:''}),/connection lost/);
   await api('card?id=committed&version=v1');assert.equal(cards,2);
 });
 test('each coalesced and retained consumer owns a private response',async()=>{

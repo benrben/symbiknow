@@ -9,9 +9,8 @@ import "./demo.css";
 const exampleWords: Partial<BrainWords> = {
   "sidebar.brandName": "Brain",
   "nav.library": "Library",
-  "nav.search": "Search and ask",
-  "nav.focus": "Focus",
-  "transfers.intro": "Bring files into the Brain, or take a whole folder out as one archive.",
+  "nav.search": "Search",
+  "transfers.intro": "Bring files into the Brain.",
 };
 // ?words=probe shows the key of every word instead of its text, to find any text that is not from the words object.
 const probeWords = Object.fromEntries(Object.keys(defaultWords).map((key) => [key, "«" + key + "»"])) as Partial<BrainWords>;

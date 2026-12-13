@@ -28,7 +28,6 @@ import {
 } from "../../../shared/api/client";
 import { preferenceKey, readSaved, save, usePreference } from "../../../shared/presentation/format";
 import type { SelectionEvent } from "./FileList";
-import { AnswerMark } from "../../search/components/AnswerMark";
 import ContentCard from "./ContentCard";
 function FolderNode({ data }: NodeProps) {
   return (
@@ -134,8 +133,7 @@ function DocumentNode({ data }: NodeProps) {
           doc={d}
           compactPreview
           search={!!data.search && !!data.matched}
-          evaluate={!!data.evaluate}
-          query={String(data.query || "")}
+          highlight={data.highlight as RegExp | undefined}
         />
       </div>
       <div className="canvas-meta">
@@ -146,7 +144,6 @@ function DocumentNode({ data }: NodeProps) {
         data.matched ? (
           <div className="canvas-answer">
             <small>#{Number(data.rank)}</small>
-            {!!data.evaluate && <AnswerMark doc={d} onEvidence={data.evidence as () => void} />}
           </div>
         ) : (
           <small className="context-label">Related context</small>
@@ -285,9 +282,7 @@ export default function LibraryCanvas(p: {
   onQuickLook: (d: Doc) => void;
   onLink: (l: Link) => void;
   search?: boolean;
-  query?: string;
-  evaluate?: boolean;
-  unavailable?: boolean;
+  highlight?: RegExp;
   matchedIds?: string[];
   searchKey?: string;
   libraryId: string;
@@ -701,9 +696,7 @@ export default function LibraryCanvas(p: {
                 search: p.search,
                 matched: matched.includes(d.document_id),
                 rank: matched.indexOf(d.document_id) + 1,
-                evaluate: p.evaluate,
-                query: p.query,
-                unavailable: p.unavailable,
+                highlight: p.highlight,
                 select: (e?: SelectionEvent) => p.onSelect(d, e),
                 open: () => p.onOpen(d),
                 evidence: () => p.onEvidence(d),
@@ -730,9 +723,7 @@ export default function LibraryCanvas(p: {
     p.selectedIds,
     p.search,
     searchCollapsed,
-    p.evaluate,
-    p.query,
-    p.unavailable,
+    p.highlight,
     p.matchedIds,
     layout.positions,
     layout.overviewPositions,

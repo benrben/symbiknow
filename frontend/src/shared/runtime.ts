@@ -9,9 +9,6 @@ export const runtime = {
   writeHeaders: { "X-Symbiknow-UI": "1" } as Record<string, string>,
   /** Prefix of every localStorage key the UI keeps. */
   storagePrefix: "symbiknow.v2",
-  /** The worker that hashes a file before upload. */
-  createHashWorker: (): Worker =>
-    new Worker(new URL("./api/hash.worker.ts", import.meta.url), { type: "module" }),
 };
 
 /** `${apiBase}/<path>` */

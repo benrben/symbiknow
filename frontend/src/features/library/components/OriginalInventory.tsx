@@ -2,16 +2,12 @@ import { useEffect, useState } from "react";
 import { usePathLabels } from "../../../shared/host";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import {
-  api,
-  indexingLabel,
-  waitForJob,
-  type Doc,
-  type Job,
-  type InventoryPage as Page,
-  type TaxonomyFacet as Facet,
-  type TaxonomyPage as Taxonomy,
-} from "../../../shared/api/client";
+import { api, indexingLabel, type Doc } from "../../../shared/api/client";
+import type {
+  InventoryPage as Page,
+  TaxonomyFacet as Facet,
+  TaxonomyPage as Taxonomy,
+} from "../../../shared/api/contracts.generated";
 import "./audit-clarity.css";
 import { useT, type WordKey } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
@@ -24,12 +20,7 @@ const names = {
   status: "statuses",
 };
 
-async function read<T>(path: string, signal: AbortSignal): Promise<T> {
-  const reply = await api<T | Job<T>>(path, undefined, signal);
-  return reply && typeof reply === "object" && "job_id" in reply
-    ? await waitForJob(reply as Job<T>, signal)
-    : (reply as T);
-}
+const read = <T,>(path: string, signal: AbortSignal) => api<T>(path, undefined, signal);
 
 export default function OriginalInventory(p: {
   open: boolean;

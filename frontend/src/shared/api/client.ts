@@ -1,14 +1,11 @@
-import type { JobResponse } from "./contracts.generated";
 import { runtime, apiUrl } from "../runtime";
 export { rebaseServerUrl as rebaseUrl } from "../runtime";
 import { tNow as t, type T, type WordKey } from "../words";
 import { useSyncExternalStore } from "react";
-import type { Doc, Evidence, Link, Library, CardPreview, LineNote, NotesPage, FactChangeCounts } from "./contracts.generated.ts";
+import type { Doc, Evidence, Link, Library } from "./contracts.generated.ts";
 export type {
   DocumentReference, EvidenceReference, ProcessingDescriptor, RevisionToken,
-  Evidence, SearchAnswer, AnswerCheck, LineNote, NotesPage, Link, Doc, Library, Detail, CardPreview,
-  SearchResponse, VersionsPage, LinkEvidence, FactChange, FactChangeCounts, FactChanges,
-  InventoryDocument, InventoryPage, TaxonomyFacet, TaxonomyPage, OrganizationHistoryPage,
+  Evidence, SearchAnswer, AnswerCheck, Link, Doc, Library, Detail, CardPreview, SearchResponse, VersionsPage, LinkEvidence,
 } from "./contracts.generated.ts";
 
 export function folderCounts(leaves: Record<string, number>) {
@@ -48,6 +45,7 @@ export function indexingLabel(status?: string, translate: T = t) {
     failed: "indexing.failed",
     disabled: "indexing.disabled",
     needs_description: "indexing.needsDescription",
+    needs_ocr: "indexing.needsOcr",
   } as Record<string, WordKey>)[status || ""] || "indexing.unknown";
   return translate(key);
 }
@@ -142,23 +140,6 @@ function consume<T>(request: SharedRequest, signal?: AbortSignal): Promise<T> {
     if (!request.consumers && !request.settled) request.controller.abort();
   });
 }
-export type Job<T> = Omit<JobResponse, "result"> & { result?: T };
-export async function waitForJob<T>(job: Job<T>, signal?: AbortSignal, progress?: (value: T) => void): Promise<T> {
-  let delay = 25;
-  for (;;) {
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    if (job.status === "completed" && job.result === undefined) {
-      job = await api<Job<T>>("job?id=" + encodeURIComponent(job.job_id), undefined, signal);
-      continue;
-    }
-    if (job.result) progress?.(job.result);
-    if (job.status === "completed") return job.result as T;
-    if (job.status === "failed") throw new Error(job.error || t("client.jobFailed"));
-    await abortable(new Promise(resolve => setTimeout(resolve, delay)), signal);
-    delay = Math.min(3000, delay * 2);
-    job = await api<Job<T>>("job?id=" + encodeURIComponent(job.job_id), undefined, signal);
-  }
-}
 function canonicalRequest(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalRequest);
   if (value && typeof value === "object")
@@ -174,10 +155,9 @@ export async function api<T>(
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const operation = action.split("?")[0];
   const post = args !== undefined;
-  const read = !post || ["search", "ask", "statuses"].includes(operation);
-  const files = (args as { files?: { final?: boolean; total_size?: number }[] } | undefined)?.files;
-  const mayPublish = post && !["search", "statuses", "bulk-download", "agent-models", "agent-sessions"].includes(operation)
-    && (operation !== "upload" || !!files?.some((file) => file.total_size === undefined || file.final === true));
+  const read = !post || operation === "search";
+  // Every other POST changes the library: what was read before is stale once it lands.
+  const mayPublish = post && operation !== "search";
   if (mayPublish) invalidateResponses();
   const key = JSON.stringify([readRevision, action, canonicalRequest(args)]);
   const cacheable = !post && /^(card|document)\?/.test(action);
@@ -200,14 +180,10 @@ export async function api<T>(
       } : {}),
     });
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ error: t("client.requestFailed") }));
-      throw new Error(error.error);
+      const error = await response.json().catch(() => ({ error: response.status === 413 ? t("client.tooLarge") : t("client.requestFailed") }));
+      throw new Error(error.error || t("client.requestFailed"));
     }
-    let value = await response.json();
-    // Search displays retrieval progress explicitly. Mutations retain their
-    // existing result contract while the server performs them as durable jobs.
-    if (value?.job_id && operation !== "job" && !["search", "ask"].includes(operation))
-      value = await waitForJob(value, read ? controller.signal : signal);
+    const value = await response.json();
     if (read && controller.signal.aborted)
       throw new DOMException("Aborted", "AbortError");
     if (cacheable && revision !== readRevision)
@@ -258,32 +234,25 @@ export function kind(d: Doc) {
 }
 export const fileUrl = (d: Doc, download = false) =>
   apiUrl(`${download ? "download" : "original"}?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}`);
-export const thumbnailUrl = (d: Pick<Doc, "document_id" | "version">) =>
-  apiUrl(`thumbnail?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}`);
-export const pdfPageUrl = (d: Pick<Doc, "document_id" | "version">, page: number) =>
-  apiUrl(`pdf-page?id=${encodeURIComponent(d.document_id)}&version=${encodeURIComponent(d.version)}&page=${page}`);
-export function location(e: Evidence) {
+/** A passage the search found: the extra fields only the brain's search sends. */
+export type SearchEvidence = Evidence & { match_text?: string; line_number?: number };
+/** What the brain's `search` action answers. */
+export type SearchReply = {
+  query: string;
+  mode: string;
+  status?: string;
+  total_matches: number;
+  truncated: boolean;
+  elapsed_ms: number;
+  matches: Doc[];
+};
+export function location(e: SearchEvidence) {
   const page = e.provenance.page ?? e.provenance.pages?.[0]?.page_no;
-  return page
-    ? t("client.pageNumber", { page })
-    : e.provenance.headings?.join(" › ") || t("client.passage");
+  if (page) return t("client.pageNumber", { page });
+  const headings = e.provenance.headings?.join(" › ");
+  if (headings) return headings;
+  return e.line_number ? t("client.lineNumber", { line: e.line_number }) : t("client.passage");
 }
-export function hashFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const worker = runtime.createHashWorker();
-    worker.onmessage = ({ data }) => {
-      worker.terminate();
-      if (data.error) reject(new Error(data.error));
-      else resolve(data.digest);
-    };
-    worker.onerror = () => {
-      worker.terminate();
-      reject(new Error(t("client.hashingFailed")));
-    };
-    worker.postMessage(file);
-  });
-}
-
 export function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
@@ -299,15 +268,8 @@ export function sameValue(a: unknown, b: unknown): boolean {
   );
 }
 
-export type UploadWarning = {
-  code: string;
-  document_id: string;
-  version: string;
-  filename: string;
-  reason: string;
-  message?: string;
-};
-export type UploadReceipt = Doc & { stored: boolean; warnings?: UploadWarning[]; error?: string };
+/** What `upload` answers: the saved file. The brain reads it before it answers, so `status` is final. */
+export type UploadReceipt = Doc;
 
 const IMAGE_SUFFIX = /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i;
 /** Raster images are stored as uploaded and are searchable only through their description (text-only search). */
@@ -322,80 +284,80 @@ export function describeImage(doc: Pick<Doc, "document_id" | "version">, descrip
     document_id: doc.document_id,
     expected_version: doc.version,
     description,
-    request_id: crypto.randomUUID(),
   });
 }
 
-export type NoteStatus = "open" | "applied" | "rejected" | "orphan" | "all";
-/** Notes on lines for one file, or for the whole library when no id is given. */
-export function fetchNotes(id: string | undefined, status: NoteStatus = "open", signal?: AbortSignal) {
-  const params = new URLSearchParams({ status, limit: "200" });
-  if (id) params.set("id", id);
-  return api<NotesPage>("notes?" + params, undefined, signal);
+function base64Of(bytes: Uint8Array) {
+  let raw = "";
+  for (let i = 0; i < bytes.length; i += 8192)
+    raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(raw);
 }
-/** Records a person's check of one note. The reason is required. */
-export function checkNote(noteId: string, outcome: "applied" | "rejected", reason: string) {
-  return api<LineNote>("check-note", { note_id: noteId, outcome, reason });
-}
-
+/** Saves a file as one request: a new file, or (with `id` and `expected`) a new version of an existing one. */
 export async function uploadFile(
   file: File,
   onProgress: (n: number) => void,
-  options: { id?: string; expected?: string; requestId?: string; description?: string } = {},
-  limits = { max_file_bytes: 268435456, max_chunk_bytes: 262144 },
+  options: { id?: string; expected?: string; description?: string; folder?: string } = {},
+  limits = { max_file_bytes: 268435456 },
 ) {
   if (file.size > limits.max_file_bytes)
     throw new Error(t("client.fileTooLarge", { mib: limits.max_file_bytes / 1048576 }));
-  const hash = await hashFile(file);
-  const request_id = options.requestId || crypto.randomUUID();
-  let result: UploadReceipt | undefined;
-  for (
-    let offset = 0;
-    offset < file.size || offset === 0;
-    offset += limits.max_chunk_bytes
-  ) {
-    const bytes = new Uint8Array(
-      await file.slice(offset, offset + limits.max_chunk_bytes).arrayBuffer(),
-    );
-    let raw = "";
-    for (let i = 0; i < bytes.length; i += 8192)
-      raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    const args = {
-      filename: file.name,
-      mime_type: file.type || undefined,
-      request_id,
-      document_id: options.id,
-      expected_version: options.expected,
-      description: options.description || undefined,
-      content_base64: btoa(raw),
-      offset,
-      total_size: file.size,
-      sha256: hash,
-      final: offset + bytes.length === file.size,
-    };
-    // Retry the identical chunk/request receipt after a transient lost response.
-    let reply:
-      { files: UploadReceipt[] } | undefined;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        reply = await api("upload", { files: [args] });
-        break;
-      } catch (e) {
-        if (attempt) throw e;
-        await new Promise((resolve) => setTimeout(resolve, 300));
-      }
+  onProgress(0);
+  const content_base64 = base64Of(new Uint8Array(await file.arrayBuffer()));
+  const receipt = await api<UploadReceipt>("upload", {
+    filename: file.name,
+    mime_type: file.type || undefined,
+    document_id: options.id,
+    expected_version: options.expected,
+    description: options.description || undefined,
+    folder: options.folder,
+    content_base64,
+  });
+  onProgress(100);
+  return receipt;
+}
+
+/** The documents under a folder (the folder itself and every folder below it), each with its full record. */
+export async function documentsUnder(folder: string, signal?: AbortSignal) {
+  const found: Doc[] = [];
+  let cursor: string | undefined;
+  do {
+    const query = new URLSearchParams({ folder });
+    if (cursor) query.set("cursor", cursor);
+    const page = await api<Library>("library?" + query, undefined, signal);
+    found.push(...page.documents);
+    cursor = page.has_more ? page.next_cursor || undefined : undefined;
+  } while (cursor);
+  return found.filter((d) => d.folder === folder || (d.folder ?? "").startsWith(folder + " / "));
+}
+/** Puts files in folders, one after another ("" is unfiled); stops at the first that fails and says how far it got. */
+export async function moveDocuments<T extends Pick<Doc, "document_id">>(docs: T[], folderFor: (doc: T) => string) {
+  let moved = 0;
+  try {
+    for (const doc of docs) {
+      await api<Doc>("organization-correction", { document_id: doc.document_id, folder: folderFor(doc) });
+      moved++;
     }
-    let item = reply!.files[0];
-    if ((item as unknown as Job<Doc>).job_id) item = await waitForJob(item as unknown as Job<typeof item>);
-    if (item.error) throw new Error(item.error);
-    if (item.stored) result = item;
-    onProgress(
-      Math.round(((offset + bytes.length) / Math.max(file.size, 1)) * 100),
-    );
-    if (!file.size) break;
+  } catch (e) {
+    throw new Error(t("client.movedPartly", { moved, total: docs.length, message: (e as Error).message }));
   }
-  if (!result) throw new Error(t("client.uploadNoReceipt"));
-  return result;
+  return moved;
+}
+/** Removes a folder without losing a file: everything in it and below it goes to Unfiled (the brain's own delete-folder deletes the files). */
+export async function unfileFolder(folder: string) {
+  const docs = await documentsUnder(folder);
+  await moveDocuments(docs, () => "");
+  return docs.length;
+}
+/**
+ * Renames or moves a folder. The brain has no folder record, only a folder on each file, so every file under the folder
+ * gets the new path with the part below the folder kept ("A / B / c" moved from "A / B" to "A / X" becomes "A / X / c").
+ */
+export async function relocateFolder(from: string, to: string) {
+  if (!to || to === from || to.startsWith(from + " / ")) throw new Error(t("client.folderIntoItself"));
+  const docs = await documentsUnder(from);
+  await moveDocuments(docs, (d) => to + (d.folder ?? from).slice(from.length));
+  return { from, to, moved: docs.length };
 }
 
 /** Tokens stay in memory and WebSocket subprotocol headers, never in URLs. */
@@ -405,49 +367,38 @@ export function assistantSocket(session: { session_id: string; token: string }):
   return new WebSocket(url, ["symbiknow-assistant", `token.${session.token}`]);
 }
 
-export async function prepareOriginal(doc: Doc, signal?: AbortSignal) {
-  await api("original-ready?id=" + encodeURIComponent(doc.document_id) + "&version=" + encodeURIComponent(doc.version), undefined, signal);
-}
-/** Read ready originals in one round trip; prepare only when the server asks. */
+/** Reads a text original in one request; a file past 2 MiB is not previewed. */
 export async function readOriginalText(doc: Doc, signal?: AbortSignal) {
   const limit = 2 * 1024 * 1024;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetch(fileUrl(doc), { signal });
-    if (response.status === 202) {
-      await waitForJob(await response.json() as Job<unknown>, signal);
-      continue;
-    }
-    if (!response.ok) {
-      const result = await response.json().catch(() => ({}));
-      throw new Error(result.error || t("client.previewUnavailable"));
-    }
-    if (Number(response.headers.get("Content-Length")) > limit) {
-      await response.body?.cancel();
-      throw new Error(t("client.textTooLarge"));
-    }
-    // Enforce the preview bound even when the server streams without a length.
-    const reader = response.body?.getReader();
-    if (!reader) return "";
-    const decoder = new TextDecoder();
-    const parts: string[] = [];
-    let bytes = 0;
-    try {
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) return parts.join("") + decoder.decode();
-        bytes += chunk.value.byteLength;
-        if (bytes > limit) {
-          await reader.cancel();
-          throw new Error(t("client.textTooLarge"));
-        }
-        parts.push(decoder.decode(chunk.value, { stream: true }));
-      }
-    } finally { reader.releaseLock(); }
+  const response = await fetch(fileUrl(doc), { signal });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error || t("client.previewUnavailable"));
   }
-  throw new Error(t("client.originalNotReady"));
+  if (Number(response.headers.get("Content-Length")) > limit) {
+    await response.body?.cancel();
+    throw new Error(t("client.textTooLarge"));
+  }
+  // Enforce the preview bound even when the server streams without a length.
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  const parts: string[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return parts.join("") + decoder.decode();
+      bytes += chunk.value.byteLength;
+      if (bytes > limit) {
+        await reader.cancel();
+        throw new Error(t("client.textTooLarge"));
+      }
+      parts.push(decoder.decode(chunk.value, { stream: true }));
+    }
+  } finally { reader.releaseLock(); }
 }
-export async function downloadOriginal(doc: Doc) {
-  await prepareOriginal(doc);
+export function downloadOriginal(doc: Doc) {
   window.location.assign(fileUrl(doc, true));
 }
 
@@ -467,32 +418,3 @@ export function writtenByOf(record: unknown): WrittenBy | undefined {
   const w = value as WrittenBy;
   return w.key || w.actor || w.factory || w.job || w.agent || w.person ? w : undefined;
 }
-
-export type FocusPassage = { evidence_id: string; text: string };
-export type FocusNote = { id: string; line: string; line_number: number; kind: string; message: string; author: string; written_by?: WrittenBy };
-export type FocusDocument = {
-  document_id: string; version: string; filename: string;
-  passages: FocusPassage[]; open_notes: FocusNote[]; written_by?: WrittenBy;
-};
-export type FocusResult = { task: string; documents: FocusDocument[] };
-/** The most related files and passages for a task sentence, with the open notes on them. */
-export const fetchFocus = (task: string, limit = 5, signal?: AbortSignal) =>
-  api<FocusResult>("focus?" + new URLSearchParams({ task, limit: String(limit) }), undefined, signal);
-
-export type AffectedLine = {
-  document_id: string; version: string; filename: string; line: string; line_number: number;
-  details: string[]; similarity?: number;
-};
-/** Every current line that still states what `old` said and `new` would not. Saves nothing. */
-export const fetchImagine = (oldLine: string, newLine: string, signal?: AbortSignal) =>
-  api<{ lines: AffectedLine[] }>("imagine?" + new URLSearchParams({ old: oldLine, new: newLine }), undefined, signal);
-
-export type ChangedVersion = {
-  document_id: string; version: string; previous?: string; filename: string;
-  counts: Partial<FactChangeCounts>; changed: { old: string; new: string }[]; notes_created: number;
-  written_by?: WrittenBy;
-};
-export type ChangedSince = { since: string; versions: ChangedVersion[]; count: number };
-/** Saved versions since a time, each with the facts that changed (old to new). */
-export const fetchChangedSince = (since: string, limit = 50, signal?: AbortSignal) =>
-  api<ChangedSince>("changed-since?" + new URLSearchParams({ since, limit: String(limit) }), undefined, signal);

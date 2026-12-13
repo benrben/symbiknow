@@ -9,7 +9,7 @@ import "./brain.css";
 export default function OrganizationPanel(p: {
   folders: Record<string, number>;
   total: number;
-  onEdit: (action: "rename-folder" | "move-folder", folder: string) => void;
+  onEdit: (action: "rename" | "move", folder: string) => void;
   onDelete: (folder: string, count: number) => void;
   onShow: (folder?: string) => void;
 }) {
@@ -48,8 +48,8 @@ export default function OrganizationPanel(p: {
                 <td>{counts[path]}</td>
                 <td>
                   <div className="brain-table-actions">
-                  <button type="button" onClick={() => p.onEdit("rename-folder", path)} aria-label={t("organization.renameFolder", { name: paths_.label(path) })}><Pencil size={14} aria-hidden="true" /> {t("organization.rename")}</button>
-                  <button type="button" onClick={() => p.onEdit("move-folder", path)} aria-label={t("organization.moveFolder", { name: paths_.label(path) })}><FolderInput size={14} aria-hidden="true" /> {t("organization.move")}</button>
+                  <button type="button" onClick={() => p.onEdit("rename", path)} aria-label={t("organization.renameFolder", { name: paths_.label(path) })}><Pencil size={14} aria-hidden="true" /> {t("organization.rename")}</button>
+                  <button type="button" onClick={() => p.onEdit("move", path)} aria-label={t("organization.moveFolder", { name: paths_.label(path) })}><FolderInput size={14} aria-hidden="true" /> {t("organization.move")}</button>
                   <button type="button" className="menu-danger" onClick={() => p.onDelete(path, counts[path])} aria-label={t("organization.removeFolder", { name: paths_.label(path) })}><Trash2 size={14} aria-hidden="true" /> {t("organization.remove")}</button>
                   </div>
                 </td>

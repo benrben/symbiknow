@@ -44,18 +44,22 @@ test("pathLabels: the folder list, its menus and the folders table print the lab
   assert.doesNotMatch(table, /Organizations \//);
 });
 
+test("the screens are the four the brain's server can serve", () => {
+  assert.deepEqual([...view.BRAIN_VIEWS], ["library", "search", "organization", "transfers"]);
+});
+
 test("simple layout: Library and Organization in the bar, the rest under More", () => {
   const full = view.nav({}, "library", false);
-  assert.match(full, /Focus/);
-  assert.match(full, /Transfers/);
+  for (const shown of ["Library", "Search", "Organization", "Transfers"]) assert.match(full, new RegExp(shown));
+  for (const gone of ["Focus", "What changed", "Freshness"]) assert.doesNotMatch(full, new RegExp(gone));
   assert.doesNotMatch(full, /More/);
   const simple = view.nav({}, "library", true);
   assert.match(simple, /Library/);
   assert.match(simple, /Organization/);
   assert.match(simple, /More/);
-  for (const hidden of ["Focus", "What changed", "Freshness", "Transfers"]) assert.doesNotMatch(simple, new RegExp(hidden));
+  assert.doesNotMatch(simple, /Transfers/);
   // On a screen that lives under More, the trigger says which one.
-  assert.match(view.nav({}, "focus", true), /<span>Focus<\/span>/);
+  assert.match(view.nav({}, "transfers", true), /<span>Transfers<\/span>/);
 });
 
 test("recent notes: grouped by place, newest place first, each heading through pathLabels", () => {

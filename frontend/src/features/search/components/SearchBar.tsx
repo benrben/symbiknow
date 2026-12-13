@@ -3,7 +3,6 @@ import {
   X,
   SlidersHorizontal,
   Upload,
-  Sparkles,
 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState, type RefObject, type ReactNode } from "react";
@@ -11,7 +10,7 @@ import { folderCounts } from "../../../shared/api/client";
 import { useT } from "../../../shared/words";
 import { usePortalContainer } from "../../../shared/root";
 export type Mode = "semantic" | "grep";
-type SearchStyle = Mode | "exact";
+type SearchStyle = "exact" | "grep";
 export default function SearchBar(p: {
   inputRef: RefObject<HTMLInputElement | null>;
   query: string;
@@ -36,14 +35,13 @@ export default function SearchBar(p: {
   const portalContainer = usePortalContainer();
   const [folderQuery, setFolderQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [searchStyle, setSearchStyle] = useState<SearchStyle>(p.mode);
-  const [matchCase, setMatchCase] = useState(true);
+  const [searchStyle, setSearchStyle] = useState<SearchStyle>("exact");
+  const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   useEffect(() => {
-    setSearchStyle((current) => p.mode === "semantic"
-      ? "semantic"
-      : current === "semantic" ? "grep" : current);
-  }, [p.mode]);
+    if (p.evaluate) p.onEvaluate(false);
+    if (p.mode !== "grep") p.onMode("grep");
+  }, [p.evaluate, p.mode]);
   const paths = Object.keys(folderCounts(p.folders))
     .filter((f) => !!f && f.toLowerCase().includes(folderQuery.toLowerCase()))
     .sort();
@@ -64,14 +62,11 @@ export default function SearchBar(p: {
             }
           }}
         >
-          <div className="search-ask-switch" role="group" aria-label={t("searchBar.searchOrAsk")}>
-            <button type="button" aria-pressed={!p.evaluate} onClick={() => p.onEvaluate(false)}><Search size={14}/>{t("searchBar.search")}</button>
-            <button type="button" aria-pressed={p.evaluate} onClick={() => p.onEvaluate(true)}><Sparkles size={14}/>{t("searchBar.ask")}</button>
-          </div>
+          <span className="search-icon" aria-hidden="true"><Search size={14} /></span>
           <input
             ref={p.inputRef}
             aria-label={t("searchBar.searchYourKnowledge")}
-            placeholder={p.evaluate ? t("searchBar.askAQuestionAboutYour") : searchStyle === "exact" ? t("searchBar.searchExactText") : p.mode === "grep" ? t("searchBar.grepInYourPattern") : p.folder ? t("searchBar.searchIn", { folder: p.folder.split(" / ").at(-1) ?? "" }) : t("searchBar.findAnIdeaAFile")}
+            placeholder={searchStyle === "exact" ? t("searchBar.searchExactText") : t("searchBar.grepInYourPattern")}
             value={p.query}
             onChange={(e) => p.onQuery(e.target.value)}
           />
@@ -88,15 +83,14 @@ export default function SearchBar(p: {
           ) : (
             <kbd>{t("searchBar.k")}</kbd>
           )}
-          <button className="search-submit" type="submit" aria-label={p.evaluate ? t("searchBar.ask") : t("searchBar.runSearch")}>↵</button>
+          <button className="search-submit" type="submit" aria-label={t("searchBar.runSearch")}>↵</button>
         </form>
-        {!p.evaluate ? <select className="search-method-select" aria-label={t("searchBar.searchMode")} title={t("searchBar.searchMode")} value={searchStyle} onChange={e => {
+        <select className="search-method-select" aria-label={t("searchBar.searchMode")} title={t("searchBar.searchMode")} value={searchStyle} onChange={e => {
           const next = e.target.value as SearchStyle;
           setSearchStyle(next);
-          p.onMode(next === "semantic" ? "semantic" : "grep");
-        }}><option value="semantic">{t("searchBar.semantic")}</option><option value="exact">{t("searchBar.exactText")}</option><option value="grep">{t("searchBar.advancedGrep")}</option></select>
-          : <span className="ask-method" role="status" title={t("searchBar.askFindsTheBestPassages")}>{t("searchBar.semanticLocalCheck")}</span>}
-        {!p.evaluate && searchStyle === "exact" && <div className="exact-search-options" role="group" aria-label={t("searchBar.exactTextOptions")}>
+          p.onMode("grep");
+        }}><option value="exact">{t("searchBar.exactText")}</option><option value="grep">{t("searchBar.advancedGrep")}</option></select>
+        {searchStyle === "exact" && <div className="exact-search-options" role="group" aria-label={t("searchBar.exactTextOptions")}>
           <label><input type="checkbox" checked={matchCase} onChange={e => setMatchCase(e.target.checked)} /> {t("searchBar.matchCase")}</label>
           <label><input type="checkbox" checked={wholeWord} onChange={e => setWholeWord(e.target.checked)} /> {t("searchBar.wholeWord")}</label>
         </div>}

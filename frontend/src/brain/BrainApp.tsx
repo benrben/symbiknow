@@ -93,4 +93,4 @@ export function BrainApp(props: BrainAppProps) {
   );
 }
 export { defaultWords };
-const features = { connections: false, imagine: true };
+const features = { connections: false, imagine: false };

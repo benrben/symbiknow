@@ -1,20 +1,42 @@
-# Symbiknow
+# Symbiknow (`v0.2.0`)
 
-Symbiknow is a local document library for people and coding agents who need to find,
-understand, and maintain a collection of files. Its browser and MCP clients share
-the same originals, version history, and searchable evidence.
+Symbiknow is a **zero-ML, local-first OCFL document library and Brain server** for people and coding agents. Its browser (`frontend/` + `brain-ui`) and MCP clients share the same exact originals, version history, and instant in-process `ripgrep` search.
 
-- **Keep the source:** save exact original bytes and retrieve earlier versions.
-- **Find the evidence:** search the text of every file and follow cited passages. Search reads
-  text only: an image is found through the description saved with it.
-- **Work across tools:** upload, update, and download files or folders through MCP.
-- **Organize by hand:** place files in folders and groups yourself; manual moves, corrections and
-  their history are kept. Nothing is organized automatically.
-- **Ask locally:** Ask retrieves passages and scores each one against the question with Symbiknow's
-  own Pointer model. The best passage is the answer if it reaches a score cut-off; otherwise the
-  library has no answer. The calling agent words the final answer from the cited passage.
+- **Single static Rust binary (`server/`):** ~10 MB binary, ~18 MB peak RSS, ~42 ms cold start, zero Python/PyTorch/ONNX/Docling/LanceDB runtime.
+- **Keep the source:** exact original bytes in OCFL 1.1 (`rocfl` in-process) with `expected_version` optimistic locking and version history.
+- **Instant `ripgrep` search:** in-process `grep-searcher` + `grep-regex` over an atomic plain-text mirror (`6–13 ms` p50, literal or regex, English + Hebrew + code, zero staleness).
+- **Zero-ML document extraction:** UTF-8 text/Markdown/code, DOCX/XLSX XML, born-digital PDF (`lopdf` with `[Page N]` offsets), and raster images via `description`.
+- **`project-brain` protocol built in:** ships `project-brain`, `project-brain-templates`, `factory-brain`, `symbiknow-searching`, and `symbiknow-writing` skills plus built-in `check_brain` and `lookup_rules` MCP/HTTP tools.
 
-Originals, indexes, search and answers all stay on this machine; no text is sent to any hosted service.
+## Quick start (`v0.2.0` Rust server)
+
+```sh
+cargo build --release --manifest-path server/Cargo.toml
+npm --prefix frontend ci && npm --prefix frontend run build
+
+# Local UI + HTTP MCP (serves frontend/dist on 127.0.0.1:8765)
+./server/target/release/symbiknow serve --data-dir ./data --port 8765 --frontend-dist ./frontend/dist
+
+# Brain mode (for Factory Anything, 127.0.0.1:8790, Bearer auth + scoped keys)
+./server/target/release/symbiknow serve --brain --data-dir ./brain-data --port 8790
+
+# Standalone MCP stdio
+./server/target/release/symbiknow stdio --data-dir ./data
+```
+
+### Factory Anything Contract (`brain-v0.2.0`)
+
+- **Server binary:** `server/target/release/symbiknow` (no Python venv, no model downloads, no `fetch-models`, `GET /health` immediately returns `{"status":"ready","version":"0.2.0"}`).
+- **UI package:** `frontend/brain-ui-0.2.0.tgz` (`npm --prefix frontend run brain:pack`).
+- **Auth & keys:** Unchanged — `POST/GET /brain/keys`, `DELETE /brain/keys/{name}`, `Authorization: Bearer <key|admin>`, `X-Brain-Actor`, folder-prefix scoping (`Factories / A` covers `Factories / A / x`, not `Factories / AB`).
+- **MCP tools (`/mcp`, Streamable HTTP JSON-RPC 2.0):**
+  - Read-only: `search` (`rg` literal/regex), `list_documents`, `read_text`, `download`, `get_taxonomy`, `get_organization_history`, `list_skills`, `read_skill`, `check_brain`, `lookup_rules`.
+  - Write: `upload`, `edit_text` (`expected_version`), `describe`, `organize`, `remove_file` (`can_delete`).
+- **Retired in `v0.2.0`:** All local ML models (`Eyes`, `Pointer`, `Change`, `Docling`, `LanceDB`, `sense-worker`) and ML-only tools (`ask`, `conclude`, `imagine`, `notes`, `check_note`, `focus`, `changed_since`).
+
+---
+
+## Legacy Python Backend (`v0.1.3` — kept during transition)
 
 ## Quick start
 

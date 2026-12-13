@@ -1,8 +1,23 @@
 # Working on Symbiknow
 
-Read the current worktree before editing. Backend: `backend/symbiknow`;
-tests: `backend/tests`; browser:
-`frontend/src/{app,features,shared}`. Do not restore retired `app.*` paths or `docs/`.
+Read the current worktree before editing.
+- **Rust server (`v0.2.0`, zero-ML, active):** `server/crates/{symbiknow-core,symbiknow-server}`
+  - OCFL storage (`rocfl` in-process): `server/crates/symbiknow-core/src/storage.rs`
+  - SQLite metadata/org/keys: `server/crates/symbiknow-core/src/db.rs`
+  - Zero-ML extractors & text mirror: `server/crates/symbiknow-core/src/extract.rs`
+  - In-process `ripgrep` search: `server/crates/symbiknow-core/src/search.rs`
+  - `project-brain` validator & `lookup_rules`: `server/crates/symbiknow-core/src/brain_check.rs`
+  - Embedded MCP skills (`project-brain`, `project-brain-templates`, `factory-brain`, `symbiknow-searching`, `symbiknow-writing`): `server/crates/symbiknow-core/src/skills.rs`
+- **Browser UI & `brain-ui` (`v0.2.0`):** `frontend/src/{app,brain,features,shared}`
+- **Legacy Python backend (`v0.1.3`):** `backend/symbiknow` and `backend/tests` (kept during transition; do not restore retired `app.*` paths or `docs/`).
+
+```sh
+cargo test --manifest-path server/Cargo.toml
+cargo build --release --manifest-path server/Cargo.toml
+npm --prefix frontend run test:unit
+npm --prefix frontend run build
+npm --prefix frontend run brain:pack
+```
 
 ## Fetch only what your task needs
 

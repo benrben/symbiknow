@@ -1,4 +1,4 @@
-import { Crosshair, FolderTree, Library, NotebookPen, Search, History, Upload } from "lucide-react";
+import { FolderTree, Library, Search, Upload } from "lucide-react";
 import { useT, type WordKey } from "../../shared/words";
 import type { BrainView } from "./types";
 import "./brain.css";
@@ -6,9 +6,6 @@ import "./brain.css";
 const SECTIONS: { view: BrainView; label: WordKey; icon: typeof Library }[] = [
   { view: "library", label: "nav.library", icon: Library },
   { view: "search", label: "nav.search", icon: Search },
-  { view: "focus", label: "nav.focus", icon: Crosshair },
-  { view: "changes", label: "nav.changes", icon: History },
-  { view: "freshness", label: "nav.freshness", icon: NotebookPen },
   { view: "organization", label: "nav.organization", icon: FolderTree },
   { view: "transfers", label: "nav.transfers", icon: Upload },
 ];

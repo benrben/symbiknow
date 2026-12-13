@@ -58,3 +58,6 @@ frontend/brain-dist/
 
 # brain-ui package tarballs from npm pack
 frontend/*.tgz
+
+# Rust server build output
+server/target/

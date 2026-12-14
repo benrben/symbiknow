@@ -16,7 +16,7 @@ It calls only these server actions: `library`, `search`, `document`, `card`, `hi
 ## Install
 
 ```sh
-npm install ../path/to/brain-ui-0.2.1.tgz     # from `npm run brain:pack` in the repo's frontend/
+npm install ../path/to/brain-ui-0.2.2.tgz     # from `npm run brain:pack` in the repo's frontend/
 ```
 
 Peer dependencies: `react` and `react-dom` 19.

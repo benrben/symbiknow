@@ -952,6 +952,8 @@ export default function App() {
       onDelete={(doc) => setDeleteTarget({ kind: "document", doc })}
     />
   );
+  // The full-width reader hides the file list, so it counts only while a file is open in it; a lost selection shows the list again.
+  const readerShown = !!(selected && inspectorVisible && readerExpanded);
   return (
     <div
       data-density={density}
@@ -959,7 +961,7 @@ export default function App() {
         "app connected-app " +
         (showSearch ? "searching " : "") +
         (inspectorVisible && selected ? "reader-open " : "") +
-        (readerExpanded ? "reader-expanded " : "") +
+        (readerShown ? "reader-expanded " : "") +
         (view === "map" ? "map-view" : "")
       }
       style={
@@ -990,7 +992,7 @@ export default function App() {
         href="#main-content"
         onClick={(e) => {
           e.preventDefault();
-          if (readerExpanded)
+          if (readerShown)
             document.querySelector<HTMLElement>(".inspector")?.focus();
           else main.current?.focus();
         }}

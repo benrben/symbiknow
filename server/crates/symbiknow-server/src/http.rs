@@ -1,6 +1,6 @@
 use crate::mcp;
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -18,6 +18,8 @@ use tower_http::services::ServeDir;
 
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_CHUNK_BYTES: u64 = 256 * 1024;
+/// A request body may carry the largest file as base64 inside JSON (4/3 of its size) plus room for the rest.
+const MAX_BODY_BYTES: usize = (MAX_FILE_BYTES as usize / 3) * 4 + 1024 * 1024;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -31,12 +33,32 @@ pub fn build_router(state: AppState, frontend_dist: Option<PathBuf>) -> Router {
         .route("/brain/keys/{name}", delete(revoke_key))
         .route("/mcp", post(mcp_http))
         .route("/api/{action}", get(api_get).post(api_post))
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(state);
 
     if let Some(dist) = frontend_dist.filter(|p| p.exists()) {
         app = app.fallback_service(ServeDir::new(dist));
     }
     app
+}
+
+/// `inline` or `attachment` with the file's name: an ASCII stand-in in `filename` (every other character, a quote or a
+/// backslash becomes `_`) and the real name in `filename*` (RFC 6266 / RFC 5987, UTF-8, percent-encoded), so a name in
+/// Hebrew or with a quote still makes a valid header.
+fn content_disposition(kind: &str, filename: &str) -> String {
+    let plain: String = filename
+        .chars()
+        .map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' })
+        .collect();
+    let mut encoded = String::new();
+    for b in filename.bytes() {
+        if b.is_ascii_alphanumeric() || b"!#$&+-.^_`|~".contains(&b) {
+            encoded.push(b as char);
+        } else {
+            encoded.push_str(&format!("%{b:02X}"));
+        }
+    }
+    format!("{kind}; filename=\"{plain}\"; filename*=UTF-8''{encoded}")
 }
 
 fn bearer_from(headers: &HeaderMap) -> Option<&str> {
@@ -637,11 +659,10 @@ fn handle_api_get(
                 .ok_or_else(|| Error::InvalidInput("Missing 'id' query parameter".into()))?;
             let version = params.get("version").map(String::as_str);
             let (doc, bytes) = lib.download(principal, id, version)?;
-            let disp = if action == "download" {
-                format!("attachment; filename=\"{}\"", doc.filename)
-            } else {
-                format!("inline; filename=\"{}\"", doc.filename)
-            };
+            let disp = content_disposition(
+                if action == "download" { "attachment" } else { "inline" },
+                &doc.filename,
+            );
             Ok((
                 [
                     (header::CONTENT_TYPE, doc.mime_type),

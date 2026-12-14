@@ -396,3 +396,53 @@ async fn frontend_http_wire_contracts_and_grep_command_parsing() {
     assert_eq!(del["removed_documents"], 1);
 }
 
+
+#[tokio::test]
+async fn original_of_a_hebrew_name_and_an_upload_over_two_mebibytes() {
+    let dir = tempdir().unwrap();
+    let admin_token = "sbk_admin_test_token";
+    let lib = Arc::new(Library::open(dir.path(), true, Some(admin_token.into())).unwrap());
+    let app = build_router(AppState { library: lib }, None);
+
+    // A Hebrew file name makes a valid Content-Disposition header; a quote in a name is stored as `_`.
+    let (status, doc) = send_json(
+        &app,
+        "POST",
+        "/api/upload",
+        Some(admin_token),
+        Some("person"),
+        Some(json!({"filename": "הערות \"x\".md", "folder": "F", "content": "# הערות\n- שורה\n"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    let id = doc["document_id"].as_str().unwrap().to_string();
+    assert_eq!(doc["filename"], "הערות _x_.md");
+    for action in ["original", "download"] {
+        let req = Request::builder()
+            .uri(format!("/api/{action}?id={id}&version=v1"))
+            .header(header::AUTHORIZATION, format!("Bearer {admin_token}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let disp = resp.headers()[header::CONTENT_DISPOSITION].to_str().unwrap().to_string();
+        assert!(disp.contains("filename=\"_____ _x_.md\""), "{disp}");
+        assert!(disp.contains("filename*=UTF-8''%D7%94%D7%A2%D7%A8%D7%95%D7%AA%20_x_.md"), "{disp}");
+        let bytes = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), "# הערות\n- שורה\n");
+    }
+
+    // A 3 MiB file as base64 in JSON (about 4 MiB of body) is taken, not refused with 413.
+    let big = "a".repeat(3 * 1024 * 1024);
+    use base64::Engine;
+    let (status, body) = send_json(
+        &app,
+        "POST",
+        "/api/upload",
+        Some(admin_token),
+        Some("person"),
+        Some(json!({"filename": "big.txt", "folder": "F", "content_base64": base64::engine::general_purpose::STANDARD.encode(&big)})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

@@ -26,9 +26,9 @@ pub fn handle_rpc(lib: &Library, principal: &Principal, req: &Value) -> Option<V
                 "version": env!("CARGO_PKG_VERSION")
             },
             "instructions": if lib.brain_mode() {
-                "Brain memory server v0.2.0 (zero-ML, ripgrep + project-brain). Call read_skill(name='factory-brain') and read_skill(name='project-brain') first."
+                "Brain memory server v0.2.1 (zero-ML, ripgrep + project-brain). Call read_skill(name='factory-brain') and read_skill(name='project-brain') first."
             } else {
-                "Symbiknow local document library v0.2.0 (OCFL + ripgrep + project-brain). Call read_skill(name='project-brain') first."
+                "Symbiknow local document library v0.2.1 (OCFL + ripgrep + project-brain). Call read_skill(name='project-brain') first."
             }
         })),
         "ping" => Ok(json!({})),

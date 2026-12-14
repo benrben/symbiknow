@@ -277,6 +277,9 @@ pub fn sanitize_filename(name: &str) -> String {
     if base.is_empty() || base == "." || base == ".." {
         "file".to_string()
     } else {
-        base.replace(['\0', '/', '\\'], "_")
+        // `"` too: the OCFL inventory reader can't read an escaped name back, so a stored quote broke the document.
+        base.chars()
+            .map(|c| if c.is_control() || matches!(c, '/' | '\\' | '"') { '_' } else { c })
+            .collect()
     }
 }

@@ -161,7 +161,7 @@ Applies to: <paths, tools, or commands>
         description: "Start here for Factory Anything agents connected to the Brain server.",
         content: r#"# Factory Brain
 
-You are connected to a zero-ML Symbiknow Brain server (`v0.2.0`, OCFL originals + instant `ripgrep` search + `project-brain` structure).
+You are connected to a zero-ML Symbiknow Brain server (`v0.2.1`, OCFL originals + instant `ripgrep` search + `project-brain` structure).
 
 1. **Read `project-brain` first:** Call `read_skill(name="project-brain")` and `read_skill(name="project-brain-templates")`.
 2. **Scope:** Your Bearer key restricts which folders you may read and write (typically `Factories / <Factory>` and `Shared`). Unfiled documents are admin-only.
